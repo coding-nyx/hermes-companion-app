@@ -121,6 +121,13 @@ fun DeviceScreen(
     connectionModeBusy: Boolean = false,
     connectionModeError: String? = null,
     onConnectionMode: (String) -> Unit = {},
+    smsReadGranted: Boolean = false,
+    smsPermissionCanRequest: Boolean = true,
+    smsPermissionMessage: String = "Allow SMS reading only if you want an armed agent to access your message history. This does not allow sending SMS.",
+    onRequestSmsPermission: () -> Unit = {},
+    onOpenSmsSettings: () -> Unit = {},
+    privateEntryActive: Boolean = false,
+    onOpenPrivateEntry: () -> Unit = {},
 ) {
     var detail by rememberSaveable(deviceId, deviceProfileId) { mutableStateOf<String?>(null) }
     var confirmRevoke by rememberSaveable { mutableStateOf(false) }
@@ -133,6 +140,11 @@ fun DeviceScreen(
     val streamStatus = notificationStreamStatus(notifStreamEnabled, nlsBound)
     Column(modifier.fillMaxSize().background(CompanionColor.Void).testTag("device.surface")
         .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (privateEntryActive) GroupedSection("Private entry") {
+            PreferenceRow("Remote access paused", "Finish private entry on this phone before arming Hands again.",
+                value = "Open", onClick = onOpenPrivateEntry,
+                modifier = Modifier.testTag("device.privateEntry.open"))
+        }
         ConnectionModePreference(relayHealth?.mode.orEmpty(), relayHealth?.connectionSettings == true,
             phase == PairingPhase.PAIRED, connectionModeBusy, connectionModeError, onConnectionMode)
         GroupedSection("Hermes accessibility service", padded = true) {
@@ -238,6 +250,11 @@ fun DeviceScreen(
                         modifier = Modifier.testTag("device.permissions.open"))
                 }
                 GroupedSection("Privacy & protection") {
+                    PreferenceRow("SMS messages", "Read access · ${if (smsReadGranted) "Allowed" else "Not allowed"}",
+                        value = "Manage", selected = smsReadGranted, onClick = { detail = "SMS access" },
+                        modifier = Modifier.testTag("device.sms.open").semantics {
+                            stateDescription = if (smsReadGranted) "Allowed" else "Not allowed"
+                        })
                     PreferenceToggle("Keep awake during voice", awakeOnVoice, onToggleAwakeOnVoice,
                         summary = "Only during a voice conversation", modifier = Modifier.testTag("device.awake.voice"))
                     PreferenceToggle("Biometric app lock", biometricLock, onToggleBiometricLock,
@@ -261,6 +278,20 @@ fun DeviceScreen(
                 SheetHeading(detail!!, onClose = { detail = null }, closeModifier = Modifier.testTag("device.details.close"),
                     onBack = if (detail == "Notification destination" || detail == "Observed apps") ({ detail = "Notification stream" }) else null)
                 when (detail) {
+                    "SMS access" -> {
+                        GroupedSection("Read permission", padded = true) {
+                            Text(if (smsReadGranted) "SMS reading is allowed" else "SMS reading is off",
+                                style = CompanionType.RowTitle, modifier = Modifier.testTag("device.sms.status"))
+                            Text(smsPermissionMessage, style = CompanionType.Body,
+                                modifier = Modifier.testTag("device.sms.message"))
+                            Text("Permission does not arm Hands or read any messages. You can revoke access in Android app settings.",
+                                style = CompanionType.Caption)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!smsReadGranted && smsPermissionCanRequest) Action("REQUEST READ ACCESS", "device.sms.request", onRequestSmsPermission)
+                                Action("APP SETTINGS", "device.sms.settings", onOpenSmsSettings)
+                            }
+                        }
+                    }
                     "This phone" -> {
                         GroupedSection("Identity", padded = true) {
                             Text("Device name", style = CompanionType.RowTitle)

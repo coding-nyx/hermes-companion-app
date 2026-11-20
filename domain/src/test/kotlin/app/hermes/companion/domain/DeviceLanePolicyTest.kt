@@ -8,6 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceLanePolicyTest {
+    @Test fun accessibilityOffIsAnUnarmedStopAndOnRequiresConsentWithoutAccessibility() {
+        assertNull(DeviceLanePolicy.reject(DeviceArm.DISARMED, false, "device.accessibility.disable",
+            foregroundApp = "com.private.app", extraProtected = setOf("com.private.app")))
+        assertNull(DeviceLanePolicy.reject(DeviceArm.DISARMED, false, "device.accessibility.status"))
+        assertEquals("disarmed", DeviceLanePolicy.reject(DeviceArm.DISARMED, false, "device.accessibility.enable"))
+        assertNull(DeviceLanePolicy.reject(DeviceArm.ARMED, false, "device.accessibility.enable"))
+    }
     @Test
     fun ticketNeverInWsUrl() {
         val url = DeviceLanePolicy.wsUrl("http://host:9119")

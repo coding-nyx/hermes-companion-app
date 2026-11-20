@@ -9,6 +9,8 @@ import app.hermes.companion.data.local.DeviceCredStore
 import app.hermes.companion.data.local.StickyStore
 import app.hermes.companion.data.remote.HostClientPool
 import app.hermes.companion.device.CompanionAccessibilityService
+import app.hermes.companion.device.HandsService
+import app.hermes.companion.domain.DeviceLanePolicy
 import app.hermes.companion.model.DeviceArm
 import app.hermes.companion.model.DeviceCommand
 import kotlinx.coroutines.channels.Channel
@@ -23,6 +25,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowPowerManager
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -52,6 +55,7 @@ class DeviceNodeArmingTest {
         node.arm()
         runCurrent()
         assertEquals(DeviceArm.DISARMED, node.state.value.arm)
+        assertNull("Pending ARM must not hold the screen", ShadowPowerManager.getLatestWakeLock())
         assertTrue(Settings.Secure.getString(app.contentResolver, key).contains("CompanionAccessibilityService"))
         node.disarm()
         assertEquals(other, Settings.Secure.getString(app.contentResolver, key))
@@ -219,8 +223,123 @@ class DeviceNodeArmingTest {
         node.arm()
         runCurrent()
         assertEquals(DeviceArm.ARMED, node.state.value.arm)
+        val wake = ShadowPowerManager.getLatestWakeLock()
+        assertTrue("Direct-only arming must also keep the screen awake", wake.isHeld)
         assertEquals(other, Settings.Secure.getString(app.contentResolver, key))
         node.disarm()
         assertEquals(DeviceArm.DISARMED, node.state.value.arm)
+        assertFalse(wake.isHeld)
+    }
+
+    @Test fun idleAutoDisarmReleasesScreenHoldWithoutAnActivity() = runTest {
+        val app = testApp()
+        shadowOf(app).denyPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+        val node = coordinator(app, this)
+        node.arm()
+        runCurrent()
+        val wake = ShadowPowerManager.getLatestWakeLock()
+        assertTrue(wake.isHeld)
+        advanceTimeBy(DeviceLanePolicy.IDLE_DISARM_MS + 1)
+        runCurrent()
+        assertEquals(DeviceArm.DISARMED, node.state.value.arm)
+        assertFalse(wake.isHeld)
+    }
+
+    @Test fun handsServiceTeardownReleasesScreenHoldAndConsent() = runTest {
+        val app = testApp()
+        shadowOf(app).denyPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+        val node = coordinator(app, this)
+        node.arm()
+        runCurrent()
+        val wake = ShadowPowerManager.getLatestWakeLock()
+        Robolectric.buildService(HandsService::class.java).create().destroy()
+        assertEquals(DeviceArm.DISARMED, node.state.value.arm)
+        assertFalse(wake.isHeld)
+    }
+
+    @Test fun explicitDirectOnlyArmKeepsAccessibilityOffAndLeavesOtherServicesAlone() = runTest {
+        val app = testApp()
+        shadowOf(app).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+        Settings.Secure.putString(app.contentResolver, key, other)
+        val node = coordinator(app, this)
+        node.turnAccessibilityOff()
+        node.arm(directOnly = true)
+        runCurrent()
+        assertEquals(DeviceArm.ARMED, node.state.value.arm)
+        assertTrue(node.state.value.a11yOffRequested)
+        assertFalse(node.screenControlAvailable())
+        node.recoverAccessibility()
+        assertEquals(other, Settings.Secure.getString(app.contentResolver, key))
+        node.disarm()
+        assertTrue(CompanionAccessibilityService.explicitlyOff(app))
+        assertEquals(other, Settings.Secure.getString(app.contentResolver, key))
+    }
+
+    @Test fun directOnlySessionBlocksScreenControlEvenWithAccessibilityBound() = runTest {
+        val app = testApp()
+        shadowOf(app).denyPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+        val service = Robolectric.buildService(CompanionAccessibilityService::class.java).create().get()
+        try {
+            connect(service)
+            val node = coordinator(app, this)
+            node.arm(directOnly = true)
+            runCurrent()
+            assertEquals(DeviceArm.ARMED, node.state.value.arm)
+            assertTrue(node.state.value.a11yBound)
+            assertFalse(node.screenControlAvailable())
+            node.disarm()
+        } finally { service.onDestroy() }
+    }
+
+    @Test fun agentOnNeedsConsentAndPermissionThenRequestsOnWithoutUpgradingDirectOnly() = runTest {
+        val app = testApp()
+        shadowOf(app).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+        Settings.Secure.putString(app.contentResolver, key, other)
+        val node = coordinator(app, this)
+        node.turnAccessibilityOff()
+        assertFalse(node.enableAccessibilityForAgent())
+        assertTrue(CompanionAccessibilityService.explicitlyOff(app))
+        shadowOf(app).denyPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+        node.arm(directOnly = true)
+        runCurrent()
+        assertFalse(node.enableAccessibilityForAgent())
+        assertEquals(other, Settings.Secure.getString(app.contentResolver, key))
+        assertTrue(CompanionAccessibilityService.explicitlyOff(app))
+        shadowOf(app).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+        assertTrue(node.enableAccessibilityForAgent())
+        assertFalse(CompanionAccessibilityService.explicitlyOff(app))
+        assertTrue(Settings.Secure.getString(app.contentResolver, key).startsWith("$other:"))
+        assertEquals(DeviceArm.ARMED, node.state.value.arm)
+        val service = Robolectric.buildService(CompanionAccessibilityService::class.java).create().get()
+        try {
+            connect(service)
+            val status = org.json.JSONObject(node.accessibilityStatus())
+            assertTrue(status.getBoolean("a11y_bound"))
+            assertTrue(status.getBoolean("armed"))
+            assertFalse(status.getBoolean("screen_control_available"))
+            node.turnAccessibilityOff()
+            // disableSelf requests asynchronous OS teardown; Robolectric does not remove the
+            // component until that callback. Other services and command consent are immediate.
+            assertTrue(Settings.Secure.getString(app.contentResolver, key).split(':').contains(other))
+            assertTrue(CompanionAccessibilityService.explicitlyOff(app))
+            assertEquals(DeviceArm.DISARMED, node.state.value.arm)
+        } finally { service.onDestroy() }
+    }
+
+    @Test fun accessibilityStatusIsReadOnlyAndReportsOffWithoutClaimingConnected() = runTest {
+        val app = testApp()
+        shadowOf(app).grantPermissions(Manifest.permission.WRITE_SECURE_SETTINGS)
+        Settings.Secure.putString(app.contentResolver, key, other)
+        val node = coordinator(app, this)
+        node.turnAccessibilityOff()
+        val status = org.json.JSONObject(node.accessibilityStatus())
+        assertTrue(status.getBoolean("explicitly_off"))
+        assertTrue(status.getBoolean("can_write_secure_settings"))
+        assertFalse(status.getBoolean("listed"))
+        assertFalse(status.getBoolean("a11y_bound"))
+        assertFalse(status.getBoolean("armed"))
+        assertFalse(status.getBoolean("screen_control_available"))
+        assertEquals(other, Settings.Secure.getString(app.contentResolver, key))
+        assertFalse(ShadowPowerManager.getLatestWakeLock().isHeld)
     }
 }

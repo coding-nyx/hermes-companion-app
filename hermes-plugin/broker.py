@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any, Callable
+import posixpath
 
 try:
     from .audit import AuditLog
@@ -13,10 +14,17 @@ except ImportError:  # script/tests on sys.path
 
 ALLOWLIST = frozenset(
     {
+        "device.accessibility.status",
+        "device.accessibility.enable",
+        "device.accessibility.disable",
+        "device.files.access",
+        "device.files.enable",
+        "device.files",
         "device.noop",
         "device.snapshot",
         "device.click",
         "device.type",
+        "device.secure_entry",
         "device.swipe",
         "device.scroll",
         "device.press",
@@ -82,6 +90,11 @@ ALLOWLIST = frozenset(
 # not scoped to the foreground app, so the protected-package check must skip them.
 L0_NO_A11Y = frozenset(
     {
+        "device.accessibility.status",
+        "device.accessibility.enable",
+        "device.files.access",
+        "device.files.enable",
+        "device.files",
         "device.audio.volume.get",
         "device.audio.volume.set",
         "device.audio.ringer",
@@ -134,6 +147,8 @@ L0_NO_A11Y = frozenset(
 # excluded too: clipboards routinely hold just-copied passwords and one-time codes.
 L0_PASSIVE = frozenset(
     {
+        "device.accessibility.status",
+        "device.files.access",
         "device.audio.volume.get",
         "device.media.sessions",
         "device.media.now_playing",
@@ -154,7 +169,7 @@ L0_PASSIVE = frozenset(
     }
 )
 
-META = frozenset({"device.arm", "device.disarm"})
+META = frozenset({"device.arm", "device.disarm", "device.accessibility.disable"})
 
 # Denylist mirrored from domain/DeviceLanePolicy.kt (keep both in sync).
 # Built-in set is empty; protection comes from phone-synced custom rules (extra).
@@ -304,13 +319,25 @@ class Broker:
             raise BrokerError("capability_denied", f"{action} is not grantable")
         if self.device is None:
             raise BrokerError("no_device", "nothing paired")
-        if action not in META and not self.device.armed and action not in L0_PASSIVE:
-            raise BrokerError("disarmed", "device is DISARMED")
+        private_meta = action == "device.secure_entry" and arguments.get("action") in {"status", "cancel"}
+        if action not in META and not private_meta and not self.device.armed and action not in L0_PASSIVE:
+            raise BrokerError("disarmed", "device is DISARMED; call mobile_arm for control and the screen hold")
+        if action == "device.secure_entry" and not private_meta and not self.device.a11y_bound:
+            raise BrokerError("a11y_unavailable", "private entry needs the screen-control lane")
         extras = self._extras()
+        if action == "device.files":
+            # L0 files skip the foreground-app gate, but not protection of the target app's
+            # shared-storage directories. The phone repeats this using canonical paths and
+            # preflights descendants before recursive copy/move/delete.
+            for field in ("path", "destination"):
+                parts = posixpath.normpath(str(arguments.get(field) or "")).split("/")
+                for i in range(len(parts) - 2):
+                    if parts[i].lower() == "android" and parts[i + 1] in {"data", "obb", "media"} and is_protected(parts[i + 2], extras):
+                        raise BrokerError("protected_package", "file belongs to a protected app")
         app = self.device.foreground_app
         target = str(arguments.get("package") or "") or app
         # L0 actions are not scoped to the foreground app, so the protected-package check is skipped.
-        if action not in META and action not in L0_NO_A11Y and (is_protected(app, extras) or is_protected(target, extras)):
+        if action not in META and not private_meta and action not in L0_NO_A11Y and (is_protected(app, extras) or is_protected(target, extras)):
             raise BrokerError("protected_package", target)
         if action == "device.click" and "xy" in arguments:
             xy = arguments["xy"]
@@ -331,9 +358,18 @@ class Broker:
                     raise BrokerError("safe_area_violation", f"click ({x}, {y}) is within system safe area")
         now = self.clock()
         self.hits = [t for t in self.hits if now - t < 1.0]
-        if len(self.hits) >= RATE_PER_SEC:
+        stop_control = action in {"device.disarm", "device.accessibility.disable"}
+        if not stop_control and len(self.hits) >= RATE_PER_SEC:
             raise BrokerError("rate_limited", "more than 10 commands/sec")
-        self.hits.append(now)
+        if not stop_control:
+            self.hits.append(now)
         result = self.device.execute(action, arguments)
+        # A window transition can race the cached foreground status used above. Never publish
+        # observations of a protected app just because the last event named an allowed one.
+        if action in {"device.snapshot", "device.screenshot"} and isinstance(result, dict):
+            observed_app = str(result.get("app") or "")
+            if is_protected(observed_app, extras):
+                self.audit.record(action, observed_app, False, code="protected_package", at=now)
+                raise BrokerError("protected_package", "the observed window belongs to a protected app")
         self.audit.record(action, target, True, at=now)
         return result

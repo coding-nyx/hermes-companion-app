@@ -16,6 +16,7 @@ object DeviceLanePolicy {
         "device.snapshot",
         "device.click",
         "device.type",
+        "device.secure_entry",
         "device.swipe",
         "device.scroll",
         "device.press",
@@ -26,6 +27,12 @@ object DeviceLanePolicy {
         "device.arm",
         "device.disarm",
         "device.notifications",
+        "device.files.access",
+        "device.files.enable",
+        "device.files",
+        "device.accessibility.status",
+        "device.accessibility.enable",
+        "device.accessibility.disable",
         // L0 (direct API) tools — do not require a11y and are not scoped to the foreground app.
         "device.audio.volume.get",
         "device.audio.volume.set",
@@ -86,6 +93,11 @@ object DeviceLanePolicy {
      * lane policy; passive reads may also be allowed while disarmed.
      */
     val L0_NO_A11Y: Set<String> = setOf(
+        "device.accessibility.status",
+        "device.accessibility.enable",
+        "device.files.access",
+        "device.files.enable",
+        "device.files",
         "device.audio.volume.get",
         "device.audio.volume.set",
         "device.audio.ringer",
@@ -136,6 +148,8 @@ object DeviceLanePolicy {
      * (e.g. health checks, listing sessions). Destructive ones still require ARM.
      */
     val L0_PASSIVE: Set<String> = setOf(
+        "device.accessibility.status",
+        "device.files.access",
         "device.audio.volume.get",
         "device.media.sessions",
         "device.media.now_playing",
@@ -255,9 +269,14 @@ object DeviceLanePolicy {
         lastRefs: Set<String> = emptySet(),
         targetPackage: String? = null,
         extraProtected: Set<String> = emptySet(),
+        privateEntryActive: Boolean = false,
+        secureEntryAction: String? = null,
     ): String? {
         if (action !in CAPABILITIES) return "capability_denied"
-        if (action == "device.disarm") return null
+        if (action == "device.disarm" || action == "device.accessibility.disable") return null
+        val secureMetadata = action == "device.secure_entry" && secureEntryAction in setOf("status", "cancel")
+        if (privateEntryActive && !secureMetadata) return "privacy_active"
+        if (secureMetadata) return null
         // Arming never depends on accessibility: an L0-only session is legitimate. Per-action
         // capability checks below still refuse the L1 lane with `a11y_unavailable`.
         if (action == "device.arm") return null
@@ -302,7 +321,7 @@ object DeviceLanePolicy {
         }
     }
 
-    private val REF_ACTIONS = setOf("device.click", "device.type", "device.swipe", "device.scroll")
+    private val REF_ACTIONS = setOf("device.click", "device.type", "device.swipe", "device.scroll", "device.secure_entry")
 
     private fun q(value: String): String = buildString {
         append('"')

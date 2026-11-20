@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import app.hermes.companion.device.DevicePrivacy
 import app.hermes.companion.device.CompanionAccessibilityService
 import app.hermes.companion.device.LiveOverlay
 import app.hermes.companion.design.CompanionTheme
@@ -48,6 +49,8 @@ import app.hermes.companion.voice.WakeWordService
 
 class MainActivity : FragmentActivity() {
     private val reconnectNonce = MutableStateFlow(0)
+    private val smsPermissionState = MutableStateFlow(SmsPermissionState())
+    private lateinit var smsPermissions: SmsPermissionController
 
     /** Shared RequestPermission launcher — Activity-scoped to avoid Compose requestCode overflow. */
     private var pendingPermissionAction: (() -> Unit)? = null
@@ -63,6 +66,8 @@ class MainActivity : FragmentActivity() {
             pendingPermissionAction = null
             pendingPermissionDeny = null
         }
+        smsPermissions = SmsPermissionController(this) { smsPermissionState.value = it }
+        smsPermissions.refresh()
         enableEdgeToEdge()
 
         // Enable display wake and show when locked for privileged companion access
@@ -86,6 +91,8 @@ class MainActivity : FragmentActivity() {
             CompanionTheme {
                 val vm: CompanionViewModel = viewModel(factory = CompanionViewModel.factory(app))
                 val state by vm.state.collectAsStateWithLifecycle()
+                val smsPermission by smsPermissionState.collectAsStateWithLifecycle()
+                val privateEntryActive by DevicePrivacy.activeFlow.collectAsStateWithLifecycle()
                 val backendState by vm.backendWorkspace.state.collectAsStateWithLifecycle()
                 val reconnect by reconnectNonce.collectAsStateWithLifecycle()
                 val overlay = remember { LiveOverlay(app) }
@@ -107,6 +114,7 @@ class MainActivity : FragmentActivity() {
                             if (!pickerOutstanding) vm.lockIfEnabled()
                         }
                         if (event == Lifecycle.Event.ON_RESUME) {
+                            smsPermissions.refresh()
                             app.deviceNode.recoverAccessibility()
                             vm.refreshKeepA11yAvailable()
                             val enabled = Settings.Secure.getString(
@@ -362,6 +370,13 @@ class MainActivity : FragmentActivity() {
                             ),
                         )
                     },
+                    smsReadGranted = smsPermission.granted,
+                    smsPermissionCanRequest = smsPermission.canRequest,
+                    smsPermissionMessage = smsPermission.message,
+                    onRequestSmsPermission = { app.deviceNode.disarm(); smsPermissions.request() },
+                    onOpenSmsSettings = { app.deviceNode.disarm(); smsPermissions.openSettings() },
+                    privateEntryActive = privateEntryActive,
+                    onOpenPrivateEntry = { app.secureEntry.open() },
                     onEnableNls = {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     },

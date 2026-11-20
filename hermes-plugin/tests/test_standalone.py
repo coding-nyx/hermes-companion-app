@@ -200,6 +200,16 @@ class StandaloneOperatorTests(unittest.TestCase):
             msgs = self._json("GET", "/api/sessions/20260907_sess/messages?profile=default")["messages"]
             self.assertEqual(msgs[0]["content"], "hello bishop")
 
+    def test_same_millisecond_sessions_have_distinct_message_stores(self):
+        op = self.relay.RequestHandlerClass.state.operator
+        with patch("standalone._now_ms", return_value=1_700_000_000_000):
+            first = op.create_session("coder", "first")
+            op.data["messages"][first["id"]].append({"role": "user", "content": "keep me"})
+            second = op.create_session("coder", "second")
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(op.data["messages"][first["id"]], [{"role": "user", "content": "keep me"}])
+        self.assertEqual(op.data["messages"][second["id"]], [])
+
     def test_list_sessions_newest_started_first_with_started_at_and_limit(self):
         first = self._json("POST", "/api/sessions?profile=coder", {"title": "first"}, status=201)["session"]
         op = self.relay.RequestHandlerClass.state.operator

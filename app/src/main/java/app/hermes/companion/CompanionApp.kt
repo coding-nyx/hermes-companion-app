@@ -22,6 +22,7 @@ class CompanionApp : Application() {
     val voiceJournal by lazy { app.hermes.companion.data.local.VoiceJournal.encrypted(this) }
     val nativeBotOperations by lazy { app.hermes.companion.data.local.NativeBotOperationStore.encrypted(this) }
     /** One DashboardClient per host (A8.5): token, cookies and sockets never cross hosts. */
+    val secureEntry by lazy { SecureEntryController(this) }
     val clients: HostClientPool = HostClientPool { DashboardClient() }
     fun clientFor(origin: String): DashboardClient = clients.forOrigin(origin)
     lateinit var sticky: StickyStore
@@ -61,7 +62,9 @@ class CompanionApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        app.hermes.companion.device.DevicePrivacy.initialize(this)
         sticky = StickyStore(this)
+        if (app.hermes.companion.device.DevicePrivacy.active) sticky.notifStreamEnabled = false
         drafts = app.hermes.companion.data.local.ComposerDraftStore.encrypted(this)
         roomDeliveries = app.hermes.companion.data.local.RoomDeliveryStore.encrypted(this)
         sessionMutations = app.hermes.companion.data.local.SessionMutationStore.create(this)

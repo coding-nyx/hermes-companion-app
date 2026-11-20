@@ -12,10 +12,17 @@ TTL_SEC = 30
 
 ALLOWLIST = frozenset(
     {
+        "device.accessibility.status",
+        "device.accessibility.enable",
+        "device.accessibility.disable",
+        "device.files.access",
+        "device.files.enable",
+        "device.files",
         "device.noop",
         "device.snapshot",
         "device.click",
         "device.type",
+        "device.secure_entry",
         "device.swipe",
         "device.scroll",
         "device.press",
