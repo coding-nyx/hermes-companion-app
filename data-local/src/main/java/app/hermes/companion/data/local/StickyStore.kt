@@ -61,6 +61,26 @@ class StickyStore(context: Context) {
         get() = prefs.getBoolean(KEY_STAY, false)
         set(value) { prefs.edit().putBoolean(KEY_STAY, value).apply() }
 
+    /** Explicit battery-impacting opt-in; default off. */
+    var keepScreenOnWhileArmed: Boolean
+        get() = prefs.getBoolean(KEY_KEEP_SCREEN_ARMED, false)
+        set(value) { prefs.edit().putBoolean(KEY_KEEP_SCREEN_ARMED, value).apply() }
+
+    /** Persist before changing SCREEN_OFF_TIMEOUT so a process death still owes an exact restore. */
+    fun screenTimeoutOwed(): Pair<Int, Int>? {
+        if (!prefs.contains(KEY_TIMEOUT_PREVIOUS) || !prefs.contains(KEY_TIMEOUT_APPLIED)) return null
+        return prefs.getInt(KEY_TIMEOUT_PREVIOUS, 0) to prefs.getInt(KEY_TIMEOUT_APPLIED, 0)
+    }
+
+    fun setScreenTimeoutOwed(previousMs: Int, appliedMs: Int): Boolean =
+        prefs.edit()
+            .putInt(KEY_TIMEOUT_PREVIOUS, previousMs)
+            .putInt(KEY_TIMEOUT_APPLIED, appliedMs)
+            .commit()
+
+    fun clearScreenTimeoutOwed(): Boolean =
+        prefs.edit().remove(KEY_TIMEOUT_PREVIOUS).remove(KEY_TIMEOUT_APPLIED).commit()
+
     /** Phone-wide: lock the operator UI behind biometric / device PIN (A12.3). */
     var biometricLock: Boolean
         get() = prefs.getBoolean(KEY_BIOMETRIC, false)
@@ -122,6 +142,9 @@ class StickyStore(context: Context) {
         private const val KEY_PROFILE = "profile_id"
         private const val KEY_NTFY = "ntfy_topic"
         private const val KEY_STAY = "stay_connected"
+        private const val KEY_KEEP_SCREEN_ARMED = "keep_screen_on_while_armed"
+        private const val KEY_TIMEOUT_PREVIOUS = "screen_timeout_previous_ms"
+        private const val KEY_TIMEOUT_APPLIED = "screen_timeout_applied_ms"
         private const val KEY_BIOMETRIC = "biometric_lock"
         private const val KEY_NOTIF_STREAM = "notif_stream_enabled"
         private const val KEY_NOTIF_STREAM_ORIGIN = "notif_stream_origin"

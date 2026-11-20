@@ -141,6 +141,8 @@ data class CompanionState(
     val arm: DeviceArm = DeviceArm.DISARMED,
     val ntfyTopic: String = "",
     val stayConnected: Boolean = false,
+    val keepScreenOnWhileArmed: Boolean = false,
+    val screenHoldActive: Boolean = false,
     val lastWake: WakePing? = null,
     val hostMetrics: HostMetrics? = null,
     val modelCatalog: ModelCatalog? = null,
@@ -246,4 +248,6 @@ internal fun CompanionState.mirror(node: DeviceNodeState): CompanionState = copy
     notifStreamOrigin = node.notifStreamOrigin,
     notifStreamProfile = node.notifStreamProfile,
     pairedHosts = node.pairedHosts,
+    keepScreenOnWhileArmed = node.keepScreenOnWhileArmed,
+    screenHoldActive = node.screenHoldActive,
 )

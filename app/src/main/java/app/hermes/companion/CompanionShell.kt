@@ -157,6 +157,7 @@ fun CompanionShell(
     onNtfyTopicChange: (String) -> Unit = {},
     onSaveNtfy: () -> Unit = {},
     onToggleStay: () -> Unit = {},
+    onToggleKeepScreenOnWhileArmed: () -> Unit = {},
     onDisconnect: () -> Unit = {},
     onToggleAwakeOnVoice: () -> Unit = {},
     onToggleLockedAccess: () -> Unit = {},
@@ -298,6 +299,7 @@ fun CompanionShell(
                     onTab(tab)
                 },
                 onToggleStay = onToggleStay,
+                onToggleKeepScreenOnWhileArmed = onToggleKeepScreenOnWhileArmed,
                 onNtfyTopicChange = onNtfyTopicChange,
                 onSaveNtfy = onSaveNtfy,
                 onDisconnect = onDisconnect,

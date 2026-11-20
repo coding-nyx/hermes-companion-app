@@ -1,8 +1,11 @@
 package app.hermes.companion
 
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 
 import android.content.Intent
+import android.provider.Settings
 import android.util.Base64
 import androidx.core.content.ContextCompat
 import app.hermes.companion.data.local.DeviceCredStore
@@ -30,6 +33,9 @@ import app.hermes.companion.domain.DeviceGestures
 import app.hermes.companion.domain.JsonText
 import app.hermes.companion.domain.DeviceLanePolicy
 import app.hermes.companion.domain.PairingPolicy
+import app.hermes.companion.domain.ScreenHoldPolicy
+import app.hermes.companion.domain.ScreenTimeoutController
+import app.hermes.companion.domain.ScreenTimeoutPolicy
 import app.hermes.companion.domain.SwipeSpec
 import app.hermes.companion.model.DeviceArm
 import app.hermes.companion.model.DeviceCommand
@@ -74,6 +80,8 @@ data class DeviceNodeState(
     val notifStreamProfile: String? = null,
     val nlsBound: Boolean = false,
     val notifLastAgeMs: Long? = null,
+    val keepScreenOnWhileArmed: Boolean = false,
+    val screenHoldActive: Boolean = false,
 )
 
 /**
@@ -99,6 +107,7 @@ class DeviceNodeCoordinator(
             notifStreamOrigin = sticky.notifStreamTargetOrigin(),
             notifStreamProfile = sticky.notifStreamTargetOrigin()?.let { sticky.notifStreamProfileFor(it) },
             nlsBound = NotifStreamBus.listenerBound,
+            keepScreenOnWhileArmed = sticky.keepScreenOnWhileArmed,
         ),
     )
     val state: StateFlow<DeviceNodeState> = _state
@@ -112,6 +121,30 @@ class DeviceNodeCoordinator(
     private val lanes = mutableMapOf<String, Job>()
     private fun client(origin: String): DashboardClient = clients.forOrigin(origin)
     private var idleJob: Job? = null
+    private var screenTimeoutRetryJob: Job? = null
+    private var screenTimeoutRetriesScheduled = 0
+    private val armLifecycleLock = Any()
+    private var screenHoldJob: Job? = null
+    private var screenHoldState = ScreenHoldPolicy.State()
+    private var screenHoldLock: PowerManager.WakeLock? = null
+    private val powerManager: PowerManager? by lazy {
+        runCatching { app.getSystemService(PowerManager::class.java) }.getOrNull()
+    }
+    private val screenTimeoutController = ScreenTimeoutController(
+        readCurrent = { currentScreenTimeout() },
+        writeCurrent = { value ->
+            Settings.System.canWrite(app) && runCatching {
+                Settings.System.putInt(app.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, value)
+            }.getOrDefault(false)
+        },
+        loadOwed = {
+            sticky.screenTimeoutOwed()?.let { (previous, applied) ->
+                ScreenTimeoutPolicy.OwedRestore(previousMs = previous, appliedMs = applied)
+            }
+        },
+        saveOwed = { sticky.setScreenTimeoutOwed(it.previousMs, it.appliedMs) },
+        clearOwed = sticky::clearScreenTimeoutOwed,
+    )
     private var pairJob: Job? = null
     /**
      * Set when a command changed the stream config and therefore owes a lane re-registration.
@@ -130,6 +163,7 @@ class DeviceNodeCoordinator(
     init {
         // Volume chord, notification tap (DisarmReceiver) and HandsService teardown all land here.
         HandsBridge.onDisarm = { disarm() }
+        reconcileScreenTimeout("startup recovery")
         syncNotifBusConfig()
         StopStreamReceiver.onStopStream = { setNotifStreamEnabled(false) }
         // Open lanes at process start, not on UI bind.
@@ -204,19 +238,29 @@ class DeviceNodeCoordinator(
 
     // ---- arming -----------------------------------------------------------------------------
 
-    fun arm() {
+    fun arm() = synchronized(armLifecycleLock) {
+        val wasDisarmed = _state.value.arm == DeviceArm.DISARMED
         val next = DeviceArming.arm(_state.value.arm)
         _state.update { it.copy(arm = next) }
         if (next != DeviceArm.DISARMED) {
+            if (wasDisarmed) {
+                applyScreenHold(ScreenHoldPolicy.Event.Arm(SystemClock.elapsedRealtime()))
+                if (sticky.screenTimeoutOwed() != null) reconcileScreenTimeout("next arm")
+                if (sticky.screenTimeoutOwed() == null) applyScreenTimeoutForArm()
+            }
             bumpIdle()
             syncHands(armed = true)
         }
     }
 
-    fun disarm() {
+    fun disarm() = disarm(ScreenHoldPolicy.Event.Disarm)
+
+    private fun disarm(releaseEvent: ScreenHoldPolicy.Event) = synchronized(armLifecycleLock) {
         idleJob?.cancel()
         idleJob = null
         _state.update { it.copy(arm = DeviceArming.disarm()) }
+        applyScreenHold(releaseEvent)
+        reconcileScreenTimeout("disarm")
         syncHands(armed = false)
     }
 
@@ -235,11 +279,126 @@ class DeviceNodeCoordinator(
     }
 
     private fun bumpIdle() {
+        if (_state.value.arm != DeviceArm.DISARMED) {
+            applyScreenHold(ScreenHoldPolicy.Event.Command(SystemClock.elapsedRealtime()))
+        }
         idleJob?.cancel()
         idleJob = scope.launch {
             delay(DeviceLanePolicy.IDLE_DISARM_MS)
-            disarm()
+            disarm(ScreenHoldPolicy.Event.IdleExpiry)
         }
+    }
+
+    private fun applyScreenHold(event: ScreenHoldPolicy.Event) {
+        val out = ScreenHoldPolicy.transition(screenHoldState, event)
+        screenHoldState = out.state
+        _state.update { it.copy(screenHoldActive = out.state.active) }
+        when (out.decision) {
+            ScreenHoldPolicy.Decision.ACQUIRE, ScreenHoldPolicy.Decision.EXTEND -> {
+                val remaining = (out.state.holdUntilMs ?: 0L) - SystemClock.elapsedRealtime()
+                if (remaining > 0L) acquireScreenHold(remaining)
+                screenHoldJob?.cancel()
+                screenHoldJob = scope.launch {
+                    delay(remaining.coerceAtLeast(0L))
+                    applyScreenHold(ScreenHoldPolicy.Event.TimeReached(SystemClock.elapsedRealtime()))
+                }
+            }
+            ScreenHoldPolicy.Decision.RELEASE -> releaseScreenHold()
+            ScreenHoldPolicy.Decision.NONE -> Unit
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun acquireScreenHold(timeoutMs: Long): Boolean {
+        val pm = powerManager ?: return false
+        return runCatching {
+            val lock = screenHoldLock ?: pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "hermes:screen-hold",
+            ).also {
+                it.setReferenceCounted(false)
+                screenHoldLock = it
+            }
+            if (lock.isHeld) lock.release()
+            lock.acquire(timeoutMs.coerceAtLeast(1L))
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun releaseScreenHold() {
+        screenHoldJob?.cancel()
+        screenHoldJob = null
+        runCatching { screenHoldLock?.takeIf { it.isHeld }?.release() }
+    }
+
+    fun setKeepScreenOnWhileArmed(enabled: Boolean) = synchronized(armLifecycleLock) {
+        if (enabled && !Settings.System.canWrite(app)) {
+            noteScreenTimeout("screen timeout permission required")
+            return@synchronized
+        }
+        sticky.keepScreenOnWhileArmed = enabled
+        _state.update { it.copy(keepScreenOnWhileArmed = enabled) }
+        if (enabled && _state.value.arm != DeviceArm.DISARMED) applyScreenTimeoutForArm()
+        else if (!enabled) reconcileScreenTimeout("setting disabled")
+    }
+
+    private fun currentScreenTimeout(): Int? = runCatching {
+        Settings.System.getInt(app.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT)
+    }.getOrNull()
+
+    private fun applyScreenTimeoutForArm() {
+        when (screenTimeoutController.arm(sticky.keepScreenOnWhileArmed)) {
+            ScreenTimeoutController.Result.READ_UNAVAILABLE -> noteScreenTimeout("screen timeout unavailable")
+            ScreenTimeoutController.Result.PERSIST_FAILED -> noteScreenTimeout("screen timeout restore could not be persisted")
+            ScreenTimeoutController.Result.WRITE_FAILED -> {
+                sticky.keepScreenOnWhileArmed = false
+                _state.update { it.copy(keepScreenOnWhileArmed = false) }
+                noteScreenTimeout("screen timeout permission unavailable")
+            }
+            else -> Unit
+        }
+    }
+
+    private fun reconcileScreenTimeout(reason: String) {
+        val result = screenTimeoutController.reconcile()
+        val retryDelay = ScreenTimeoutController.restoreRetryDelayMs(result, screenTimeoutRetriesScheduled)
+        if (retryDelay != null) {
+            if (screenTimeoutRetryJob?.isActive != true) {
+                val retryNumber = ++screenTimeoutRetriesScheduled
+                noteScreenTimeout("screen timeout restore pending: $reason; retry $retryNumber/${ScreenTimeoutController.MAX_RESTORE_RETRIES}")
+                screenTimeoutRetryJob = scope.launch {
+                    delay(retryDelay)
+                    screenTimeoutRetryJob = null
+                    synchronized(armLifecycleLock) {
+                        reconcileScreenTimeout("backoff retry $retryNumber")
+                    }
+                }
+            }
+            return
+        }
+
+        screenTimeoutRetryJob?.cancel()
+        screenTimeoutRetryJob = null
+        val retriesExhausted = result in setOf(
+            ScreenTimeoutController.Result.READ_UNAVAILABLE,
+            ScreenTimeoutController.Result.RESTORE_PENDING,
+        )
+        screenTimeoutRetriesScheduled = 0
+        when (result) {
+            ScreenTimeoutController.Result.RESTORED -> noteScreenTimeout("screen timeout restored: $reason")
+            ScreenTimeoutController.Result.DROPPED_NOT_APPLIED -> noteScreenTimeout("screen timeout restore no longer needed")
+            ScreenTimeoutController.Result.DROPPED_USER_CHANGED ->
+                noteScreenTimeout("screen timeout changed by user; restore skipped")
+            ScreenTimeoutController.Result.READ_UNAVAILABLE,
+            ScreenTimeoutController.Result.RESTORE_PENDING -> if (retriesExhausted) {
+                noteScreenTimeout("screen timeout restore pending: retries exhausted")
+            }
+            else -> Unit
+        }
+    }
+
+    private fun noteScreenTimeout(message: String) {
+        _state.update { it.copy(lastAudit = message) }
     }
 
     /**
@@ -555,10 +714,7 @@ class DeviceNodeCoordinator(
             }
             val remaining = deviceCreds.loadAll().map { it.origin }
             val stillPaired = remaining.isNotEmpty()
-            if (!stillPaired) {
-                idleJob?.cancel()
-                idleJob = null
-            }
+            if (!stillPaired) disarm()
             _state.update {
                 it.copy(
                     pairingPhase = PairingPhase.IDLE,
@@ -570,7 +726,7 @@ class DeviceNodeCoordinator(
                     arm = if (stillPaired) it.arm else DeviceArm.DISARMED,
                 )
             }
-            if (!stillPaired) syncHands(armed = false) else if (_state.value.arm != DeviceArm.DISARMED) syncHands(true)
+            if (stillPaired && _state.value.arm != DeviceArm.DISARMED) syncHands(true)
         }
     }
 
@@ -674,6 +830,17 @@ class DeviceNodeCoordinator(
                 laneOpen = origin?.let { o -> HostClientPool.key(o) in lanesNow } ?: false,
             )
         }
+        val lanesNow = _state.value.openLanes
+        if (open && _state.value.arm != DeviceArm.DISARMED) {
+            // A transient close releases the lock only when it was the final live lane; reconnect
+            // restores it within the original cap and never grants fresh consent.
+            applyScreenHold(ScreenHoldPolicy.Event.Command(SystemClock.elapsedRealtime()))
+        } else if (!open && lanesNow.isEmpty()) {
+            applyScreenHold(ScreenHoldPolicy.Event.LaneTeardown)
+        }
+        if (open && sticky.screenTimeoutOwed() != null) {
+            synchronized(armLifecycleLock) { reconcileScreenTimeout("lane open") }
+        }
         // The kill-switch notification names live lanes; keep it current while armed.
         if (_state.value.arm != DeviceArm.DISARMED) syncHands(armed = true)
         if (sticky.notifStreamEnabled || sticky.stayConnected) StayConnectedService.refresh(app)
@@ -688,40 +855,84 @@ class DeviceNodeCoordinator(
         markLane(key, open = false)
     }
 
+    private suspend fun ensureInteractiveForL1(action: String): Boolean {
+        if (!DeviceLanePolicy.isL1Action(action)) return true
+        val pm = powerManager ?: return false
+        if (runCatching { pm.isInteractive }.getOrDefault(false)) return true
+
+        val remaining = (screenHoldState.holdUntilMs ?: 0L) - SystemClock.elapsedRealtime()
+        if (!screenHoldState.active || remaining <= 0L || !acquireScreenHold(remaining)) return false
+        delay(250L)
+        if (!runCatching { pm.isInteractive }.getOrDefault(false)) return false
+        // Force a fresh root lookup, but invalidate old refs: traversal refs can be reused by a
+        // different post-wake window and must not authorize a click against that new surface.
+        runCatching { CompanionAccessibilityService.instance?.snapshot() }
+        lastNodes = emptyList()
+        lastRefs = emptySet()
+        return true
+    }
+
+    private fun beginAuthorizedExec(authorizedArm: DeviceArm, foregroundApp: String): Boolean {
+        while (true) {
+            val current = _state.value
+            val exec = DeviceArming.beginExecIfAuthorized(authorizedArm, current.arm) ?: return false
+            if (exec == current.arm) return true
+            if (_state.compareAndSet(current, current.copy(arm = exec, foregroundApp = foregroundApp))) return true
+        }
+    }
+
     private suspend fun handleCommand(laneOrigin: String, command: DeviceCommand) {
         val st = _state.value
         val args = command.argumentsJson
         val ref = jsonField(args, "ref") ?: jsonField(args, "from_ref")
         val target = jsonField(args, "package")
-        val fg = CompanionAccessibilityService.foregroundApp
+        var fg = CompanionAccessibilityService.foregroundApp
         // Read the binding live, like foregroundApp above. `_state.a11yBound` is only
         // refreshed while MainActivity is observing the setting, so a grant revoked while the
         // app sits in the background leaves it stale — and a stale `true` let the L1 lane
         // through to return an empty tree with ok:true instead of refusing a11y_unavailable.
-        val a11yLive = CompanionAccessibilityService.bound
+        var a11yLive = CompanionAccessibilityService.bound
         if (!DeviceGestures.allowRate(System.currentTimeMillis(), rateHits)) {
             noteAudit(command.action, fg, false, "rate_limited")
             client(laneOrigin).replyDevice(DeviceLanePolicy.fail(command.commandId, "rate_limited"))
             return
         }
+        if (st.arm != DeviceArm.DISARMED && !ensureInteractiveForL1(command.action)) {
+            noteAudit(command.action, target ?: fg, false, "screen_off")
+            client(laneOrigin).replyDevice(DeviceLanePolicy.fail(command.commandId, "screen_off"))
+            return
+        }
+        // Waking can replace the lockscreen/foreground window and the accessibility binding.
+        // Authorize against the post-wake values, never those captured before the wake attempt.
+        fg = CompanionAccessibilityService.foregroundApp
+        a11yLive = CompanionAccessibilityService.bound
+        val authorizedState = _state.value
+        if (st.arm != DeviceArm.DISARMED && authorizedState.arm != st.arm) {
+            noteAudit(command.action, target ?: fg, false, "disarmed")
+            client(laneOrigin).replyDevice(DeviceLanePolicy.fail(command.commandId, "disarmed"))
+            return
+        }
         val code = DeviceLanePolicy.reject(
-            arm = st.arm,
+            arm = authorizedState.arm,
             a11yBound = a11yLive,
             action = command.action,
             foregroundApp = fg,
             ref = ref,
             lastRefs = lastRefs,
             targetPackage = target,
-            extraProtected = st.protectedCustom.toSet(),
+            extraProtected = authorizedState.protectedCustom.toSet(),
         )
         if (code != null) {
             noteAudit(command.action, target ?: fg, false, code)
             client(laneOrigin).replyDevice(DeviceLanePolicy.fail(command.commandId, code))
             return
         }
-        bumpIdle()
-        val exec = DeviceArming.beginExec(st.arm)
-        if (exec != st.arm) _state.update { it.copy(arm = exec, foregroundApp = fg) }
+        if (!beginAuthorizedExec(authorizedState.arm, fg)) {
+            noteAudit(command.action, target ?: fg, false, "disarmed")
+            client(laneOrigin).replyDevice(DeviceLanePolicy.fail(command.commandId, "disarmed"))
+            return
+        }
+        if (_state.value.arm != DeviceArm.DISARMED) bumpIdle()
         val result = withContext(Dispatchers.Default) {
             runCatching { execute(command) }.getOrElse { t ->
                 DeviceLanePolicy.fail(command.commandId, "timeout", t.message ?: "command failed")

@@ -726,7 +726,7 @@ BATTERY = {
 
 POWER_STATE = {
     "name": "mobile_power_state",
-    "description": "Power state: {interactive, power_save_mode, device_idle, ignoring_battery_optimizations}. Check `interactive` before planning a snapshot/tap run — driving UI on a phone with the screen off usually does nothing useful. No permission. Allowed while disarmed.",
+    "description": "Power state: {screen_on, interactive, power_save_mode, device_idle, ignoring_battery_optimizations}. screen_on and the compatibility alias interactive both reflect whether Android considers the display interactive. L1 commands attempt one wake and otherwise fail with screen_off. No permission. Allowed while disarmed.",
     "parameters": {"type": "object", "properties": {"device": DEV}},
 }
 

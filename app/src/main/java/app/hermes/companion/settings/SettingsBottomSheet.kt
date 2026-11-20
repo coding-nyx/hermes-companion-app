@@ -52,6 +52,7 @@ fun SettingsBottomSheet(
     onOpenModelPicker: () -> Unit,
     onTab: (MainTab) -> Unit,
     onToggleStay: () -> Unit,
+    onToggleKeepScreenOnWhileArmed: () -> Unit,
     onNtfyTopicChange: (String) -> Unit,
     onSaveNtfy: () -> Unit,
     onDisconnect: () -> Unit,
@@ -536,6 +537,42 @@ fun SettingsBottomSheet(
                             text = if (state.stayConnected) "ON" else "OFF",
                             style = CompanionType.MonoSmall.copy(
                                 color = if (state.stayConnected) CompanionColor.Signal else CompanionColor.TextMute,
+                            ),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(CompanionSpace.Sm))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings.keepScreenOnWhileArmed")
+                        .clickable { onToggleKeepScreenOnWhileArmed() }
+                        .padding(vertical = CompanionSpace.Xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = "KEEP SCREEN ON WHILE ARMED", style = CompanionType.MonoSmall)
+                        Text(
+                            text = "Opt-in · increases battery use; restores your prior timeout on disarm",
+                            style = CompanionType.MonoSmall.copy(color = CompanionColor.TextDim, fontSize = 10.sp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .border(
+                                CompanionSpace.Hairline,
+                                if (state.keepScreenOnWhileArmed) CompanionColor.Signal else CompanionColor.Line,
+                            )
+                            .background(if (state.keepScreenOnWhileArmed) CompanionColor.SignalDim else CompanionColor.Void)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = if (state.keepScreenOnWhileArmed) "ON" else "OFF",
+                            style = CompanionType.MonoSmall.copy(
+                                color = if (state.keepScreenOnWhileArmed) CompanionColor.Signal else CompanionColor.TextMute,
                             ),
                         )
                     }

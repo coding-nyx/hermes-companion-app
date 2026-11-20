@@ -193,10 +193,25 @@ Phone states: `DISARMED` | `ARMED` | `EXECUTING`.
 
 - Tools fail closed when not `ARMED`.
 - Plugin injects the “you have a phone” system hint **only** while `ARMED`.
-- Idle 300s, notification kill switch, permission revoke, or WS drop → `DISARMED`.
+- Idle 300s, notification kill switch, or permission revoke → `DISARMED`.
+- Screen hold keeps the phone interactive only while at least one lane is connected, inside the current
+  five-minute hold window, and before the original arm's 30-minute ceiling.
+- A WS drop releases the screen hold and may let the display sleep until reconnect. Reconnect
+  restores the hold while still `ARMED`, but never renews consent or resets the 30-minute ceiling.
 - Hermes cannot re-arm.
 
 While `ARMED` the phone **must** show: persistent notification `HERMES HAS HANDS` and a 1px overlay frame + `LIVE` chip.
+
+`device.power.state` reports `{screen_on, interactive, power_save_mode, device_idle,
+ignoring_battery_optimizations}`. `screen_on` and the compatibility alias `interactive` both reflect
+`PowerManager.isInteractive`.
+
+The operator-only **Keep screen on while armed** setting is opt-in and defaults off. Enabling it
+opens Android's **Modify system settings** consent page when needed. The app then raises only
+`Settings.System.SCREEN_OFF_TIMEOUT`, records the exact previous value before
+the write, and compare-and-restores it on disarm or crash recovery. If the operator changes the
+timeout meanwhile, Hermes drops the owed restore rather than clobbering that change. This setting
+does not alter or bypass keyguard, biometrics, lockscreen policy, or `DISABLE_KEYGUARD`.
 
 ## Fail-closed codes
 
@@ -212,6 +227,7 @@ While `ARMED` the phone **must** show: persistent notification `HERMES HAS HANDS
 | `capability_denied` | Action not in the ticket allowlist |
 | `timeout` | Command exceeded budget (15s / screenshot 10s) |
 | `a11y_unavailable` | Service not bound |
+| `screen_off` | L1 action could not establish an interactive display after a wake attempt |
 
 ## Rate limit
 
@@ -225,7 +241,7 @@ Host: `{HERMES_HOME}/companion-audit.jsonl`. Fields: time, device_id, profile, a
 
 See `hermes-plugin/skills/hermes-companion/SKILL.md` (ships with the plugin).
 
-Agents must **`mobile_arm` before snapshot/gestures**, and preferably before long reasoning, so the phone does not hit the lock screen while the model is still thinking. `mobile_status` / `mobile_devices` / `mobile_select_device` remain allowed while disarmed; control actions fail closed with `disarmed` (+ hint to call `mobile_arm`) until armed. Do not auto-arm.
+Agents must **`mobile_arm` before snapshot/gestures**, and preferably before long reasoning, to reduce the chance of the phone reaching the lock screen. The screen hold is bounded as described above and is not a keyguard bypass. `mobile_status` / `mobile_devices` / `mobile_select_device` remain allowed while disarmed; control actions fail closed with `disarmed` (+ hint to call `mobile_arm`) until armed. Do not auto-arm.
 
 ## Notification action keys
 

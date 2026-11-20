@@ -277,6 +277,10 @@ object DeviceLanePolicy {
         return null
     }
 
+    /** True for commands that drive or inspect the accessibility UI lane. */
+    fun isL1Action(action: String): Boolean =
+        action in CAPABILITIES && action !in L0_NO_A11Y && action !in NON_UI_ACTIONS
+
     private fun l0Passive(action: String): Boolean = action in L0_PASSIVE
 
     fun fail(commandId: String, code: String, message: String = code): DeviceResult =
@@ -289,6 +293,7 @@ object DeviceLanePolicy {
         enabledList.orEmpty().contains(suffix)
 
     private val REF_ACTIONS = setOf("device.click", "device.type", "device.swipe", "device.scroll")
+    private val NON_UI_ACTIONS = setOf("device.noop", "device.wait", "device.arm", "device.disarm")
 
     private fun q(value: String): String = buildString {
         append('"')

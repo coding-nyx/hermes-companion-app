@@ -89,6 +89,7 @@ class MainActivity : FragmentActivity() {
                 val voiceManager = remember { VoiceInputManager(this@MainActivity) }
                 // Activity-result pickers briefly ON_STOP the activity; skip biometric lock while outstanding.
                 var pickerOutstanding by remember { mutableStateOf(false) }
+                var writeSettingsEnablePending by remember { mutableStateOf(false) }
                 DisposableEffect(Unit) {
                     onDispose {
                         overlay.hide()
@@ -112,6 +113,14 @@ class MainActivity : FragmentActivity() {
                             vm.setA11yBound(DeviceLanePolicy.a11yEnabled(enabled))
                             vm.setOverlayGranted(LiveOverlay.allowed(this@MainActivity))
                             vm.setNotifyGranted(notifyAllowed())
+                            if (writeSettingsEnablePending) {
+                                writeSettingsEnablePending = false
+                                if (Settings.System.canWrite(this@MainActivity)) {
+                                    vm.setKeepScreenOnWhileArmed(true)
+                                } else {
+                                    vm.noteError("Allow Modify system settings to enable screen timeout hold")
+                                }
+                            }
 
                             if (state.lockedAccess) {
                                 val km = getSystemService(KeyguardManager::class.java)
@@ -161,8 +170,9 @@ class MainActivity : FragmentActivity() {
                 }
 
                 // HandsService follows arm state inside DeviceNodeCoordinator; the Activity only owns the overlay.
-                LaunchedEffect(state.arm) {
-                    if (state.arm == DeviceArm.DISARMED) overlay.hide() else overlay.show()
+                LaunchedEffect(state.arm, state.screenHoldActive) {
+                    overlay.hide()
+                    if (state.arm != DeviceArm.DISARMED) overlay.show(keepScreenOn = state.screenHoldActive)
                 }
 
                 val photoPicker = rememberLauncherForActivityResult(
@@ -350,6 +360,19 @@ class MainActivity : FragmentActivity() {
                     onNtfyTopicChange = vm::onNtfyTopicChange,
                     onSaveNtfy = vm::saveNtfy,
                     onToggleStay = vm::toggleStayConnected,
+                    onToggleKeepScreenOnWhileArmed = {
+                        if (!state.keepScreenOnWhileArmed && !Settings.System.canWrite(this@MainActivity)) {
+                            writeSettingsEnablePending = true
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                    Uri.parse("package:$packageName"),
+                                ),
+                            )
+                        } else {
+                            vm.toggleKeepScreenOnWhileArmed()
+                        }
+                    },
                     onDisconnect = vm::disconnect,
                     onToggleAwakeOnVoice = vm::toggleAwakeOnVoice,
                     onToggleLockedAccess = vm::toggleLockedAccess,

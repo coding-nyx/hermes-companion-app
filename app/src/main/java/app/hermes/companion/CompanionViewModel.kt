@@ -448,6 +448,11 @@ class CompanionViewModel(
 
     fun disarm() = deviceNode.disarm()
 
+    fun toggleKeepScreenOnWhileArmed() =
+        deviceNode.setKeepScreenOnWhileArmed(!_state.value.keepScreenOnWhileArmed)
+
+    fun setKeepScreenOnWhileArmed(enabled: Boolean) = deviceNode.setKeepScreenOnWhileArmed(enabled)
+
     fun renameDeviceLabel(name: String) = deviceNode.renameDeviceLabel(name)
 
     fun addProtectedPackage(raw: String) = deviceNode.addProtectedPackage(raw)
