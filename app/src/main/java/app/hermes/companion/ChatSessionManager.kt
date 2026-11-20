@@ -221,8 +221,8 @@ class ChatSessionManager(
 
     /** Open a local dummy composer. Host `session.create` waits until the first send. */
     fun newThread() {
-        if (_state.value.origin == null) return
-        val profile = _state.value.activeProfileId ?: return
+        if (_state.value.origin == null) return fail("not connected")
+        val profile = _state.value.activeProfileId ?: return fail("no profile")
         cancelTurn()
         val draft = DraftThread.placeholder(profile)
         _state.update {
@@ -290,17 +290,22 @@ class ChatSessionManager(
         )
         scope.launch {
             val persisted = ensurePersistedSession() ?: return@launch
-            outbox.enqueue(
-                OutboxItem(
-                    id = user.id,
-                    origin = origin,
-                    profileId = profile,
-                    sessionId = persisted.id,
-                    text = text,
-                    createdAtEpochMs = System.currentTimeMillis(),
-                    attachmentsJson = encodeAttachments(attachments),
-                ),
-            )
+            try {
+                outbox.enqueue(
+                    OutboxItem(
+                        id = user.id,
+                        origin = origin,
+                        profileId = profile,
+                        sessionId = persisted.id,
+                        text = text,
+                        createdAtEpochMs = System.currentTimeMillis(),
+                        attachmentsJson = encodeAttachments(attachments),
+                    ),
+                )
+            } catch (_: Throwable) {
+                _state.update { it.copy(error = "Couldn’t queue the message. It’s still in the composer — tap send to retry.") }
+                return@launch
+            }
             _state.update {
                 it.copy(
                     draft = "",
@@ -574,14 +579,7 @@ class ChatSessionManager(
                 if (OutboxPolicy.exhausted(item.attempts)) {
                     outbox.remove(item.id)
                     if (_state.value.openSessionId == item.sessionId) {
-                        _state.update { st ->
-                            st.copy(
-                                error = "not delivered after ${item.attempts} attempts",
-                                messages = st.messages.map { m ->
-                                    if (m.id == item.id) m.copy(queued = false, streaming = false) else m
-                                },
-                            )
-                        }
+                        _state.update { restoreFailedSend(it, item, "Message wasn’t sent after ${item.attempts} attempts. It’s back in the composer — tap send to retry.") }
                     }
                     continue
                 }
@@ -671,13 +669,18 @@ class ChatSessionManager(
                     val fate = OutboxPolicy.classify(code, "${t.message.orEmpty()} ${t.javaClass.simpleName}")
                     outbox.markAttempt(item.id, origin, profile, "$code ${t.message}")
                     clearStreamingMarker(item.sessionId)
+                    val attempts = item.attempts + 1
+                    if (fate != SendFate.FAILED && OutboxPolicy.giveUp(attempts)) {
+                        outbox.remove(item.id)
+                        _state.update { restoreFailedSend(it, item, "Message wasn’t sent after $attempts attempts. It’s back in the composer — tap send to retry.") }
+                        continue
+                    }
                     when (fate) {
                         SendFate.BUSY -> {
                             _state.update {
                                 applyTurnFailure(it, item.id, item.sessionId, assistantId, "session busy")
                             }
-                            val attempts = item.attempts + 1
-                            if (!OutboxPolicy.giveUp(attempts)) {
+                            if (OutboxPolicy.shouldRetry(fate, attempts)) {
                                 retryJob?.cancel()
                                 retryJob = scope.launch {
                                     delay(OutboxPolicy.backoffMs(attempts))
@@ -691,7 +694,14 @@ class ChatSessionManager(
                         }
                         SendFate.OFFLINE -> {
                             _state.update {
-                                applyTurnFailure(it, item.id, item.sessionId, assistantId, "queued")
+                                applyTurnFailure(it, item.id, item.sessionId, assistantId, OutboxPolicy.pendingMessage(attempts))
+                            }
+                            if (OutboxPolicy.shouldRetry(fate, attempts)) {
+                                retryJob?.cancel()
+                                retryJob = scope.launch {
+                                    delay(OutboxPolicy.backoffMs(attempts))
+                                    flushOutbox()
+                                }
                             }
                             // Skip this one and keep draining: a later message must not be
                             // held hostage by an undeliverable earlier one.
@@ -699,9 +709,8 @@ class ChatSessionManager(
                             continue
                         }
                         SendFate.FAILED -> {
-                            _state.update {
-                                applyTurnFailure(it, item.id, item.sessionId, assistantId, t.toMonoError())
-                            }
+                            outbox.remove(item.id)
+                            _state.update { restoreFailedSend(it, item, "Message wasn’t accepted. It’s back in the composer — edit it or tap send to retry.") }
                             skip.add(item.id)
                             continue
                         }
@@ -751,7 +760,16 @@ class ChatSessionManager(
             }
             created
         } catch (t: Throwable) {
-            _state.update { it.copy(error = t.toMonoError()) }
+            val fate = OutboxPolicy.classify(
+                (t as? DashboardException)?.code.orEmpty(),
+                "${t.message.orEmpty()} ${t.javaClass.simpleName}",
+            )
+            val message = if (fate == SendFate.OFFLINE) {
+                "Can’t reach this host. Your message is still in the composer."
+            } else {
+                "Couldn’t create the thread. Your message is still in the composer."
+            }
+            _state.update { applyCreateFailure(it, message) }
             null
         }
     }
@@ -922,5 +940,22 @@ internal fun applyTurnFailure(
         messages = state.messages.map {
             if (it.id == itemId) it.copy(queued = true, streaming = false) else it
         },
+    )
+}
+
+
+/** A create failure must only add an explanation; the local draft and roster stay untouched. */
+internal fun applyCreateFailure(state: CompanionState, error: String): CompanionState =
+    state.copy(error = error)
+
+/** Terminal delivery failure returns the payload to the composer for an explicit retry. */
+internal fun restoreFailedSend(state: CompanionState, item: OutboxItem, error: String): CompanionState {
+    if (state.openSessionId != item.sessionId) return state
+    return state.copy(
+        draft = OutboxPolicy.restoreDraft(state.draft, item.text),
+        pendingAttachments = state.pendingAttachments.ifEmpty { decodeAttachments(item.attachmentsJson) },
+        error = error,
+        streaming = false,
+        messages = state.messages.filterNot { it.id == item.id },
     )
 }
