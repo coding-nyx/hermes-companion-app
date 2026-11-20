@@ -68,7 +68,7 @@ fun ProfilesScreen(
         }
         Hairline()
         if (switching) {
-            FetchRow(label = "SWITCHING PROFILE", modifier = Modifier.testTag("profiles.switching"))
+            FetchRow(label = "LOADING THREADS", modifier = Modifier.testTag("profiles.switching"))
         }
         if (profiles.isEmpty()) {
             FetchPane(
@@ -87,7 +87,7 @@ fun ProfilesScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(if (selected) CompanionColor.VoidElevated else CompanionColor.Void)
-                        .clickable(enabled = !switching) { onSelect(profile.id) }
+                        .clickable { onSelect(profile.id) }
                         .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Md)
                         .testTag("profiles.row.${profile.id}"),
                     verticalAlignment = Alignment.CenterVertically,

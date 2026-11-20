@@ -12,6 +12,12 @@ import app.hermes.companion.data.local.TranscriptCache
 import app.hermes.companion.data.remote.DashboardClient
 import app.hermes.companion.data.remote.DashboardException
 import app.hermes.companion.data.remote.HostClientPool
+import app.hermes.companion.domain.SelectionRevision
+import app.hermes.companion.domain.RosterCachePublication
+import app.hermes.companion.domain.LoadState
+import app.hermes.companion.domain.LoadPhase
+import app.hermes.companion.domain.RosterKey
+import app.hermes.companion.domain.RosterCoalescer
 import app.hermes.companion.domain.AuthPolicy
 import app.hermes.companion.domain.ChatContent
 import app.hermes.companion.domain.DraftThread
@@ -80,6 +86,9 @@ class CompanionViewModel(
     private var pendingWake: WakePing? = null
     private var connectJob: Job? = null
     private var probeJob: Job? = null
+    private val selection = SelectionRevision()
+    private val rosterCache = RosterCachePublication()
+    private val roster = RosterCoalescer<List<SessionRef>>(viewModelScope)
     private val chat = ChatSessionManager(clients, cache, outbox, _state, viewModelScope)
     private val agents = AgentSessionManager(clients, _state, viewModelScope)
     private val rooms = RoomSessionManager(clients, RoomSeenStore.of(sticky), _state, viewModelScope) { origin ->
@@ -102,7 +111,7 @@ class CompanionViewModel(
         },
     )
     private val host = HostToolsController(clients, operatorCreds, _state, viewModelScope) { origin -> connect(origin) }
-    private val sync = SyncManager(clients, cache, sticky, operatorCreds, runtime, chat, _state, viewModelScope) { ping ->
+    private val sync = SyncManager(clients, cache, sticky, operatorCreds, runtime, chat, _state, viewModelScope, { origin, profile -> loadRoster(origin, profile) }) { ping ->
         if (ping.roomId.isNotBlank()) openRoomWake(ping.origin, ping.roomId) else openWake(ping.origin, ping.profile, ping.sessionId)
     }
 
@@ -157,22 +166,11 @@ class CompanionViewModel(
             return
         }
         val origin = active
+        if (_state.value.activeProfileId != profileId) selectProfile(profileId) else selection.advance()
+        val wakeTicket = selection.current()
         viewModelScope.launch {
-            if (_state.value.activeProfileId != profileId) {
-                sticky.setProfile(origin, profileId)
-                val sessions = runCatching {
-                    cache.readSessions(origin, profileId) { client(origin).listSessions(origin, profileId, _state.value.showArchived) }
-                }.getOrDefault(emptyList())
-                _state.update {
-                    it.copy(
-                        activeProfileId = profileId,
-                        sessions = SessionLists.normalize(sessions),
-                        tab = MainTab.THREADS,
-                    )
-                }
-                sync.startWatch(origin, profileId)
-                rooms.refreshRooms()
-            }
+            loadRoster(origin, profileId, switching = true, selectionTicket = wakeTicket)
+            if (!selection.owns(wakeTicket) || _state.value.origin != origin || _state.value.activeProfileId != profileId) return@launch
             val session = _state.value.sessions.find { it.id == sessionId }
                 ?: SessionRef(
                     id = sessionId,
@@ -236,6 +234,7 @@ class CompanionViewModel(
 
     /** Leave the active operator host: cancel sync/watch/fleet, clear session UI, stop stay-connected. */
     fun disconnect() {
+        selection.advance()
         connectJob?.cancel()
         connectJob = null
         chat.cancelAll()
@@ -254,7 +253,7 @@ class CompanionViewModel(
                 origin = null,
                 hostName = "",
                 loading = false,
-                sessionsLoading = false,
+                rosterLoad = LoadState(),
                 transcriptLoading = false,
                 historySource = "",
                 error = null,
@@ -484,7 +483,10 @@ class CompanionViewModel(
     }
 
     // ---- chat: ChatSessionManager ----
-    fun openSession(session: SessionRef) = chat.openSession(session)
+    fun openSession(session: SessionRef) {
+        selection.advance()
+        chat.openSession(session)
+    }
     fun closeChat() {
         voiceStream.stopStream()
         if (_state.value.inRoom) rooms.closeRoom() else chat.closeChat()
@@ -528,7 +530,10 @@ class CompanionViewModel(
     fun unlinkPeer(name: String) = rooms.unlinkPeer(name)
     fun loadOlder() = chat.loadOlder()
     fun respondApproval(decision: String) = if (_state.value.inRoom) rooms.respondApproval(decision) else chat.respondApproval(decision)
-    fun newThread() = chat.newThread()
+    fun newThread() {
+        selection.advance()
+        chat.newThread()
+    }
     fun requestDelete(session: SessionRef) = chat.requestDelete(session)
     fun confirmDelete() = chat.confirmDelete()
     fun cancelDelete() = chat.cancelDelete()
@@ -633,6 +638,8 @@ class CompanionViewModel(
         if (connectJob?.isActive == true && _state.value.originInput == origin) return
         if (_state.value.origin == origin && originOverride == null && _state.value.error == null) return
         probeJob?.cancel()
+        val selectionTicket = selection.advance()
+        connectJob?.cancel()
         connectJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null, originInput = origin, hostName = runtime.hostName(origin)) }
             var gatedHost = _state.value.authRequired
@@ -642,6 +649,7 @@ class CompanionViewModel(
             val savedOperator = operatorCreds.load(origin)
             try {
                 val status = api.probe(origin)
+                if (!selection.owns(selectionTicket)) return@launch
                 val hud = GatewayHudMap.from(status)
                 gatedHost = status.authRequired
                 _state.update { it.copy(authRequired = status.authRequired, status = status) }
@@ -661,6 +669,7 @@ class CompanionViewModel(
                         return@launch
                     }
                     api.passwordLogin(origin, user, pass, provider)
+                    if (!selection.owns(selectionTicket)) return@launch
                     operatorCreds.save(
                         OperatorCred(
                             origin = origin,
@@ -674,6 +683,7 @@ class CompanionViewModel(
                 } else {
                     api.useLoopback()
                     api.adoptLoopbackToken(origin)
+                    if (!selection.owns(selectionTicket)) return@launch
                     operatorCreds.save(
                         OperatorCred(
                             origin = origin,
@@ -683,21 +693,24 @@ class CompanionViewModel(
                     )
                 }
                 val profiles = api.listProfiles(origin)
+                if (!selection.owns(selectionTicket)) return@launch
                 val active = ProfileScope.resolveActive(profiles, sticky.profileFor(origin))
                     ?: throw DashboardException("no_profiles", "no profiles on host")
                 val hello = runCatching { api.wsHello(origin, active.id) }.getOrNull()
+                if (!selection.owns(selectionTicket)) return@launch
                 sticky.origin = origin
                 sticky.lastGoodOrigin = origin
                 sticky.setProfile(origin, active.id)
                 val hostName = runtime.hostName(origin)
                 val ntfyTopic = sticky.ntfyTopicFor(origin).orEmpty()
                 val cached = runCatching { cache.sessions(origin, active.id) }.getOrDefault(emptyList())
-                if (cached.isNotEmpty()) {
+                if (!selection.owns(selectionTicket)) return@launch
+                run {
                     _state.update {
                         val switched = it.origin != origin
                         it.copy(
                             loading = false,
-                            sessionsLoading = true,
+                            rosterLoad = LoadState(RosterKey(origin, active.id, it.showArchived), phase = LoadPhase.STALE),
                             origin = origin,
                             hostName = hostName,
                             ntfyTopic = ntfyTopic,
@@ -713,53 +726,42 @@ class CompanionViewModel(
                     }
                     if (pendingWake == null) chat.newThread()
                 }
-                val sessions = SessionLists.normalize(
-                    cache.readSessions(origin, active.id) {
-                        api.listSessions(origin, active.id, _state.value.showArchived)
+                completeRosterConnect(
+                    selection = selection,
+                    ticket = selectionTicket,
+                    load = { loadRoster(origin, active.id, selectionTicket = selectionTicket) },
+                    hostStillActive = { _state.value.origin == origin },
+                    initializeHost = {
+                        sync.startHud(origin)
+                        sync.startWatch(origin, _state.value.activeProfileId ?: active.id)
+                        deviceNode.bind(origin)
+                        rooms.refreshRooms()
+                        rooms.refreshPeers()
+                        sync.startWake()
+                        sync.startFleetHealth()
+                        host.refreshHostMetrics()
+                        host.loadModelCatalog()
+                        host.loadCronJobs()
+                        host.loadSavedGateways()
+                        StayConnectedService.refresh(runtime)
+                    },
+                    navigate = {
+                        pendingRoomWake?.let { (_, roomId) ->
+                            pendingRoomWake = null
+                            rooms.openRoomById(roomId)
+                        } ?: pendingWake?.let { wake ->
+                            pendingWake = null
+                            openWake(wake.origin, wake.profile, wake.sessionId)
+                        } ?: chat.newThread()
                     },
                 )
-                _state.update {
-                    val switched = it.origin != origin
-                    it.copy(
-                        loading = false,
-                        sessionsLoading = false,
-                        origin = origin,
-                        hostName = hostName,
-                        ntfyTopic = ntfyTopic,
-                        profiles = profiles,
-                        activeProfileId = active.id,
-                        modelOverride = active.model,
-                        sessions = sessions,
-                        tab = MainTab.THREADS,
-                        gatewayHello = hello,
-                        status = status,
-                        hud = hud,
-                    ).let { next -> if (switched) next.dropHostScoped() else next }
-                }
-                sync.startHud(origin)
-                sync.startWatch(origin, active.id)
-                deviceNode.bind(origin)
-                rooms.refreshRooms()
-                rooms.refreshPeers()
-                sync.startWake()
-                sync.startFleetHealth()
-                host.refreshHostMetrics()
-                host.loadModelCatalog()
-                host.loadCronJobs()
-                host.loadSavedGateways()
-                StayConnectedService.refresh(runtime)
-                pendingRoomWake?.let { (_, roomId) ->
-                    pendingRoomWake = null
-                    rooms.openRoomById(roomId)
-                } ?: pendingWake?.let { wake ->
-                    pendingWake = null
-                    openWake(wake.origin, wake.profile, wake.sessionId)
-                } ?: chat.newThread()
             } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                if (!selection.owns(selectionTicket)) return@launch
                 _state.update {
                     it.copy(
                         loading = false,
-                        sessionsLoading = false,
+                        rosterLoad = LoadState(),
                         origin = null,
                         authRequired = gatedHost,
                         error = t.toMonoError(),
@@ -774,46 +776,40 @@ class CompanionViewModel(
     fun selectProfile(profileId: String) {
         val origin = _state.value.origin ?: return
         if (profileId == _state.value.activeProfileId) return
+        val selectionTicket = selection.advance()
         sticky.setProfile(origin, profileId)
         val keepChat = _state.value.openSession?.takeIf { it.profileId == profileId && DraftThread.isPersisted(it.id) }
         chat.cancelTurn()
         voiceStream.stopStream()
+        _state.update {
+            it.copy(
+                activeProfileId = profileId,
+                modelOverride = it.profiles.find { p -> p.id == profileId }?.model.orEmpty(),
+                loading = false,
+                sessions = emptyList(),
+                rosterLoad = LoadState(RosterKey(origin, profileId, it.showArchived), phase = LoadPhase.STALE, switchingProfile = true),
+                openSessionId = keepChat?.id,
+                openSessionRef = keepChat,
+                messages = if (keepChat == null) emptyList() else it.messages,
+                streaming = false,
+                streamingSessionId = null,
+                rewindTargetId = null,
+                // Picked from the profiles tab → land on a new chat for that profile.
+                tab = if (it.tab == MainTab.PROFILES) MainTab.THREADS else it.tab,
+            )
+        }
         viewModelScope.launch {
             val cached = SessionLists.normalize(
                 runCatching { cache.sessions(origin, profileId) }.getOrDefault(emptyList()),
             )
-            _state.update {
-                it.copy(
-                    activeProfileId = profileId,
-                    modelOverride = it.profiles.find { p -> p.id == profileId }?.model.orEmpty(),
-                    sessions = cached,
-                    sessionsLoading = true,
-                    openSessionId = keepChat?.id,
-                    openSessionRef = keepChat,
-                    messages = if (keepChat == null) emptyList() else it.messages,
-                    streaming = false,
-                    streamingSessionId = null,
-                    rewindTargetId = null,
-                    // Picked from the profiles tab → land on a new chat for that profile.
-                    tab = if (it.tab == MainTab.PROFILES) MainTab.THREADS else it.tab,
-                )
+            if (!selection.owns(selectionTicket) || _state.value.origin != origin) return@launch
+            _state.update { st ->
+                if (st.rosterLoad.phase == LoadPhase.FRESH) st else st.copy(sessions = cached)
             }
             if (keepChat == null && !_state.value.inRoom) chat.newThread()
             sync.startWatch(origin, profileId)
             rooms.refreshRooms()
-            try {
-                val sessions = SessionLists.normalize(
-                    cache.readSessions(origin, profileId) {
-                        client(origin).listSessions(origin, profileId, _state.value.showArchived)
-                    },
-                )
-                _state.update { state ->
-                    if (state.activeProfileId != profileId) state
-                    else state.copy(sessions = sessions, sessionsLoading = false, error = null)
-                }
-            } catch (t: Throwable) {
-                _state.update { it.copy(sessionsLoading = false, error = t.toMonoError()) }
-            }
+            loadRoster(origin, profileId, switching = true)
         }
     }
 
@@ -835,20 +831,33 @@ class CompanionViewModel(
         val origin = _state.value.origin ?: return
         val profileId = _state.value.activeProfileId ?: return
         rooms.refreshRooms()
-        viewModelScope.launch {
-            _state.update { it.copy(sessionsLoading = true, error = null) }
-            try {
-                val sessions = SessionLists.normalize(
-                    cache.readSessions(origin, profileId) {
-                        client(origin).listSessions(origin, profileId, _state.value.showArchived)
-                    },
-                )
-                _state.update { state ->
-                    if (state.activeProfileId != profileId) state
-                    else state.copy(sessions = sessions, sessionsLoading = false, error = null)
-                }
-            } catch (t: Throwable) {
-                _state.update { it.copy(sessionsLoading = false, error = t.toMonoError()) }
+        viewModelScope.launch { loadRoster(origin, profileId) }
+    }
+
+    /** All roster fetch entry points share work and the same guarded completion policy. */
+    private suspend fun loadRoster(origin: String, profileId: String, switching: Boolean = false, selectionTicket: Long = selection.current()) {
+        val key = RosterKey(origin, profileId, _state.value.showArchived)
+        val request = roster.request(key) {
+            SessionLists.normalize(client(origin).listSessions(origin, profileId, key.archived))
+        }
+        rosterCache.reserve(key, request.revision)
+        _state.update { st ->
+            if (st.origin != origin || st.activeProfileId != profileId || st.rosterLoad.revision > request.revision) st
+            else st.copy(rosterLoad = LoadState(key, request.revision, LoadPhase.LOADING,
+                switching || st.rosterLoad.switchingProfile), error = null)
+        }
+        try {
+            val rows = request.result.await().getOrThrow()
+            rosterCache.publish(key, request.revision, { selection.owns(selectionTicket) }) { cache.replaceSessions(origin, profileId, rows) }
+            _state.update { st ->
+                if (!st.rosterLoad.accepts(key, request.revision, st.origin, st.activeProfileId)) st
+                else st.copy(sessions = rows, rosterLoad = st.rosterLoad.copy(phase = LoadPhase.FRESH, switchingProfile = false), error = null)
+            }
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            _state.update { st ->
+                if (!st.rosterLoad.accepts(key, request.revision, st.origin, st.activeProfileId)) st
+                else st.copy(rosterLoad = st.rosterLoad.copy(phase = LoadPhase.FAILED, switchingProfile = false), error = t.toMonoError())
             }
         }
     }

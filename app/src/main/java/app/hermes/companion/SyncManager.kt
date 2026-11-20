@@ -43,6 +43,7 @@ class SyncManager(
     private val chat: ChatSessionManager,
     private val _state: MutableStateFlow<CompanionState>,
     private val scope: CoroutineScope,
+    private val loadRoster: suspend (String, String) -> Unit,
     private val onWake: (WakePing) -> Unit,
 ) {
     private val liveScope: CoroutineScope get() = runtime.appScope
@@ -163,13 +164,7 @@ class SyncManager(
                         hello.instanceId != lastInstance
                     ) {
                         client(origin).forgetLiveIds()
-                        runCatching {
-                            cache.readSessions(origin, profileId) { client(origin).listSessions(origin, profileId, _state.value.showArchived) }
-                        }.onSuccess { rows ->
-                            _state.update { st ->
-                                if (st.activeProfileId == profileId) st.copy(sessions = SessionLists.normalize(rows)) else st
-                            }
-                        }
+                        loadRoster(origin, profileId)
                     }
                     lastInstance = hello.instanceId
                     _state.update { it.copy(gatewayHello = hello) }
@@ -215,15 +210,7 @@ class SyncManager(
 
     private fun onBus(frame: BusFrame, origin: String, profileId: String) {
         when (frame) {
-            BusFrame.SessionRefetch -> scope.launch {
-                runCatching {
-                    cache.readSessions(origin, profileId) { client(origin).listSessions(origin, profileId, _state.value.showArchived) }
-                }.onSuccess { rows ->
-                    _state.update { st ->
-                        if (st.activeProfileId == profileId) st.copy(sessions = SessionLists.normalize(rows)) else st
-                    }
-                }
-            }
+            BusFrame.SessionRefetch -> scope.launch { loadRoster(origin, profileId) }
             is BusFrame.SessionPatch -> {
                 scope.launch { runCatching { cache.applyChange(origin, profileId, frame.change) } }
                 _state.update { st ->

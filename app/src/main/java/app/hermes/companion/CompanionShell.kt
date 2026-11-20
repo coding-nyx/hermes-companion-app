@@ -383,7 +383,7 @@ fun CompanionShell(
             when (state.tab) {
                 MainTab.THREADS -> ThreadsScreen(
                     sessions = state.visibleSessions,
-                    loading = state.sessionsLoading,
+                    loading = state.rosterLoad.loading,
                     error = state.error,
                     activeProfileId = state.activeProfileId,
                     sort = state.threadSort,
@@ -474,7 +474,7 @@ fun CompanionShell(
                     profiles = state.profiles,
                     activeId = state.activeProfileId,
                     onSelect = onSelectProfile,
-                    switching = state.sessionsLoading,
+                    switching = state.rosterLoad.loading && state.rosterLoad.switchingProfile,
                     hostName = state.hostName,
                     modifier = body,
                 )
@@ -772,20 +772,21 @@ internal fun threadMeta(session: SessionRef?, nowMs: Long = System.currentTimeMi
  */
 @Composable
 private fun LinkPill(state: CompanionState) {
-    val syncing = state.loading || state.sessionsLoading
+    val syncing = state.loading || state.rosterLoad.loading
     val down = !syncing && state.gatewayHello == null
-    if (!syncing && !down) return
+    val stale = !syncing && !down && state.rosterLoad.stale
+    if (!syncing && !down && !stale) return
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .border(CompanionSpace.Hairline, if (syncing) CompanionColor.Signal else CompanionColor.Warn)
             .padding(horizontal = 6.dp, vertical = 2.dp)
-            .testTag(if (syncing) "header.sync" else "header.linkdown"),
+            .testTag(if (syncing) "header.sync" else if (stale) "header.stale" else "header.linkdown"),
     ) {
         if (syncing) LiveDot(size = 5.dp) else LiveDot(size = 5.dp, color = CompanionColor.Warn)
         Text(
-            text = if (syncing) "SYNC" else "LINK",
+            text = if (syncing) "SYNC" else if (stale) "STALE" else "LINK",
             style = CompanionType.MonoSmall.copy(color = if (syncing) CompanionColor.Signal else CompanionColor.Warn),
         )
     }
