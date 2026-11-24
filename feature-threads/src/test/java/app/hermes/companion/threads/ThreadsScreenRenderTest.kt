@@ -173,6 +173,13 @@ class ThreadsScreenRenderTest {
         capture("chat-list-unread-state")
     }
 
+    @Test fun suppliedPreviewAndUnreadCountReplaceTheMetadataOnlySummary() {
+        val session = rows.first().copy(preview = "Ready to review the compact roster.", unread = true, unreadCount = 2)
+        rule.setContent { CompanionTheme { ThreadsScreen(sessions = listOf(session), nowMs = now) } }
+        rule.onNodeWithTag("threads.meta.old", useUnmergedTree = true).assertTextEquals(session.preview)
+        rule.onNodeWithTag("threads.unread.old", useUnmergedTree = true).assertTextEquals("2 new")
+    }
+
     @Test fun refreshFailureKeepsConversationsAndOffersRetry() {
         var retries = 0
         rule.setContent { CompanionTheme { ThreadsScreen(sessions = rows, error = "Gateway disconnected", onRetry = { retries++ }, nowMs = now) } }

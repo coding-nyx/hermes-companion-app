@@ -120,7 +120,7 @@ fun ThreadsScreen(
     val scoped = if (telegramOnly) SessionLists.bySource(sessions, SessionLists.SOURCE_TELEGRAM) else sessions
     val q = query.trim()
     val filtered = scoped.filter { q.isBlank() || displayTitle(it).contains(q, ignoreCase = true) || it.title.contains(q, ignoreCase = true)
-        || it.id.contains(q, ignoreCase = true) || it.source.contains(q, ignoreCase = true)
+        || it.id.contains(q, ignoreCase = true) || it.source.contains(q, ignoreCase = true) || it.preview.contains(q, ignoreCase = true)
     }
     Box(
         modifier = modifier
@@ -392,6 +392,8 @@ private fun ThreadRow(
     onDeleteRequest: (SessionRef) -> Unit,
 ) {
     val largeText = LocalDensity.current.fontScale >= 1.3f
+    val unread = session.unread || session.unreadCount > 0
+    val count = session.unreadCount.takeIf { it > 0 } ?: 1
     val meta = buildList {
         if (session.messageCount > 0) add("${session.messageCount} msgs")
         if (session.source.isNotBlank()) add(session.source.lowercase())
@@ -402,7 +404,7 @@ private fun ThreadRow(
             onLongClickLabel = "Request conversation deletion", onLongClick = { onDeleteRequest(session) })
         .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Md)
         .testTag("threads.row.${session.id}")
-        .semantics { stateDescription = listOfNotNull(if (session.unread) "Unread, 1 new" else "Read", if (session.archived) "Archived" else if (session.ended) "Ended" else null).joinToString(", ") },
+        .semantics { stateDescription = listOfNotNull(if (unread) "Unread, $count new" else "Read", if (session.archived) "Archived" else if (session.ended) "Ended" else null).joinToString(", ") },
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(32.dp).background(CompanionColor.VoidSurface, LocalCompanionTokens.current.shapes.shape(8.dp))
             .border(1.dp, CompanionColor.Line, LocalCompanionTokens.current.shapes.shape(8.dp)), contentAlignment = Alignment.Center) {
@@ -410,23 +412,25 @@ private fun ThreadRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, style = CompanionType.RowTitle.copy(fontWeight = if (session.unread) FontWeight.Bold else FontWeight.SemiBold),
+                Text(title, style = CompanionType.RowTitle.copy(fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold),
                     modifier = Modifier.weight(1f, fill = false))
-                if (session.unread) Box(Modifier.size(6.dp).background(CompanionColor.Signal, CircleShape))
+                if (unread) Box(Modifier.size(6.dp).background(CompanionColor.Signal, CircleShape))
             }
-            if (meta.isNotBlank()) Text(meta, style = CompanionType.Secondary,
-                color = if (session.unread) CompanionColor.Text else CompanionColor.TextDim,
+            if (session.preview.isNotBlank() || meta.isNotBlank()) Text(session.preview.ifBlank { meta }, style = CompanionType.Secondary,
+                color = if (unread) CompanionColor.Text else CompanionColor.TextDim,
                 modifier = Modifier.testTag("threads.meta.${session.id}"))
             if (session.archived) Text("Archived", style = CompanionType.Caption, modifier = Modifier.testTag("threads.archived.${session.id}"))
             else if (session.ended) Text("Ended", style = CompanionType.Caption, modifier = Modifier.testTag("threads.ended.${session.id}"))
             if (largeText) {
                 if (stamp.isNotBlank()) Text(stamp, style = CompanionType.Caption, modifier = Modifier.testTag("threads.time.${session.id}"))
-                if (session.unread) UnreadCount(Modifier.testTag("threads.unread.${session.id}"))
+                if (unread) UnreadCount(Modifier.testTag("threads.unread.${session.id}"), count)
+                else if (session.preview.isNotBlank() && session.messageCount > 0) Text("${session.messageCount} msgs", style = CompanionType.Caption)
             }
         }
         if (!largeText) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (stamp.isNotBlank()) Text(stamp, style = CompanionType.Caption, modifier = Modifier.testTag("threads.time.${session.id}"))
-            if (session.unread) UnreadCount(Modifier.testTag("threads.unread.${session.id}"))
+            if (unread) UnreadCount(Modifier.testTag("threads.unread.${session.id}"), count)
+                else if (session.preview.isNotBlank() && session.messageCount > 0) Text("${session.messageCount} msgs", style = CompanionType.Caption)
         }
         Box {
             androidx.compose.material3.IconButton(onClick = { optionsOpen = true },
@@ -441,8 +445,8 @@ private fun ThreadRow(
 }
 
 @Composable
-private fun UnreadCount(modifier: Modifier = Modifier) {
-    Text("1 new", style = CompanionType.Caption.copy(fontWeight = FontWeight.SemiBold), color = CompanionColor.Signal,
+private fun UnreadCount(modifier: Modifier = Modifier, count: Int = 1) {
+    Text("$count new", style = CompanionType.Caption.copy(fontWeight = FontWeight.SemiBold), color = CompanionColor.Signal,
         modifier = modifier.background(CompanionColor.SignalDim, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
 }
 

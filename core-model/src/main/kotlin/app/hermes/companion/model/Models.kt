@@ -59,6 +59,9 @@ data class SessionRef(
     /** Host `archived` flag. Hidden from the rail unless the operator turns ARCHIVED on. */
     val archived: Boolean = false,
     val pinned: Boolean = false,
+    /** Last-message summary, when supplied by the host. */
+    val preview: String = "",
+    val unreadCount: Int = 0,
 )
 
 enum class MessageRole { USER, ASSISTANT, TOOL }

@@ -44,12 +44,16 @@ data class AgentCapabilities(val chat: Boolean = true, val createBot: Boolean = 
 
 @Serializable
 data class AgentBot(val id: String, val name: String, val description: String = "", val preview: String = "",
-    val members: List<String> = emptyList(), val agent: String = "", val model: String = "", val memberLabels: Map<String,String> = emptyMap()) {
+    val members: List<String> = emptyList(), val agent: String = "", val model: String = "", val memberLabels: Map<String,String> = emptyMap(),
+    /** Optional presentation metadata; absent on hosts that do not report it. */
+    val timestamp: String = "") {
     val group: Boolean get() = members.isNotEmpty()
 }
 
 @Serializable
-data class AgentThread(val id: String, val botId: String, val title: String, val group: Boolean = false)
+data class AgentThread(val id: String, val botId: String, val title: String, val group: Boolean = false,
+    val preview: String = "", val timestamp: String = "", val unreadCount: Int = 0,
+    val messageCount: Int = 0, val pinned: Boolean = false, val archived: Boolean = false)
 
 data class AgentHandshake(val name: String, val capabilities: AgentCapabilities, val version: String = "")
 sealed interface AgentEvent {

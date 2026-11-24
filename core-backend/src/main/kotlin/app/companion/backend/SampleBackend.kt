@@ -12,18 +12,27 @@ import java.util.UUID
 class SampleBackend : AgentBackend {
     override val connection = AgentConnection("sample-v1",AgentRuntime.HERMES,"Sample workspace","https://sample.invalid")
     private val roster=mutableListOf(
-        AgentBot("hermes:coder","Coder","Hermes · Lab","Implemented the API change.",agent="Hermes"),
-        AgentBot("openclaw:research","Research","OpenClaw · Home","Three sources are ready.",agent="OpenClaw"),
-        AgentBot("codync:review","Reviewer","Codync · Work","Two review notes to discuss.",agent="Codync"),
-        AgentBot("hermes:design","Designer","Hermes · Lab","Updated the compact layout.",agent="Hermes"),
-        AgentBot("openclaw:ops","Ops","OpenClaw · Home","Deployment checks passed.",agent="OpenClaw"),
-        AgentBot("sample-team","Launch team","Sample mixed-backend group","Ready for the next step.",members=listOf("hermes:coder","openclaw:research","codync:review")),
+        AgentBot("hermes:coder","Coder","Hermes · Lab","Implemented the API change.",agent="Hermes",timestamp="10:12"),
+        AgentBot("openclaw:research","Research","OpenClaw · Home","Three sources are ready.",agent="OpenClaw",timestamp="09:48"),
+        AgentBot("codync:review","Reviewer","Codync · Work","Two review notes to discuss.",agent="Codync",timestamp="09:31"),
+        AgentBot("hermes:design","Designer","Hermes · Lab","Updated the compact layout.",agent="Hermes",timestamp="Yesterday"),
+        AgentBot("openclaw:ops","Ops","OpenClaw · Home","Deployment checks passed.",agent="OpenClaw",timestamp="Yesterday"),
+        AgentBot("sample-team","Launch team","Group · 3","Ready for the next step.",members=listOf("hermes:coder","openclaw:research","codync:review"),timestamp="Mon"),
     )
     private val approvals=ConcurrentHashMap<String,CompletableDeferred<String>>()
     private val histories=mutableMapOf<String,List<ChatMessage>>()
     override suspend fun connect() = AgentHandshake("Sample workspace",AgentCapabilities(createBot=true,nativeGroups=true,approvals=true,interrupt=true),"prototype")
     override suspend fun bots() = roster.toList()
-    override suspend fun threads(bot: AgentBot) = listOf(AgentThread(bot.id,bot.id,bot.name,bot.group))
+    override suspend fun threads(bot: AgentBot) = listOf(AgentThread(bot.id,bot.id,bot.name,bot.group,
+        preview=when(bot.id) {
+            "sample-team" -> "Reviewer: I'll check reconnects and approval routing next."
+            "hermes:coder" -> "Ready to review. Compact bot roster, correct speaker names."
+            else -> bot.preview
+        },
+        timestamp=if(bot.id=="sample-team") "10:20" else bot.timestamp,
+        unreadCount=when(bot.id) { "sample-team" -> 2; "hermes:coder" -> 1; else -> 0 },
+        messageCount=when(bot.id) { "openclaw:research" -> 4; "codync:review" -> 6; "hermes:design" -> 9; "openclaw:ops" -> 5; else -> 0 },
+        pinned=bot.id=="sample-team"))
     override suspend fun open(bot: AgentBot) = threads(bot).single()
     override suspend fun history(thread: AgentThread): List<ChatMessage> = histories.getOrPut(thread.id) {
         if(thread.group) listOf(ChatMessage("sample-user",MessageRole.USER,"Review the launch plan."),
