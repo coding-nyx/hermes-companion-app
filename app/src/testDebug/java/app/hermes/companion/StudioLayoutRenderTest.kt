@@ -62,6 +62,48 @@ class StudioLayoutRenderTest {
     @Test fun voiceLargeLight() = voice(false, 1.5f, false)
     @Test fun voiceLargeDark() = voice(true, 1.5f, true)
 
+    @Test fun chatControlsLight() = chatControls(false, 1f)
+    @Test fun chatControlsDark() = chatControls(true, 1f)
+    @Test fun chatControlsLargeLight() = chatControls(false, 1.5f)
+    @Test fun chatControlsLargeDark() = chatControls(true, 1.5f)
+    private fun chatControls(dark: Boolean, scale: Float) {
+        org.robolectric.RuntimeEnvironment.setFontScale(scale)
+        rule.activity.actionBar?.hide()
+        val actions = mutableListOf<String>()
+        rule.setContent { CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
+            CompositionLocalProvider(LocalDensity provides Density(2f, scale)) {
+                app.hermes.companion.chat.ChatScreen(
+                    messages = listOf(ChatMessage("studio-user", MessageRole.USER, "Review the launch plan."),
+                        ChatMessage("studio-reply", MessageRole.ASSISTANT, "Ready to review.", speaker = "Coder")),
+                    draft = "", streaming = false, error = null, approval = null,
+                    onDraftChange = {}, onSend = { actions += "send" }, onInterrupt = {}, onApproval = {},
+                    onToggleAttach = { actions += "attach" }, onVoiceClick = { actions += "dictate" },
+                    onOpenModelPicker = { actions += "model" }, onOpenReasoningPicker = { actions += "reasoning" },
+                    threadId = "studio-fixture", assistantName = "Launch team",
+                    participants = listOf(RoomParticipant("Coder", "C")), showComposerOptionsInRoom = true)
+            }
+        } }
+        listOf("attach", "model.chip", "reasoning.chip", "voice", "send").forEach { suffix ->
+            rule.onNodeWithTag("chat.$suffix").assertIsDisplayed().assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp).performClick()
+        }
+        assertEquals(listOf("attach", "model", "reasoning", "dictate", "send"), actions)
+        rule.onNodeWithTag("chat.tools").assertDoesNotExist()
+        rule.onNodeWithTag("chat.draft").assertHeightIsAtLeast(48.dp)
+        capture("chat-controls-${if (dark) "dark" else "light"}-fs${(scale * 100).toInt()}")
+        assertWrappingText()
+    }
+
+    @Test fun coldStartUsesStudioLightResources() {
+        assertEquals(android.graphics.Color.parseColor("#FAFAF9"), rule.activity.getColor(R.color.studio_background))
+        assertEquals(android.graphics.Color.parseColor("#161514"), rule.activity.getColor(R.color.studio_ink))
+    }
+    @Test @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
+    fun coldStartUsesStudioDarkResources() {
+        assertEquals(android.graphics.Color.parseColor("#111110"), rule.activity.getColor(R.color.studio_background))
+        assertEquals(android.graphics.Color.parseColor("#EDEDEB"), rule.activity.getColor(R.color.studio_ink))
+    }
+
     @Test fun calmBootLight() = boot(false)
     @Test fun calmBootDark() = boot(true)
     private fun boot(dark: Boolean) {
@@ -108,6 +150,18 @@ class StudioLayoutRenderTest {
         capture("more-${if (dark) "dark" else "light"}")
         rule.onNodeWithTag("nav.connections").performClick()
         assertTrue(opened)
+    }
+
+    @Test fun connectSampleCtaOpensTheFixtureDirectly() {
+        var sample = 0
+        var hosts = 0
+        rule.setContent { CompanionTheme { CompanionShell(CompanionState(),
+            onOriginChange = {}, onConnect = {}, onSelectProfile = {}, onTab = {}, onOpenSession = {},
+            onNewThread = {}, onCloseChat = {}, onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {},
+            onBackendConnections = { hosts++ }, onExploreSample = { sample++ }, imeVisible = false) } }
+        rule.onNodeWithTag("connect.sample").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(1, sample)
+        assertEquals(0, hosts)
     }
 
     @Test fun connectLargeLight() = connect(false)

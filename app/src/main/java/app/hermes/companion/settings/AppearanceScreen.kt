@@ -1,5 +1,7 @@
 package app.hermes.companion.settings
 
+import androidx.compose.foundation.clickable
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -150,7 +152,10 @@ fun AppearanceScreen(
                     }
                     Hairline()
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Coder", style = CompanionType.RowTitle)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Coder", style = CompanionType.RowTitle)
+                            Text("Hermes · Lab", style = CompanionType.Meta, color = CompanionColor.TextDim)
+                        }
                         Text("Ready to review.", style = CompanionType.Body)
                     }
                     Hairline()
@@ -175,9 +180,13 @@ fun AppearanceScreen(
                     }
                 }
             }
-            PreferenceRow("Text size and display settings", onClick = {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
                 context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS))
-            })
+            }.padding(horizontal = inset, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Text size and display settings", style = CompanionType.Secondary, modifier = Modifier.weight(1f))
+                MaterialSymbol("open_in_new")
+            }
         }
     }
 }

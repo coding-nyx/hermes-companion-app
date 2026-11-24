@@ -133,6 +133,7 @@ class AppearanceScreenTest {
         rule.setContent { CompanionTheme {
             AppearanceScreen(AppearancePreferences(classicUnlocked = unlocked), {}, {}, { unlocked = true }, {})
         } }
+        rule.onNodeWithText("Hermes · Lab").assertExists()
         rule.onNodeWithTag("appearance.preview").performTouchInput { longClick() }
         rule.onNodeWithTag("appearance.style.classic").performScrollTo().assertIsDisplayed()
     }

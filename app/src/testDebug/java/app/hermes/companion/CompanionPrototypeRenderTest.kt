@@ -26,6 +26,14 @@ class CompanionPrototypeRenderTest {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private val c=BackendCoordinator(scope,PrototypeTestStore(),BackendFactory {_,_,_->error("Render test must not dial a host")})
     @After fun close() {c.close();scope.cancel()}
+    /** performScrollTo fails when the node is already fully visible (no Scroll action on the parent). */
+    private fun SemanticsNodeInteraction.scrollToIfPossible(): SemanticsNodeInteraction {
+        return try {
+            performScrollTo()
+        } catch (error: AssertionError) {
+            if (error.message?.contains("no parent layout with a Scroll") == true) this else throw error
+        }
+    }
     private fun mount() {
         c.show()
         compose.setContent { val state by c.state.collectAsState();CompanionTheme {BackendWorkspaceScreen(state,c,{}, {})} }
@@ -43,22 +51,22 @@ class CompanionPrototypeRenderTest {
     private fun exercise(name:String,large:Boolean=false) {
         if(large) org.robolectric.RuntimeEnvironment.setFontScale(2f)
         mount();capture("$name-setup-hermes")
-        compose.onNodeWithText("Sign in with a password").performScrollTo().performClick()
-        compose.onNodeWithTag("backend.username").performScrollTo().assertHeightIsAtLeast(48.dp);capture("$name-hermes-sign-in")
-        compose.onNodeWithText("Hide sign-in fields").performScrollTo().performClick()
-        compose.onNodeWithTag("backend.kind.OPENCLAW").performScrollTo().performClick();capture("$name-setup-openclaw")
-        compose.onNodeWithTag("backend.token").performScrollTo().assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithText("Use a gateway password").performScrollTo().performClick()
-        compose.onNodeWithTag("backend.password").performScrollTo().assertHeightIsAtLeast(48.dp);capture("$name-openclaw-password")
-        compose.onNodeWithText("Use a gateway token").performScrollTo().performClick()
-        compose.onNodeWithTag("backend.kind.CODYNC").performScrollTo().performClick();capture("$name-setup-codync")
-        compose.onNodeWithTag("backend.sample").performScrollTo().performClick()
+        compose.onNodeWithText("Sign in with a password").scrollToIfPossible().performClick()
+        compose.onNodeWithTag("backend.username").scrollToIfPossible().assertHeightIsAtLeast(48.dp);capture("$name-hermes-sign-in")
+        compose.onNodeWithText("Hide sign-in fields").scrollToIfPossible().performClick()
+        compose.onNodeWithTag("backend.kind.OPENCLAW").scrollToIfPossible().performClick();capture("$name-setup-openclaw")
+        compose.onNodeWithTag("backend.token").scrollToIfPossible().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("Use a gateway password").scrollToIfPossible().performClick()
+        compose.onNodeWithTag("backend.password").scrollToIfPossible().assertHeightIsAtLeast(48.dp);capture("$name-openclaw-password")
+        compose.onNodeWithText("Use a gateway token").scrollToIfPossible().performClick()
+        compose.onNodeWithTag("backend.kind.CODYNC").scrollToIfPossible().performClick();capture("$name-setup-codync")
+        compose.onNodeWithTag("backend.sample").scrollToIfPossible().performClick()
         compose.waitUntil(5000) {c.state.value.bots.size==6}
         compose.onNodeWithTag("navigation.bar").assertIsDisplayed();capture("$name-bots")
         compose.onNodeWithTag("backend.new").performClick();compose.onNodeWithTag("backend.new.group").performClick()
         compose.onNodeWithTag("backend.editor.create").assertIsNotEnabled()
-        compose.onNodeWithTag("backend.pick.hermes:coder").performScrollTo().performClick()
-        compose.onNodeWithTag("backend.pick.openclaw:research").performScrollTo().performClick()
+        compose.onNodeWithTag("backend.pick.hermes:coder").scrollToIfPossible().performClick()
+        compose.onNodeWithTag("backend.pick.openclaw:research").scrollToIfPossible().performClick()
         compose.onNodeWithTag("backend.editor.create").assertIsEnabled();capture("$name-group-form")
         compose.onNodeWithTag("backend.editor.create").performClick()
         compose.waitUntil(5000) {c.state.value.thread!=null}
@@ -66,26 +74,27 @@ class CompanionPrototypeRenderTest {
         assertEquals("Coder, Research",c.state.value.thread!!.title)
         compose.onNodeWithTag("chat.draft").assertHeightIsAtLeast(48.dp);capture("$name-group-chat")
         compose.onNodeWithTag("backend.chat.back").performClick()
-        compose.onNodeWithTag("backend.bot.hermes:coder").performScrollTo().performClick()
+        compose.onNodeWithTag("backend.bot.hermes:coder").scrollToIfPossible().performClick()
         compose.waitUntil(5000) {c.state.value.thread?.botId=="hermes:coder"}
         compose.onNodeWithTag("navigation.bar").assertDoesNotExist()
         compose.onNodeWithTag("chat.draft").performClick().performTextInput("A complete\nmultiline draft")
-        listOf("chat.attach","chat.slash","chat.voice","chat.models").forEach {compose.onNodeWithTag(it).assertDoesNotExist()}
+        listOf("chat.attach", "chat.voice", "chat.model.chip", "chat.reasoning.chip").forEach { compose.onNodeWithTag(it).assertIsDisplayed().assertHeightIsAtLeast(48.dp) }
+        compose.onNodeWithTag("chat.slash").assertDoesNotExist()
         capture("$name-chat-editing")
         compose.onNodeWithTag("chat.draft").performTextReplacement("/arm")
         compose.onNodeWithTag("chat.slash.bar").assertDoesNotExist()
         compose.onNodeWithTag("chat.draft").performTextReplacement("A complete\nmultiline draft")
         compose.onNodeWithTag("backend.chat.back").performClick()
-        compose.onNodeWithTag("backend.bot.hermes:coder").performScrollTo().performClick()
+        compose.onNodeWithTag("backend.bot.hermes:coder").scrollToIfPossible().performClick()
         compose.waitUntil(5000) {c.state.value.thread?.botId=="hermes:coder"}
         assertEquals("A complete\nmultiline draft",c.state.value.draft)
     }
     private fun botForm(name:String) {
-        mount();compose.onNodeWithTag("backend.sample").performScrollTo().performClick()
+        mount();compose.onNodeWithTag("backend.sample").scrollToIfPossible().performClick()
         compose.waitUntil(5000) {c.state.value.bots.size==6}
         compose.onNodeWithTag("backend.new").performClick();compose.onNodeWithTag("backend.new.bot").performClick()
         compose.onNodeWithTag("backend.editor.create").assertIsNotEnabled()
-        compose.onNodeWithTag("backend.editor.name").performScrollTo().performTextInput("Helper")
+        compose.onNodeWithTag("backend.editor.name").scrollToIfPossible().performTextInput("Helper")
         compose.onNodeWithTag("backend.editor.create").assertIsEnabled();capture("$name-bot-form")
         compose.onNodeWithTag("backend.editor.create").performClick()
         compose.waitUntil(5000) {c.state.value.thread?.title=="Helper"}
@@ -93,26 +102,26 @@ class CompanionPrototypeRenderTest {
         compose.onNodeWithText("Connected to Sample workspace").assertIsDisplayed();capture("$name-connections")
     }
     @Test fun visibleProfilesSwitchWithinConnectionAndRestoreOnlyTheirOwnDrafts() {
-        mount(); compose.onNodeWithTag("backend.sample").performScrollTo().performClick()
+        mount(); compose.onNodeWithTag("backend.sample").scrollToIfPossible().performClick()
         compose.waitUntil(5000) { c.state.value.bots.size == 6 }
         compose.onNodeWithTag("context.agent").assertIsDisplayed().performClick()
-        compose.onNodeWithTag("nav.profile.sheet.hermes:coder").performScrollTo().performClick()
+        compose.onNodeWithTag("nav.profile.sheet.hermes:coder").scrollToIfPossible().performClick()
         compose.waitUntil(5000) { c.state.value.thread?.botId == "hermes:coder" && !c.state.value.loadingHistory }
         c.draft("Private coder draft")
         compose.onNodeWithTag("context.agent").performClick()
         compose.onNodeWithTag("nav.profile.sheet.hermes:coder").assertIsSelected()
-        compose.onNodeWithTag("nav.profile.sheet.openclaw:research").performScrollTo().performClick()
+        compose.onNodeWithTag("nav.profile.sheet.openclaw:research").scrollToIfPossible().performClick()
         compose.waitUntil(5000) { c.state.value.thread?.botId == "openclaw:research" && !c.state.value.loadingHistory }
         assertEquals("", c.state.value.draft)
         compose.onNodeWithTag("context.agent").performClick()
-        compose.onNodeWithTag("nav.profile.sheet.hermes:coder").performScrollTo().performClick()
+        compose.onNodeWithTag("nav.profile.sheet.hermes:coder").scrollToIfPossible().performClick()
         compose.waitUntil(5000) { c.state.value.thread?.botId == "hermes:coder" && !c.state.value.loadingHistory }
         assertEquals("Private coder draft", c.state.value.draft)
         capture("profiles-dark")
         c.draft("approval"); c.send()
         compose.waitUntil(5000) { c.state.value.busy }
         compose.onNodeWithTag("context.agent").performClick()
-        compose.onNodeWithTag("nav.profile.sheet.openclaw:research").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("nav.profile.sheet.openclaw:research").scrollToIfPossible().assertIsNotEnabled()
         compose.onNodeWithTag("nav.profile.sheet.sample-team").assertDoesNotExist()
         compose.onNodeWithText("Finish or stop the current turn before switching.").assertIsDisplayed()
     }
