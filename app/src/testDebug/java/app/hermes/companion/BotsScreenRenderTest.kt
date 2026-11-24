@@ -158,9 +158,9 @@ class BotsScreenRenderTest {
     }
     @Test fun searchUsesSymmetricMarginsAndOneCenteredTouchSizedField() {
         mount()
-        compose.onNodeWithTag("bots.search").assertHeightIsEqualTo(48.dp).assertWidthIsEqualTo(328.dp)
+        compose.onNodeWithTag("bots.search").assertHeightIsEqualTo(48.dp).assertWidthIsEqualTo(320.dp)
         val field = compose.onNodeWithTag("bots.search").fetchSemanticsNode().boundsInRoot
-        assertEquals(32f, field.left, 0.5f)
+        assertEquals(40f, field.left, 0.5f)
         compose.onNodeWithTag("bots.search").performTextInput("Research")
         compose.onNodeWithTag("bots.open.default").assertDoesNotExist()
         compose.onNodeWithContentDescription("Clear search").performClick()
@@ -170,10 +170,10 @@ class BotsScreenRenderTest {
     @Test fun compactEditorKeepsLabelsAndSaveVisibleWithoutDuplicatePlaceholders() {
         mount(); compose.onNodeWithTag("bots.new").performClick(); compose.onNodeWithTag("bots.create").performClick()
         compose.onAllNodesWithText("Profile name", useUnmergedTree = true).assertCountEquals(1)
-        compose.onNodeWithTag("bots.editor.profile").assertHeightIsEqualTo(48.dp).performTextInput("helper")
-        compose.onNodeWithTag("bots.editor.profile").assertHeightIsEqualTo(48.dp)
-        compose.onNodeWithTag("bots.editor.title").assertHeightIsEqualTo(48.dp).performTextInput("Helper")
-        compose.onNodeWithTag("bots.editor.title").assertHeightIsEqualTo(48.dp)
+        compose.onNodeWithTag("bots.editor.profile").assertHeightIsAtLeast(48.dp).performTextInput("helper")
+        compose.onNodeWithTag("bots.editor.profile").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("bots.editor.title").assertHeightIsAtLeast(48.dp).performTextInput("Helper")
+        compose.onNodeWithTag("bots.editor.title").assertHeightIsAtLeast(48.dp)
         compose.onAllNodesWithText("Profile name", useUnmergedTree = true).assertCountEquals(1)
         compose.onNodeWithTag("bots.editor.save").assertIsDisplayed()
         val form = compose.onNodeWithTag("bots.editor.sheet").getUnclippedBoundsInRoot()

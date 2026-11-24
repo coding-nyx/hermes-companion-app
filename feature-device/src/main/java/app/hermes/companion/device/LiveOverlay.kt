@@ -56,9 +56,9 @@ class LiveOverlay(private val context: Context) {
             setPadding(0, 0, 0, 0)
         }
         val chipView = TextView(context).apply {
-            text = "LIVE"
+            text = "Live"
             setTextColor(SIGNAL)
-            textSize = 10f
+            textSize = 12f
             setPadding(pad * 6, pad * 2, pad * 6, pad * 2)
             setBackgroundColor(VOID)
         }

@@ -52,7 +52,7 @@ fun ProfileBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = androidx.compose.foundation.shape.CutCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        shape = app.hermes.companion.design.LocalCompanionTokens.current.shapes.shape(app.hermes.companion.design.LocalCompanionTokens.current.shapes.large),
         containerColor = CompanionColor.VoidElevated,
         contentColor = CompanionColor.Text,
         dragHandle = {
@@ -88,7 +88,7 @@ fun ProfileBottomSheet(
                     closeModifier = Modifier.testTag("nav.profile.sheet.close"))
                 ActionText(
                     text = "All profiles",
-                    style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+                    style = CompanionType.Caption.copy(color = CompanionColor.Text),
                     modifier = Modifier
                         .testTag("nav.profile.sheet.all")
                         .heightIn(min = 48.dp).clickable(enabled = !switching) {

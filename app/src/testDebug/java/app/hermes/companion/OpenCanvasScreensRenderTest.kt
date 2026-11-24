@@ -137,7 +137,7 @@ class OpenCanvasScreensRenderTest {
         mount(2f)
         rule.onNodeWithTag("connect.username").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("connect.password").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("connect.go").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("connect.go").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         capture("authentication-2x")
         rule.runOnIdle { screen = base().copy(loading = true) }
         rule.onNodeWithTag("shell.switching").assertIsDisplayed()

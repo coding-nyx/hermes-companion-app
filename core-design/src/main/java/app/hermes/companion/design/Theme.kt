@@ -17,21 +17,21 @@ fun resolveDarkAppearance(mode: AppearanceMode, systemDark: Boolean): Boolean =
 
 private fun companionScheme(tokens: CompanionTokens) = with(tokens.colors) {
     (if (tokens.dark) darkColorScheme() else lightColorScheme()).copy(
-        primary = accent, onPrimary = onAccent,
-        primaryContainer = accentContainer, onPrimaryContainer = textPrimary,
-        secondary = accent, onSecondary = onAccent,
-        secondaryContainer = accentContainer, onSecondaryContainer = textPrimary,
-        tertiary = accent, onTertiary = onAccent,
-        tertiaryContainer = accentContainer, onTertiaryContainer = textPrimary,
+        primary = action, onPrimary = onAction,
+        primaryContainer = surfaceMuted, onPrimaryContainer = textPrimary,
+        secondary = action, onSecondary = onAction,
+        secondaryContainer = surfaceMuted, onSecondaryContainer = textPrimary,
+        tertiary = action, onTertiary = onAction,
+        tertiaryContainer = surfaceMuted, onTertiaryContainer = textPrimary,
         background = background, onBackground = textPrimary,
         surface = surface, onSurface = textPrimary,
         surfaceVariant = surfaceMuted, onSurfaceVariant = textSecondary,
         surfaceContainer = surface, surfaceContainerLowest = background,
         surfaceContainerLow = surface, surfaceContainerHigh = surfaceElevated,
         surfaceContainerHighest = surfaceMuted,
-        surfaceBright = surfaceElevated, surfaceDim = background, surfaceTint = accent,
+        surfaceBright = surfaceElevated, surfaceDim = background, surfaceTint = ink,
         outline = borderStrong, outlineVariant = border,
-        error = danger, onError = if (tokens.dark) background else androidx.compose.ui.graphics.Color.White,
+        error = danger, onError = onDanger,
         errorContainer = dangerContainer, onErrorContainer = danger,
         scrim = scrim,
     )
@@ -40,7 +40,7 @@ private fun companionScheme(tokens: CompanionTokens) = with(tokens.colors) {
 private fun companionTypography(roles: CompanionTypographyTokens) = Typography(
     displayLarge = roles.display, displayMedium = roles.display, displaySmall = roles.display,
     headlineLarge = roles.display, headlineMedium = roles.display, headlineSmall = roles.title,
-    titleLarge = roles.title, titleMedium = roles.titleSmall, titleSmall = roles.label,
+    titleLarge = roles.title, titleMedium = roles.barTitle, titleSmall = roles.label,
     bodyLarge = roles.body, bodyMedium = roles.body, bodySmall = roles.caption,
     labelLarge = roles.label, labelMedium = roles.caption, labelSmall = roles.caption,
 )

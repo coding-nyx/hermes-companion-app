@@ -46,7 +46,7 @@ class ComponentSpecimenRenderTest {
                     SectionHeader("Context controls")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ContextControl("Host", "Lab", {}, Modifier.weight(1f))
-                        ContextControl("Agent", "Research", {}, Modifier.weight(1f), accent = CompanionColor.Accent)
+                        ContextControl("Agent", "Research", {}, Modifier.weight(1f), accent = CompanionColor.Text)
                     }
                     SectionHeader("Actions")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -56,9 +56,9 @@ class ComponentSpecimenRenderTest {
                         ActionButton("Stop", {}, kind = ActionKind.DANGER)
                     }
                     GroupedSection("Honest status", padded = true) {
-                        ProtocolStatus("Native chat", "Connected · sample", tone = CompanionColor.Success)
-                        ProtocolStatus("Agent profile", "Research selected · sample", tone = CompanionColor.Accent)
-                        ProtocolStatus("Permission", "Needs attention · sample", tone = CompanionColor.Warn)
+                        StatusSummary("Native chat", "Connected · sample", tone = CompanionColor.Success)
+                        StatusSummary("Agent profile", "Research selected · sample", tone = CompanionColor.TextDim)
+                        StatusSummary("Permission", "Needs attention · sample", tone = CompanionColor.Warn)
                     }
                     GroupedSection("Access controls") {
                         PreferenceRow("Accessibility", "Screen control only when Hands is armed",

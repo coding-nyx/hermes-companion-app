@@ -80,16 +80,16 @@ fun MarkdownBlocks(
                             else -> 16.sp
                         },
                         fontWeight = FontWeight.Medium,
-                        color = CompanionColor.Signal,
+                        color = CompanionColor.Text,
                     ),
                 )
                 is MdBlock.Paragraph -> MarkdownInline(block.spans, CompanionType.Body)
                 is MdBlock.Bullet -> Row {
-                    Text("▸  ", style = CompanionType.Body.copy(color = CompanionColor.Signal))
+                    Text("•  ", style = CompanionType.Body.copy(color = CompanionColor.Text))
                     MarkdownInline(block.spans, CompanionType.Body, Modifier.weight(1f, fill = false))
                 }
                 is MdBlock.Ordered -> Row {
-                    Text("${block.index}.  ", style = CompanionType.Body.copy(color = CompanionColor.Signal))
+                    Text("${block.index}.  ", style = CompanionType.Body.copy(color = CompanionColor.Text))
                     MarkdownInline(block.spans, CompanionType.Body, Modifier.weight(1f, fill = false))
                 }
                 is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
@@ -97,7 +97,7 @@ fun MarkdownBlocks(
                         Modifier
                             .width(2.dp)
                             .fillMaxHeight()
-                            .background(CompanionColor.Signal),
+                            .background(CompanionColor.Text),
                     )
                     Spacer(Modifier.width(CompanionSpace.Sm))
                     MarkdownInline(block.spans, CompanionType.Body.copy(color = CompanionColor.TextDim))
@@ -143,9 +143,9 @@ private fun CodeBlockView(block: MdBlock.Fence) {
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
             ) {
                 Text(
-                    text = block.lang.ifBlank { "code" }.uppercase(),
+                    text = block.lang.ifBlank { "code" },
                     style = CompanionType.MonoSmall.copy(
-                        color = CompanionColor.Signal,
+                        color = CompanionColor.Text,
                         fontWeight = FontWeight.SemiBold,
                     ),
                 )
@@ -177,9 +177,9 @@ private fun CodeBlockView(block: MdBlock.Fence) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = if (copied) "COPIED ✓" else "COPY",
+                    text = if (copied) "Copied ✓" else "Copy",
                     style = CompanionType.MonoSmall.copy(
-                        color = if (copied) CompanionColor.Signal else CompanionColor.TextDim,
+                        color = if (copied) CompanionColor.Text else CompanionColor.TextDim,
                         fontSize = 13.sp,
                     ),
                 )
@@ -197,7 +197,7 @@ private fun CodeBlockView(block: MdBlock.Fence) {
                 text = block.text,
                 style = CompanionType.Mono.copy(
                     color = CompanionColor.Text,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = CompanionType.Mono.fontFamily,
                 ),
                 softWrap = false,
             )
@@ -236,11 +236,11 @@ private fun TableBlock(block: MdBlock.Table) {
             .horizontalScroll(rememberScrollState())
             .testTag("chat.table"),
     ) {
-        Row(Modifier.background(CompanionColor.SignalDim).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Row(Modifier.background(CompanionColor.VoidSurface).padding(horizontal = 8.dp, vertical = 6.dp)) {
             block.headers.forEach { cell ->
                 Text(
                     text = cell,
-                    style = CompanionType.MonoSmall.copy(color = CompanionColor.Signal),
+                    style = CompanionType.Body.copy(color = CompanionColor.Text),
                     modifier = Modifier.width(cellWidth).padding(end = 8.dp),
                 )
             }
@@ -250,7 +250,7 @@ private fun TableBlock(block: MdBlock.Table) {
                 row.forEach { cell ->
                     Text(
                         text = cell,
-                        style = CompanionType.MonoSmall.copy(color = CompanionColor.Text),
+                        style = CompanionType.Body.copy(color = CompanionColor.Text),
                         modifier = Modifier.width(cellWidth).padding(end = 8.dp),
                     )
                 }
@@ -261,15 +261,16 @@ private fun TableBlock(block: MdBlock.Table) {
 
 @Composable
 private fun List<MdSpan>.toAnnotated(links: Boolean): AnnotatedString {
-    val codeBackground = CompanionColor.SignalDim
-    val linkColor = CompanionColor.Signal
+    val codeBackground = CompanionColor.VoidSurface
+    val linkColor = CompanionColor.Text
+    val monoFamily = CompanionType.Mono.fontFamily
     return buildAnnotatedString {
         forEach { span ->
             val href = span.href
             val style = SpanStyle(
                 fontWeight = if (span.bold) FontWeight.Bold else null,
                 fontStyle = if (span.italic) FontStyle.Italic else null,
-                fontFamily = if (span.code) FontFamily.Monospace else null,
+                fontFamily = if (span.code) monoFamily else null,
                 background = if (span.code) codeBackground else Color.Unspecified,
                 color = if (href != null) linkColor else Color.Unspecified,
             )

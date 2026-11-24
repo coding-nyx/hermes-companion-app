@@ -1,4 +1,4 @@
-# Hermes Companion M1. Mirrors core-design Tokens.kt and Type.kt.
+# Hermes Companion Studio r2. Mirrors core-design Tokens.kt and Type.kt.
 # Classic dark decorative border retains the accepted 1.70:1 contrast debt.
 # Interactive outlines use border-strong or focus in both sets.
 meta:
@@ -9,56 +9,66 @@ meta:
 sets:
   default:
     light:
-      background: '#F6F7F9'
+      background: '#FAFAF9'
       surface: '#FFFFFF'
       surface-elevated: '#FFFFFF'
-      surface-muted: '#ECEEF2'
-      text-primary: '#1A1C1E'
-      text-secondary: '#4A515A'
-      text-tertiary: '#5C656F'
-      accent: '#00677D'
-      accent-container: '#E3EFF2'
+      surface-muted: '#F2F2F0'
+      text-primary: '#161514'
+      text-secondary: '#57534E'
+      text-tertiary: '#6F6A65'
+      accent: '#B04A0B'
+      accent-container: '#FBEEE4'
       on-accent: '#FFFFFF'
-      success: '#157A43'
-      success-container: '#E3F6EB'
-      warning: '#8A5300'
+      success: '#161514'
+      success-container: '#F2F2F0'
+      warning: '#8F5B00'
       warning-container: '#FFF3D6'
       danger: '#B42318'
       danger-container: '#FDECEA'
-      border: '#D8DCE3'
-      border-strong: '#757B85'
-      focus: '#00677D'
-      scrim: {color: '#1A1C1E', alpha: 0.48}
-      ripple: {color: '#00677D', alpha: 0.12}
-      signature-accent: '#00677D'
-      signature-container: '#E3EFF2'
-      elevated-shadow-dp: 2
-    dark:
-      background: '#121417'
-      surface: '#1C1F24'
-      surface-elevated: '#262A31'
-      surface-muted: '#22262C'
-      text-primary: '#F3F5F7'
-      text-secondary: '#B4BBC4'
-      text-tertiary: '#8D95A0'
-      accent: '#77B7C5'
-      accent-container: '#122F36'
-      on-accent: '#072228'
-      success: '#5CC88A'
-      success-container: '#143325'
-      warning: '#F0B54A'
-      warning-container: '#3A2A0A'
-      danger: '#FF8A80'
-      danger-container: '#3A1716'
-      border: '#3A4049'
-      border-strong: '#8A919B'
-      focus: '#77B7C5'
-      scrim: {color: '#000000', alpha: 0.60}
-      ripple: {color: '#77B7C5', alpha: 0.16}
-      signature-accent: '#77B7C5'
-      signature-container: '#122F36'
+      border: '#E5E3E0'
+      border-strong: '#6F6A65'
+      focus: '#161514'
+      scrim: {color: '#161514', alpha: 0.48}
+      ripple: {color: '#161514', alpha: 0.12}
+      signature-accent: '#B04A0B'
+      signature-container: '#FBEEE4'
+      ink: '#161514'
+      on-ink: '#FFFFFF'
+      action: '#161514'
+      on-action: '#FFFFFF'
+      on-danger: '#FFFFFF'
       elevated-shadow-dp: 0
-    shapes: {family: rounded, steps-dp: [8, 12, 16, 20, 999]}
+    dark:
+      background: '#111110'
+      surface: '#1A1918'
+      surface-elevated: '#1A1918'
+      surface-muted: '#232220'
+      text-primary: '#EDEDEB'
+      text-secondary: '#ABA6A1'
+      text-tertiary: '#8F8984'
+      accent: '#F59A52'
+      accent-container: '#3A2516'
+      on-accent: '#111110'
+      success: '#EDEDEB'
+      success-container: '#232220'
+      warning: '#E5B454'
+      warning-container: '#3A2A0A'
+      danger: '#F97066'
+      danger-container: '#3A1716'
+      border: '#2E2C2A'
+      border-strong: '#8F8984'
+      focus: '#EDEDEB'
+      scrim: {color: '#000000', alpha: 0.60}
+      ripple: {color: '#EDEDEB', alpha: 0.16}
+      signature-accent: '#F59A52'
+      signature-container: '#3A2516'
+      ink: '#EDEDEB'
+      on-ink: '#111110'
+      action: '#EDEDEB'
+      on-action: '#111110'
+      on-danger: '#1F0A07'
+      elevated-shadow-dp: 0
+    shapes: {family: rounded, extra-small-dp: 6, small-dp: 8, medium-dp: 10, large-dp: 14, extra-large-dp: 14, pill-dp: 999}
     loading-indicator: standard
     brand-signature: none
     decorative-motion: false
@@ -87,6 +97,11 @@ sets:
       ripple: {color: '#00677D', alpha: 0.12}
       signature-accent: '#6744B8'
       signature-container: '#EEE8FF'
+      ink: '#14253D'
+      on-ink: '#F3F7FF'
+      action: '#00677D'
+      on-action: '#F3F7FF'
+      on-danger: '#FFFFFF'
       elevated-shadow-dp: 0
     dark:
       background: '#080D17'
@@ -112,6 +127,11 @@ sets:
       ripple: {color: '#5BE7FF', alpha: 0.16}
       signature-accent: '#B9A0FF'
       signature-container: '#29233E'
+      ink: '#EDF6FF'
+      on-ink: '#080D17'
+      action: '#5BE7FF'
+      on-action: '#080D17'
+      on-danger: '#080D17'
       elevated-shadow-dp: 0
     shapes: {family: cut, steps-dp: [4, 6, 10, 14, 18]}
     loading-indicator: signal
@@ -119,23 +139,40 @@ sets:
     decorative-motion: opt-in-system-gated
 
 typography:
-  family: platform-sans-serif
-  display: {size-sp: 28, line-sp: 36, weight: 700}
+  family: Geist
+  font: res/font/geist.ttf
+  display: {size-sp: 30, line-sp: 36, weight: 600, tracking-sp: -0.9}
+  voice-caption: {size-sp: 26, line-sp: 34, weight: 500}
+  boot-wordmark: {size-sp: 28, line-sp: 34, weight: 600}
   title: {size-sp: 22, line-sp: 28, weight: 600}
-  title-small: {size-sp: 18, line-sp: 24, weight: 600}
-  body: {size-sp: 16, line-sp: 24, weight: 400}
-  body-emphasis: {size-sp: 16, line-sp: 24, weight: 500}
+  title-small: {size-sp: 17, line-sp: 22, weight: 600}
+  bar-title: {size-sp: 16, line-sp: 20, weight: 600}
+  composer: {size-sp: 16, line-sp: 22, weight: 400}
+  body: {size-sp: 15, line-sp: 22, weight: 400}
+  body-emphasis: {size-sp: 15, line-sp: 20, weight: 600}
+  button: {size-sp: 15, line-sp: 20, weight: 500}
   label: {size-sp: 14, line-sp: 20, weight: 500}
+  secondary: {size-sp: 14, line-sp: 20, weight: 400}
+  meta: {size-sp: 13, line-sp: 18, weight: 400}
   caption: {size-sp: 12, line-sp: 16, weight: 400}
-  mono: {family: monospace, size-sp: 13, line-sp: 20, weight: 400, features: [tnum]}
+  mono: {family: Geist Mono, font: res/font/geist_mono.ttf, size-sp: 13, line-sp: 18, weight: 400, features: [tnum]}
   navigation-label: {size-sp: 12, line-sp: 16, weight: 500}
   tracking-sp: 0
+icons:
+  family: Material Symbols Outlined
+  weight: 300
+  optical-size: 24
+  source: https://github.com/google/material-design-icons
+  subset-source: core-design/tools/material-symbols-source.json
+  bundled-font: core-design/src/main/res/font/material_symbols_outlined.ttf
+  license: Apache-2.0
 spacing:
   steps-dp: [4, 8, 12, 16, 20, 24, 32, 40, 48]
-  page-compact-dp: 16
+  page-compact-dp: 20
   page-wide-dp: 24
   wide-breakpoint-dp: 600
   touch-dp: 48
+  focus-ring-dp: 2
 motion:
   snap-ms: 150
   standard-ms: 200

@@ -92,7 +92,7 @@ internal fun CompanionSystemBars(window: android.view.Window) {
 }
 
 /** Stateless so previews and interaction tests exercise the same surface as the app. */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceScreen(
     preferences: AppearancePreferences,
@@ -103,7 +103,7 @@ fun AppearanceScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val inset = if (LocalConfiguration.current.screenWidthDp >= 600) 24.dp else 16.dp
+    val inset = if (LocalConfiguration.current.screenWidthDp >= 600) 24.dp else CompanionSpace.Page
     val reveal = Modifier.combinedClickable(onClick = {}, onLongClick = onUnlockClassic)
     Column(modifier.fillMaxSize().background(CompanionColor.Void).testTag("appearance.screen")) {
         PageToolbar(
@@ -120,9 +120,11 @@ fun AppearanceScreen(
             },
         )
         Column(Modifier.fillMaxWidth().weight(1f).testTag("appearance.scroll").verticalScroll(rememberScrollState())
-            .padding(horizontal = inset).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            Text("Choose how Companion looks. System follows your device appearance.", style = CompanionType.Body)
-            Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Text("Choose how Companion looks. System follows your device appearance.", style = CompanionType.Body,
+                color = CompanionColor.TextDim, modifier = Modifier.padding(horizontal = inset))
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                Hairline()
                 AppearanceMode.entries.forEach { mode ->
                     val label = when (mode) {
                         AppearanceMode.SYSTEM -> "System"
@@ -133,17 +135,33 @@ fun AppearanceScreen(
                         if (mode == AppearanceMode.SYSTEM) "Appearance, System" else label) { onMode(mode) }
                 }
             }
-            Column(Modifier.fillMaxWidth().border(1.dp, CompanionColor.LineStrong, MaterialTheme.shapes.large)
-                .background(CompanionColor.VoidElevated, MaterialTheme.shapes.large)
-                .then(reveal).padding(16.dp).testTag("appearance.preview"),
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.padding(horizontal = inset), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Preview", style = CompanionType.TitleSmall)
-                Text("Your conversations, in your preferred light.", style = CompanionType.Body)
-                Text("Accent", style = CompanionType.Label, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small)
-                        .padding(horizontal = 12.dp, vertical = 8.dp))
-                Button(onClick = {}, shape = MaterialTheme.shapes.small, modifier = Modifier.heightIn(min = 48.dp).testTag("appearance.preview.button")) {
-                    Text("Sample button")
+                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+                    .border(1.dp, CompanionColor.Line, MaterialTheme.shapes.medium)
+                    .background(CompanionColor.VoidElevated).then(reveal).testTag("appearance.preview")) {
+                    Text("Your conversations, in your preferred light.", style = CompanionType.Body,
+                        color = CompanionColor.TextDim, modifier = Modifier.padding(14.dp))
+                    Hairline()
+                    Column(Modifier.fillMaxWidth().background(CompanionColor.VoidSurface).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("You", style = CompanionType.RowTitle)
+                        Text("Check the Companion prototype.", style = CompanionType.Body)
+                    }
+                    Hairline()
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Coder", style = CompanionType.RowTitle)
+                        Text("Ready to review.", style = CompanionType.Body)
+                    }
+                    Hairline()
+                    FlowRow(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Accent", style = CompanionType.Label, color = CompanionColor.Signal,
+                            modifier = Modifier.background(CompanionColor.SignalDim,
+                                androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 8.dp))
+                        ActionButton("Sample button", {}, kind = ActionKind.PRIMARY,
+                            modifier = Modifier.testTag("appearance.preview.button"))
+                    }
                 }
             }
             if (preferences.classicUnlocked) {
@@ -157,23 +175,34 @@ fun AppearanceScreen(
                     }
                 }
             }
-            TextButton(onClick = {
+            PreferenceRow("Text size and display settings", onClick = {
                 context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS))
-            }) { Text("Text size and display settings") }
+            })
         }
     }
 }
 
 @Composable
 private fun AppearanceChoice(label: String, selected: Boolean, tag: String, description: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium)
-        .border(1.dp, if (selected) CompanionColor.Signal else CompanionColor.LineStrong, MaterialTheme.shapes.medium)
-        .background(if (selected) CompanionColor.SignalDim else CompanionColor.VoidElevated, MaterialTheme.shapes.medium)
-        .selectable(selected, role = Role.RadioButton, onClick = onClick)
-        .semantics(mergeDescendants = true) { contentDescription = description }
-        .testTag(tag).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        RadioButton(selected = selected, onClick = null)
-        Text(label, style = CompanionType.Body, modifier = Modifier.weight(1f))
+    Column {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = description }
+            .testTag(tag).padding(horizontal = CompanionSpace.Page, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            MaterialSymbol(when (label) {
+                "System" -> "brightness_auto"
+                "Light" -> "light_mode"
+                "Dark" -> "dark_mode"
+                else -> "palette"
+            })
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, style = CompanionType.RowTitle)
+                if (label == "System") Text("Follows your device appearance", style = CompanionType.Secondary,
+                    color = CompanionColor.TextDim)
+            }
+            RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = CompanionColor.Signal, unselectedColor = CompanionColor.TextMute))
+        }
+        Hairline()
     }
 }

@@ -43,8 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.sp
-import app.hermes.companion.design.Scanline
-import app.hermes.companion.design.SignalCursor
 import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
@@ -147,20 +145,38 @@ fun DeviceScreen(
     val dismissKeyboard = rememberDismissKeyboard()
     val routeReady = externalHands && !notifStreamOrigin.isNullOrBlank() && !notifStreamProfile.isNullOrBlank()
     Column(modifier.fillMaxSize().background(CompanionColor.Void).testTag("device.surface")
-        .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        .verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (phase == PairingPhase.PAIRED) {
+            GroupedSection("This phone") {
+                PreferenceRow("Device name", value = deviceLabel.ifBlank { "Phone" },
+                    onClick = { detail = "This phone" }, modifier = Modifier.testTag("device.identity"))
+                PreferenceRow("Pairing", value = "Paired · ${deviceProfileId ?: "default"}")
+                PreferenceRow("Gateway connection", if (laneOpen) "Ready ✓" else "Connecting…",
+                    leading = { MaterialSymbol(if (laneOpen) "check_circle" else "refresh", color = CompanionColor.Text) })
+            }
+        }
         GroupedSection("Phone control owner", padded = true) {
             Text("Hands", style = CompanionType.RowTitle, modifier = Modifier.testTag("device.hands.owner"))
-            Text("Hands owns mobile permissions, SMS, files, notifications and screen control. Companion forwards authorized commands.", style = CompanionType.Body)
-            Text(when {
+            Text("Hands owns phone permissions and control. Companion forwards authorized commands.", style = CompanionType.Body)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                MaterialSymbol(when {
+                    externalHandsArmed -> "warning"
+                    externalHands && externalHandsReachable && !externalHandsPrivacy -> "check_circle"
+                    else -> "help"
+                }, color = if (externalHandsArmed) CompanionColor.Warn else CompanionColor.Text)
+                Text(when {
                 !externalHands -> "Connect Hands to enable mobile tools"
                 externalHandsPrivacy -> "Private entry · remote access paused"
                 !externalHandsReachable -> "Hands unavailable · open the app to reconnect"
                 externalHandsArmed -> "Armed in Hands"
                 else -> "Connected · control off"
-            }, style = CompanionType.RowTitle, color = if (externalHandsArmed) CompanionColor.Warn else CompanionColor.Signal,
-                modifier = Modifier.testTag("device.hands.status"))
+            }, style = CompanionType.RowTitle, color = if (externalHandsArmed) CompanionColor.Warn else CompanionColor.Text,
+                modifier = Modifier.weight(1f).testTag("device.hands.status").semantics {
+                    stateDescription = if (externalHandsArmed) "Armed in Hands" else "Control off"
+                })
+            }
             if (externalHands) Text("Backend: ${externalHandsBackend.ifBlank { "Check Hands" }} · Target: ${externalHandsTarget.ifBlank { "Check Hands" }}", style = CompanionType.Caption)
-            externalHandsError?.let { Text(it, style = CompanionType.Caption, color = CompanionColor.Warn) }
+            externalHandsError?.let { StatusStrip(it, tone = CompanionColor.Warn) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!externalHands) Action("CONNECT HANDS", "device.hands.connect", onConnectHands)
                 Action("OPEN HANDS", "device.hands.launch", onOpenHands)
@@ -185,11 +201,6 @@ fun DeviceScreen(
                 }
             }
             PairingPhase.PAIRED -> {
-                GroupedSection("This phone") {
-                    PreferenceRow(deviceLabel.ifBlank { "Phone" }, "Paired · ${deviceProfileId ?: "default"}",
-                        value = if (laneOpen) "Connected" else "Connecting", selected = laneOpen,
-                        onClick = { detail = "This phone" }, modifier = Modifier.testTag("device.identity"))
-                }
                 GroupedSection("Notification forwarding") {
                     PreferenceToggle("Forward from Hands", notifStreamEnabled,
                         { if (notifStreamEnabled) onToggleNotifStream() else confirmStream = true },
@@ -272,9 +283,9 @@ private fun ProtectedPackages(
     Column(modifier = Modifier.fillMaxWidth().testTag("device.protected")) {
         Text(
             text = if (custom.isEmpty()) {
-                "BLOCKLIST empty · add packages to protect"
+                "No protected apps · add packages to protect"
             } else {
-                "BLOCKLIST  ${custom.size} custom"
+                "${custom.size} protected apps"
             },
             style = CompanionType.Caption,
             modifier = Modifier.testTag("device.protected.count"),
@@ -282,12 +293,12 @@ private fun ProtectedPackages(
         Spacer(Modifier.height(CompanionSpace.Xs))
         Text(
             text = if (custom.isEmpty()) {
-                "no built-in denylist · hands can touch any app until you add rules"
+                "No built-in denylist. Hands can control any app until you add rules."
             } else {
-                "hands will not touch these blocked apps"
+                "Hands will not control these protected apps."
             },
             style = CompanionType.Caption.copy(
-                color = if (custom.isEmpty()) CompanionColor.Signal else CompanionColor.TextMute,
+                color = if (custom.isEmpty()) CompanionColor.TextDim else CompanionColor.TextMute,
             ),
         )
         Spacer(Modifier.height(CompanionSpace.Sm))
@@ -342,7 +353,7 @@ private fun ProtectedPackages(
         }
         Spacer(Modifier.height(CompanionSpace.Xs))
         Text(
-            text = "enter package to block (e.g. com.bank.app or com.corp.*)",
+            text = "Enter a package to protect (for example, com.bank.app or com.corp.*).",
             style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
         )
         if (!error.isNullOrBlank()) {

@@ -91,14 +91,14 @@ fun GatewayScreen(
         ConnectionModePreference(relayHealth?.mode.orEmpty(), relayHealth?.connectionSettings == true, paired,
             connectionModeBusy, connectionModeError, onConnectionMode)
         GroupedSection("Connection lanes", padded = true) {
-            ProtocolStatus("Hermes chats", if (relayHealth?.mode == "standalone") "Standalone chat backend" else if (nativeChatConnected) "Connected to native dashboard" else "Native gateway not connected", tone = if (nativeChatConnected) CompanionColor.Signal else CompanionColor.Warn,
+            StatusSummary("Hermes chats", if (relayHealth?.mode == "standalone") "Standalone chat backend" else if (nativeChatConnected) "Connected to native dashboard" else "Native gateway not connected", tone = if (nativeChatConnected) CompanionColor.Text else CompanionColor.Warn,
                 modifier = Modifier.testTag("gateway.native.status"))
             Text("Chat, streaming and approvals connect directly. Phone pairing is optional.", style = CompanionType.Caption)
-            ProtocolStatus("Companion relay", when (companionAvailability) {
+            StatusSummary("Companion relay", when (companionAvailability) {
                 CompanionAvailability.AVAILABLE -> "Available · pairing enables phone tools"
                 CompanionAvailability.UNAVAILABLE -> "Unavailable on this connection"
                 else -> "Availability not confirmed"
-            }, tone = if (companionAvailability == CompanionAvailability.AVAILABLE) CompanionColor.Accent else CompanionColor.TextDim,
+            }, tone = if (companionAvailability == CompanionAvailability.AVAILABLE) CompanionColor.Text else CompanionColor.TextDim,
                 modifier = Modifier.testTag("gateway.relay.status"))
             Text("The relay adds rooms, Hands and phone notification sharing.", style = CompanionType.Caption)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -145,7 +145,7 @@ fun GatewayScreen(
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(remember(detail) { androidx.compose.foundation.ScrollState(0) })
-            .padding(horizontal = 24.dp).padding(bottom = 24.dp).testTag("gateway.details"), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            .padding(horizontal = CompanionSpace.Page).padding(bottom = 24.dp).testTag("gateway.details"), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             SheetHeading(detail!!, { detail = null })
             when (detail) {
                 "Add host" -> GroupedSection("Connection", padded = true) {
@@ -251,7 +251,7 @@ private fun HelpText(text: String, modifier: Modifier = Modifier) = Text(text, s
 
 @Composable
 private fun ServiceStatus(name: String, tag: String, state: HudState) {
-    val color = when (state) { HudState.ON -> CompanionColor.Signal; HudState.DEGRADED -> CompanionColor.Warn; HudState.OFF -> CompanionColor.TextMute }
+    val color = when (state) { HudState.ON -> CompanionColor.Text; HudState.DEGRADED -> CompanionColor.Warn; HudState.OFF -> CompanionColor.TextMute }
     Row(Modifier.heightIn(min = 32.dp).testTag("gateway.$tag"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("•", color = color)
         Text("$name · ${state.name.lowercase()}", style = CompanionType.Caption, color = color)
@@ -262,6 +262,6 @@ private fun ServiceStatus(name: String, tag: String, state: HudState) {
 private fun HostHealthLabel(origin: String, health: HostHealth) {
     if (health == HostHealth.UNKNOWN) return
     Text(health.name.lowercase().replaceFirstChar(Char::titlecase), style = CompanionType.Caption,
-        color = if (health == HostHealth.ONLINE) CompanionColor.Signal else CompanionColor.TextDim,
+        color = if (health == HostHealth.ONLINE) CompanionColor.Text else CompanionColor.TextDim,
         modifier = Modifier.testTag("gateway.health.${GatewayBook.chipId(origin)}"))
 }

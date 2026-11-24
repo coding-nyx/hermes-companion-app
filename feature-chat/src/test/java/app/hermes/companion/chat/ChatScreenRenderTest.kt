@@ -7,6 +7,8 @@ import androidx.compose.ui.Modifier
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -152,15 +154,44 @@ class ChatScreenRenderTest {
 
     @Test fun failedInputOffersRetryAndDoesNotPretendItWasSent() {
         mount(listOf(user.copy(delivery = MessageDelivery.FAILED)), streaming = false)
-        rule.onNodeWithText("failed").assertIsDisplayed()
-        rule.onNodeWithText("RETRY").assertIsDisplayed()
+        rule.onNodeWithText("Failed").assertIsDisplayed()
+        rule.onNodeWithText("Retry").assertIsDisplayed()
     }
 
     @Test fun anUncertainInputOffersCheckRatherThanAnAutomaticResend() {
         mount(listOf(user.copy(delivery = MessageDelivery.UNCERTAIN)), streaming = false)
-        rule.onNodeWithText("checking delivery").assertIsDisplayed()
-        rule.onNodeWithText("CHECK").assertIsDisplayed()
+        rule.onNodeWithText("Checking delivery").assertIsDisplayed()
+        rule.onNodeWithText("Check").assertIsDisplayed()
     }
+
+    private fun verifyDeliveryState(state: MessageDelivery, label: String) {
+        mount(listOf(user.copy(id = state.name, delivery = state, text = "Delivery ${state.name.lowercase()}")), false)
+        rule.onNodeWithTag("chat.delivery.${state.name.lowercase()}").assertIsDisplayed()
+        rule.onNodeWithText(label).assertIsDisplayed()
+        if (state in listOf(MessageDelivery.UNCERTAIN, MessageDelivery.FAILED)) {
+            rule.onNodeWithTag("chat.retry.${state.name}").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
+        snap("studio-delivery-${state.name.lowercase()}")
+    }
+    @Test fun sentHasIconAndText() = verifyDeliveryState(MessageDelivery.SENT, "Sent")
+    @Test fun sendingHasSpinnerAndText() = verifyDeliveryState(MessageDelivery.SENDING, "Sending…")
+    @Test fun queuedExplainsReconnectDelivery() = verifyDeliveryState(MessageDelivery.QUEUED, "Queued · sends when the host reconnects")
+    @Test fun uncertainHasExplicitCheckTarget() = verifyDeliveryState(MessageDelivery.UNCERTAIN, "Checking delivery")
+    @Test fun failedHasExplicitRetryTarget() = verifyDeliveryState(MessageDelivery.FAILED, "Failed")
+
+    private fun verifyStudioLargeText(scale: Float) {
+        org.robolectric.RuntimeEnvironment.setFontScale(scale)
+        val body = "Review the long release notes and the reconnect behavior before sharing this conversation with the team."
+        mount(listOf(user.copy(text = body, delivery = MessageDelivery.QUEUED)), false)
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        rule.onNodeWithText(body).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue(layouts.isNotEmpty() && layouts.all { !it.didOverflowHeight && !it.didOverflowWidth })
+        rule.onNodeWithTag("chat.send").assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        rule.onNodeWithTag("chat.voice").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        snap("studio-chat-fs${(scale * 100).toInt()}")
+    }
+    @Test fun studioTranscriptWrapsAtFontScale130() = verifyStudioLargeText(1.3f)
+    @Test fun studioTranscriptWrapsAtFontScale150() = verifyStudioLargeText(1.5f)
 
     @Test fun aDraftDuringGenerationSteersTheActiveTurn() {
         mount(listOf(user, agentLive), streaming = true, draft = "use the other directory")
@@ -271,7 +302,13 @@ class ChatScreenRenderTest {
         mount(emptyList(), streaming = false, onSend = { actions += "send" },
             onVoice = { actions += "voice" }, onAttach = { actions += "attach" })
         rule.onNodeWithTag("chat.composer").assertHeightIsEqualTo(56.dp)
-        rule.onNodeWithTag("chat.attach").assertDoesNotExist()
+        rule.onNodeWithTag("chat.attach").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("chat.voice").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("chat.send").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("chat.slash").assertDoesNotExist()
+        val idleField = rule.onNodeWithTag("chat.draft").fetchSemanticsNode().boundsInRoot
+        val idleSend = rule.onNodeWithTag("chat.send").fetchSemanticsNode().boundsInRoot
+        assertTrue(idleField.top == idleSend.top && idleField.right <= idleSend.left)
         rule.onNodeWithTag("chat.draft").performClick(); rule.mainClock.advanceTimeBy(100)
         fun bounds(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
         val attach = bounds("chat.attach")
@@ -315,7 +352,7 @@ class ChatScreenRenderTest {
         rule.setContent {
             CompanionTheme {
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(2f, 2f)) {
-                    Box(Modifier.size(720.dp, 128.dp)) {
+                    Box(Modifier.size(720.dp, 360.dp)) {
                         MarkdownComposer("Preserve **this** draft", {}, compactLayout = true,
                             onOpenModelSettings = { opened++ }, onOpenReasoningSettings = { opened += 10 })
                     }
@@ -352,7 +389,7 @@ class ChatScreenRenderTest {
     fun pausedRoomOffersContinueUnderTheTranscript() {
         val paused = RoomRef(id = "r-1", title = "triage", participants = room, state = "paused", pauseReason = "budget", turnsUsed = 12, budget = 12, summary = "TTL is the cause")
         mount(emptyList(), streaming = false, participants = room, roomRef = paused)
-        rule.onNodeWithText("PAUSED · budget").assertIsDisplayed()
+        rule.onNodeWithText("Paused · budget").assertIsDisplayed()
         rule.onNodeWithTag("room.continue").assertIsDisplayed()
         rule.onNodeWithTag("room.summarize").assertIsDisplayed()
         rule.onNodeWithTag("room.summary.toggle").assertIsDisplayed()
@@ -438,7 +475,11 @@ class ChatScreenRenderTest {
             File(dir, "$name.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
             if (name == "01-idle") {
                 val dark = rule.activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
-                assertPixelGolden("conversation-${if (dark) "dark" else "light"}", out)
+                val goldenName = "conversation-${if (dark) "dark" else "light"}"
+                File("build/reports/chat-render/$goldenName.png").outputStream().use {
+                    out.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+                assertPixelGolden(goldenName, out)
             }
             out.recycle()
         }
@@ -461,8 +502,8 @@ class ChatScreenRenderTest {
         rule.onNodeWithText("Research").assertIsDisplayed()
         rule.onAllNodesWithTag("chat.cursor").assertCountEquals(0)
         rule.onAllNodesWithTag("chat.pending").assertCountEquals(0)
-        rule.onNodeWithTag("chat.voice").assertDoesNotExist()
-        rule.onNodeWithTag("chat.composer").assertHeightIsEqualTo(56.dp)
+        rule.onNodeWithTag("chat.voice").assertIsDisplayed()
+        rule.onNodeWithTag("chat.draft").assertHeightIsEqualTo(48.dp)
         snap("01-idle")
     }
 

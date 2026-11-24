@@ -1,6 +1,6 @@
 package app.hermes.companion
 
-import app.hermes.companion.design.ActionText
+import app.hermes.companion.design.*
 
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
@@ -35,14 +35,15 @@ fun BiometricLockOverlay(onUnlock: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CompanionSpace.Lg),
         ) {
-            Text(text = "LOCKED", style = CompanionType.Display, modifier = Modifier.testTag("lock.status"))
+            MaterialSymbol("lock", CompanionColor.Text, Modifier.padding(8.dp))
+            Text(text = "Unlock Companion", style = CompanionType.Title, modifier = Modifier.testTag("lock.status"))
             Text(
-                text = "biometric or device PIN",
+                text = "Use biometrics or your device PIN",
                 style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
             )
             ActionText(
-                text = "UNLOCK",
-                style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+                text = "Unlock",
+                style = CompanionType.Caption.copy(color = CompanionColor.Text),
                 modifier = Modifier
                     .testTag("lock.unlock")
 

@@ -108,9 +108,9 @@ fun RoomCreateSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Lg)
+                .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Lg)
                 .testTag("room.create"),
-            verticalArrangement = Arrangement.spacedBy(32.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             SheetHeading("New agent room", onDismiss)
             Text(
@@ -136,7 +136,7 @@ fun RoomCreateSheet(
             }
             GroupedSection(if (hostName.isBlank()) "Participants" else "Participants · $hostName") {
             if (profiles.isEmpty()) {
-                Text(text = "no profiles loaded", style = CompanionType.Caption.copy(color = CompanionColor.Warn))
+                Text(text = "No profiles loaded", style = CompanionType.Caption.copy(color = CompanionColor.Warn))
             }
             ParticipantRow(
                 ids = profiles.map { it.id to (it.displayName.ifBlank { it.id }) },
@@ -145,11 +145,11 @@ fun RoomCreateSheet(
                 tagPrefix = "room.create.profile.",
             )
             if (peersLoading && peers.isEmpty()) {
-                FetchRow(label = "LOADING PEERS", padded = false, modifier = Modifier.testTag("room.create.peers.loading"))
+                FetchRow(label = "Loading linked hosts…", padded = false, modifier = Modifier.testTag("room.create.peers.loading"))
             }
             peers.forEach { peer ->
                 val remote = peerProfiles[peer.name].orEmpty()
-                Text(text = "PARTICIPANTS · ${peer.name.uppercase()}", style = CompanionType.Caption)
+                Text(text = "Participants · ${peer.name}", style = CompanionType.Caption)
                 if (remote.isEmpty()) {
                     Text(
                         text = "no profiles readable on ${peer.name} · connect to it once from this phone",
@@ -166,7 +166,7 @@ fun RoomCreateSheet(
             }
             if (peers.isEmpty() && !peersLoading) {
                 Text(
-                    text = "other hosts: link them on the host tab (LINK HOSTS) to invite their agents",
+                    text = "Link other hosts in Gateway to invite their agents.",
                     style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
                 )
             }
@@ -187,18 +187,18 @@ fun RoomCreateSheet(
             )
             if (mode == "bounded") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = "ROUNDS", style = CompanionType.Caption)
+                    Text(text = "Rounds", style = CompanionType.Caption)
                     (1..4).forEach { n -> Chip("$n", n == rounds, "room.create.rounds.$n") { rounds = n } }
                 }
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = "BUDGET", style = CompanionType.Caption)
+                    Text(text = "Budget", style = CompanionType.Caption)
                     listOf(6, 12, 24, 40).forEach { n -> Chip("$n", n == turns, "room.create.turns.$n") { turns = n } }
                     Text(text = "turns before a pause", style = CompanionType.Caption.copy(color = CompanionColor.TextMute))
                 }
             }
             if (mode == "moderated") {
-                Text(text = "MODERATOR", style = CompanionType.Caption)
+                Text(text = "Moderator", style = CompanionType.Caption)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                     picked.forEach { id -> Chip(Rooms.glyph(id), moderator == id, "room.create.moderator.$id") { moderator = id } }
                     if (picked.isEmpty()) Text(text = "pick participants first", style = CompanionType.Caption.copy(color = CompanionColor.TextMute))
@@ -232,7 +232,7 @@ fun RoomCreateSheet(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val ready = picked.isNotEmpty() && (mode != "moderated" || moderator in picked || picked.size == 1)
                 ActionButton(
-                    label = "CREATE",
+                    label = "Create",
                     kind = ActionKind.PRIMARY,
                     enabled = ready,
                     onClick = {
@@ -253,7 +253,7 @@ fun RoomCreateSheet(
                     },
                     modifier = Modifier.testTag("room.create.submit"),
                 )
-                ActionButton(label = "CANCEL", onClick = onDismiss, modifier = Modifier.testTag("room.create.cancel"))
+                ActionButton(label = "Cancel", onClick = onDismiss, modifier = Modifier.testTag("room.create.cancel"))
             }
         }
     }
@@ -278,11 +278,11 @@ private fun ParticipantRow(
 private fun Chip(label: String, on: Boolean, tag: String, onClick: () -> Unit) {
     ActionText(
         text = label.lowercase().replaceFirstChar(Char::titlecase),
-        style = CompanionType.Label.copy(color = if (on) CompanionColor.Signal else CompanionColor.TextDim),
+        style = CompanionType.Label.copy(color = if (on) CompanionColor.Text else CompanionColor.TextDim),
         modifier = Modifier
             .testTag(tag)
-            .background(if (on) CompanionColor.SignalDim else CompanionColor.VoidElevated, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .border(1.dp, if (on) CompanionColor.Signal else CompanionColor.CardBorder, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .background(if (on) CompanionColor.VoidSurface else CompanionColor.VoidElevated, LocalCompanionTokens.current.shapes.shape(8.dp))
+            .border(1.dp, if (on) CompanionColor.Text else CompanionColor.CardBorder, LocalCompanionTokens.current.shapes.shape(8.dp))
             .heightIn(min = 48.dp).clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )

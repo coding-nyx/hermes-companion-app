@@ -34,7 +34,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     val connection=requireNotNull(state.connection)
     Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding().navigationBarsPadding().imePadding().testTag("backend.workspace")) {
         PageToolbar(state.thread?.title ?: when(state.section) {"Bots"->"Bots";"Chats"->"Chats";else->state.section},
-            if(state.sample) "SAMPLE WORKSPACE · LOCAL ONLY" else "${connection.name} · ${connection.runtime.label}",
+            if(state.sample) "Sample workspace · local only" else "${connection.name} · ${connection.runtime.label}",
             leading=if(state.thread==null) null else ({ IconButton(onClick=coordinator::back,modifier=Modifier.size(48.dp).testTag("backend.chat.back").semantics {contentDescription="Back to bots"}) {ControlIcon(ControlGlyph.BACK)} }),
             actions={
                 ProfileSwitchAction({ profiles = true }, !state.connecting && profileBots.isNotEmpty())
@@ -50,10 +50,10 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 }
                 IconButton(onClick={coordinator.section("Connections")},modifier=Modifier.size(48.dp).testTag("backend.connections").semantics {contentDescription="Connections"}) {ControlIcon(ControlGlyph.SETTINGS)}
             })
-        if(state.sample) Text("Interactive sample · no requests reach your hosts",style=CompanionType.Caption.copy(color=CompanionColor.Accent),modifier=Modifier.padding(horizontal=16.dp,vertical=4.dp).testTag("backend.sample.banner"))
+        if(state.sample) Text("Interactive sample · no requests reach your hosts",style=CompanionType.Caption.copy(color=CompanionColor.Text),modifier=Modifier.padding(horizontal=CompanionSpace.Page,vertical=4.dp).testTag("backend.sample.banner"))
         if(state.thread!=null) {
             val thread=requireNotNull(state.thread)
-            if(state.uncertain) Column(Modifier.fillMaxWidth().padding(horizontal=16.dp)) {
+            if(state.uncertain) Column(Modifier.fillMaxWidth().padding(horizontal=CompanionSpace.Page)) {
                 Text("Delivery is unconfirmed. Check history before sending another message.",style=CompanionType.Caption.copy(color=CompanionColor.Warn))
                 Row { TextButton(onClick=coordinator::checkHistory) {Text("Check history")}; TextButton(onClick=coordinator::acknowledgeUncertain) {Text("I reviewed delivery")} }
             }
@@ -65,7 +65,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 attachmentsAvailable=false,modelsAvailable=false,voiceAvailable=false,readAloudAvailable=false,commandsAvailable=false,mentionsAvailable=false,
                 modifier=Modifier.weight(1f))
         } else {
-            state.error?.let { StatusStrip(it,modifier=Modifier.padding(horizontal=16.dp)) }
+            state.error?.let { StatusStrip(it,modifier=Modifier.padding(horizontal=CompanionSpace.Page)) }
             Box(Modifier.weight(1f)) {
                 when(state.section) {
                     "Bots" -> BackendRoster(state,coordinator::open,coordinator::refresh)
@@ -120,7 +120,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         ModalBottomSheet(onDismissRequest={showMore=false}, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
             containerColor=CompanionColor.VoidElevated, contentColor=CompanionColor.Text,
             scrimColor=CompanionColor.Void.copy(alpha=0.72f)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(top=12.dp,bottom=16.dp).navigationBarsPadding().testTag("backend.more")) {
+            Column(Modifier.fillMaxWidth().padding(horizontal=CompanionSpace.Page).padding(top=12.dp,bottom=16.dp).navigationBarsPadding().testTag("backend.more")) {
                 Text("More", style=CompanionType.Title, modifier=Modifier.padding(bottom=12.dp))
                 ListItem(
                     headlineContent={ Text("Appearance") },
@@ -154,6 +154,6 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
 @Composable private fun CapabilityRow(label:String,available:Boolean) {
     Row(Modifier.fillMaxWidth().heightIn(min=32.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
         Text(label,style=CompanionType.Body,modifier=Modifier.weight(1f))
-        Text(if(available) "Available" else "Not enabled",style=CompanionType.Caption.copy(color=if(available) CompanionColor.Signal else CompanionColor.TextDim))
+        Text(if(available) "Available" else "Not enabled",style=CompanionType.Caption.copy(color=if(available) CompanionColor.Text else CompanionColor.TextDim))
     }
 }

@@ -65,7 +65,7 @@ fun SettingsBottomSheet(
         containerColor = CompanionColor.Void, contentColor = CompanionColor.Text,
         modifier = Modifier.testTag("settings.sheet")) {
         val scroll = remember(page) { androidx.compose.foundation.ScrollState(0) }
-        Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 24.dp).padding(bottom = 24.dp),
+        Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = CompanionSpace.Page).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             SheetHeading(page, onDismiss, onBack = if (page != "Settings") ({ page = "Settings" }) else null,
                 closeModifier = Modifier.testTag("settings.sheet.close"))
@@ -116,7 +116,7 @@ fun SettingsBottomSheet(
                         PreferenceToggle("Stay connected", state.stayConnected, onToggleStay,
                             summary = "Keep the operator connection active in the background and restore it after restart", modifier = Modifier.testTag("settings.stay"))
                         if (state.keepA11yAvailable) PreferenceToggle("Keep screen control ready", state.keepA11yOn, onToggleKeepA11y,
-                            summary = "Re-enable accessibility if it drops out while armed. DISARM switches Hermes off when secure-settings permission is granted.", modifier = Modifier.testTag("settings.keep_a11y"))
+                            summary = "Re-enable accessibility if it drops out while armed. Disarm switches Hermes off when secure-settings permission is granted.", modifier = Modifier.testTag("settings.keep_a11y"))
                     }
                     GroupedSection("Battery & background") {
                         PreferenceRow("Battery optimization",
@@ -190,6 +190,14 @@ fun SettingsBottomSheet(
                     PreferenceRow("Version", app.hermes.companion.BuildConfig.VERSION_NAME)
                     PreferenceRow("Host", state.hostName.ifBlank { state.origin.orEmpty() })
                     PreferenceRow("Profile", state.activeProfile?.displayName ?: state.activeProfileId.orEmpty())
+                    PreferenceRow("Open-source licences", "Geist, Geist Mono and Material Symbols", onClick = { page = "Open-source licences" })
+                }
+                "Open-source licences" -> {
+                    listOf("Geist" to "OFL-Geist.txt", "Geist Mono" to "OFL-GeistMono.txt",
+                        "Material Symbols Outlined" to "Apache-2.0-MaterialSymbols.txt").forEach { (name, asset) ->
+                        val licence = remember(asset) { context.assets.open("licenses/$asset").bufferedReader().use { it.readText() } }
+                        GroupedSection(name, padded = true) { Text(licence, style = CompanionType.Caption) }
+                    }
                 }
             }
         }

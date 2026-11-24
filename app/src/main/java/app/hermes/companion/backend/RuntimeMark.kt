@@ -11,7 +11,7 @@ import app.hermes.companion.design.CompanionColor
 /** Runtime identity uses the same angular, single-stroke icon language as Companion chrome. */
 @androidx.compose.runtime.Composable
 fun RuntimeMark(runtime: AgentRuntime,modifier: Modifier=Modifier) {
-    val color=if(runtime==AgentRuntime.CODYNC) CompanionColor.Accent else CompanionColor.Signal
+    val color=CompanionColor.Text
     Canvas(modifier) {
         val u=size.minDimension/24
         fun line(a:Float,b:Float,c:Float,d:Float)=drawLine(color,Offset(a*u,b*u),Offset(c*u,d*u),1.8f*u,StrokeCap.Round)

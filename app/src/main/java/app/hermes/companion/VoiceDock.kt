@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -31,6 +32,17 @@ internal enum class VoiceControlGlyph { WAVE, MIC, MUTED, END, SPEAKER, AUTO }
 
 @Composable
 internal fun VoiceControlIcon(glyph: VoiceControlGlyph, color: Color, modifier: Modifier = Modifier) {
+    if (LocalCompanionTokens.current.brandSignature != BrandSignature.SIGNAL) {
+        MaterialSymbol(when (glyph) {
+            VoiceControlGlyph.WAVE -> "graphic_eq"
+            VoiceControlGlyph.MIC -> "mic"
+            VoiceControlGlyph.MUTED -> "mic_off"
+            VoiceControlGlyph.END -> "call_end"
+            VoiceControlGlyph.SPEAKER -> "volume_up"
+            VoiceControlGlyph.AUTO -> "volume_off"
+        }, color, modifier, filled = glyph == VoiceControlGlyph.MIC)
+        return
+    }
     Canvas(modifier.size(24.dp)) {
         val u = size.minDimension / 24f
         fun line(x: Float, y: Float, x2: Float, y2: Float) = drawLine(color, Offset(x*u,y*u), Offset(x2*u,y2*u), 1.8f*u, StrokeCap.Round)
@@ -64,7 +76,7 @@ internal fun voiceStageLabel(state: CompanionState): String = if (state.isVoiceS
 
 @Composable
 internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> Unit, onStop: () -> Unit, compact: Boolean = false) {
-    val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 10.dp, bottomStart = 10.dp)
+    val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.medium)
     val stageColor = when {
         state.approval != null -> CompanionColor.Warn
         state.voiceMicrophoneMuted -> CompanionColor.TextDim
@@ -80,7 +92,7 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
                 liveRegion = LiveRegionMode.Polite
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             VoiceControlIcon(if (state.voiceMicrophoneMuted) VoiceControlGlyph.MUTED else VoiceControlGlyph.WAVE, stageColor)
-            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Column(Modifier.weight(1f).padding(vertical = if (compact) 0.dp else 6.dp)) {
                 if (!compact) Text(state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "Voice conversation" },
                     style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(voiceStageLabel(state).replace("Preparing microphone…", "Preparing mic…")
@@ -90,7 +102,7 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
         }
         IconButton(onClick = onMute, modifier = Modifier.size(48.dp).testTag("voice.stage.mute")
             .semantics { contentDescription = if (state.voiceMicrophoneMuted) "Resume microphone" else "Mute microphone" }) {
-            VoiceControlIcon(if (state.voiceMicrophoneMuted) VoiceControlGlyph.MUTED else VoiceControlGlyph.MIC, CompanionColor.Signal)
+            VoiceControlIcon(if (state.voiceMicrophoneMuted) VoiceControlGlyph.MUTED else VoiceControlGlyph.MIC, CompanionColor.Text)
         }
         TextButton(onClick = onStop, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).testTag("voice.stage.stop")
@@ -103,71 +115,105 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
 @Composable
 private fun VoiceIdentity(state: CompanionState) {
     GroupSurface(padded = true) {
-        ProtocolStatus("Host", state.hostName.ifBlank { state.origin.orEmpty().ifBlank { "Not selected" } })
-        ProtocolStatus("Agent", state.activeProfile?.displayName ?: state.activeProfileId ?: "Not selected", tone = CompanionColor.Accent)
+        PreferenceRow("Host", state.hostName.ifBlank { state.origin.orEmpty().ifBlank { "Not selected" } })
+        PreferenceRow("Agent", state.activeProfile?.displayName ?: state.activeProfileId ?: "Not selected")
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Full-screen voice surface; callbacks retain the existing call state machine. */
 @Composable
 internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, onMute: () -> Unit, onSpeaker: () -> Unit,
     onStop: () -> Unit, onConversation: () -> Unit, onInterrupt: () -> Unit = {}) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp).testTag("voice.controls"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SheetHeading("Voice conversation", onDismiss)
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("voice.controls.details"),
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                VoiceIdentity(state)
-                ProtocolStatus("Voice mode", state.voiceModeLabel)
-                ProtocolStatus("Speech", state.voiceDescription.ifBlank { "Checking host speech…" })
-                Text(state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "Voice conversation" }, style = CompanionType.Title)
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 12.dp, bottomStart = 12.dp)
-                    Box(Modifier.size(64.dp).clip(shape).background(CompanionColor.SignalDim)
-                        .border(1.dp, CompanionColor.Signal, shape), contentAlignment = Alignment.Center) {
-                        VoiceControlIcon(if (state.voiceMicrophoneMuted) VoiceControlGlyph.MUTED else VoiceControlGlyph.WAVE,
-                            CompanionColor.Signal, Modifier.size(32.dp))
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        if (dialogWindow != null) app.hermes.companion.settings.CompanionSystemBars(dialogWindow)
+        Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding().navigationBarsPadding()
+            .testTag("voice.controls")) {
+            PageToolbar("Voice · ${state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "Companion" }}",
+                state.hostName.ifBlank { state.origin.orEmpty() }, compactTitle = true, actions = {
+                    IconButton(onClick = onConversation, modifier = Modifier.testTag("voice.controls.conversation")
+                        .semantics { contentDescription = "Open this conversation" }) { MaterialSymbol("chat_bubble", CompanionColor.Text) }
+                    IconButton(onClick = onDismiss, modifier = Modifier.semantics { contentDescription = "Close voice controls" }) {
+                        ControlIcon(ControlGlyph.CLOSE)
                     }
-                    Text(voiceStageLabel(state), style = CompanionType.Title,
-                        color = if (state.approval != null) CompanionColor.Warn else CompanionColor.Signal,
-                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+                })
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(CompanionSpace.Page).testTag("voice.controls.details"), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                val muted = state.voiceMicrophoneMuted
+                Row(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                    .background(if (muted) CompanionColor.VoidSurface else CompanionColor.SignalDim)
+                    .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (muted) VoiceControlIcon(VoiceControlGlyph.MUTED, CompanionColor.TextDim)
+                    else Box(Modifier.size(8.dp).background(CompanionColor.Signal, androidx.compose.foundation.shape.CircleShape))
+                    Text(if (muted) "Mic muted" else voiceStageLabel(state), style = CompanionType.Label,
+                        color = if (muted) CompanionColor.Text else CompanionColor.Signal,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
+                if (state.voiceTranscript.isEmpty()) Text("Speak when you are ready.", style = CompanionType.VoiceCaption)
+                state.voiceTranscript.takeLast(6).forEach { caption ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(if (caption.role == "user") "You" else state.activeProfile?.displayName ?: "Companion", style = CompanionType.Meta)
+                        Text(caption.text, style = if (caption.role == "user") CompanionType.Body else CompanionType.VoiceCaption,
+                            color = if (caption.role == "user") CompanionColor.TextDim else CompanionColor.Text)
+                    }
+                }
+                // Static waveform has no decorative loop, including at animator scale zero.
+                val waveformColor = CompanionColor.TextDim
+                Canvas(Modifier.width(140.dp).height(36.dp)) {
+                    val heights = listOf(5f, 11f, 21f, 29f, 14f, 23f, 10f, 7f, 17f, 27f, 18f, 9f, 5f, 3f, 3f, 3f, 3f)
+                    heights.forEachIndexed { i, h -> drawLine(waveformColor, Offset(i * size.width / 18, size.height / 2 - h / 2),
+                        Offset(i * size.width / 18, size.height / 2 + h / 2), 3.dp.toPx(), StrokeCap.Round) }
                 }
                 Text(when {
                     state.voicePauseReason.isNotBlank() -> state.voicePauseReason
+                    muted -> "Listening resumes only when you unmute."
+                    state.approval != null -> "Open the conversation to review the exact pending request."
                     state.voiceStreamState == VoiceStreamState.LISTENING && !state.voiceMicrophoneReady -> "Wait until Listening appears before speaking."
                     state.voiceStreamState == VoiceStreamState.TRANSCRIBING -> if (state.speechBackend == app.hermes.companion.model.SpeechBackend.SYSTEM)
                         "Turning your speech into text. The microphone is paused." else "Turning your speech into text. Listening continues."
-                    state.approval != null -> "Open the conversation to review the exact pending request."
-                    state.voiceMicrophoneMuted -> "Listening resumes only when you unmute."
-                    state.voiceStreamState == VoiceStreamState.SPEAKING -> if (state.speechBackend == app.hermes.companion.model.SpeechBackend.SYSTEM) "Android compatibility speech pauses listening during playback." else "Speak to interrupt. Listening continues during playback."
-                    state.voiceStreamState == VoiceStreamState.THINKING -> "Hermes is preparing its reply. You can keep speaking."
-                    else -> "Speak when you are ready."
-                }, style = CompanionType.Body, color = CompanionColor.TextDim)
-                Text("Complete conversational replies are spoken. Code and formatting remain in chat.",
-                    style = CompanionType.Caption)
-                if (state.voiceTranscript.isNotEmpty()) GroupedSection("Spoken conversation", padded = true) {
-                    state.voiceTranscript.takeLast(6).forEach { caption ->
-                        Text("${if (caption.role == "user") "You" else "Hermes"}: ${caption.text}", style = CompanionType.Body)
-                    }
-                }
-                ActionButton(if (state.approval != null) "Review pending approval" else "Open this conversation",
-                    onConversation, modifier = Modifier.fillMaxWidth().testTag("voice.controls.conversation"))
+                    state.voiceStreamState == VoiceStreamState.SPEAKING && state.speechBackend == app.hermes.companion.model.SpeechBackend.SYSTEM -> "Android compatibility speech pauses listening during playback."
+                    else -> "Speak to interrupt. Listening continues during playback."
+                }, style = CompanionType.Secondary, color = CompanionColor.TextDim)
+                if (state.voiceStreamState == VoiceStreamState.SPEAKING) ActionButton("Stop speaking", onInterrupt,
+                    modifier = Modifier.testTag("voice.controls.interrupt"))
+                if (state.approval != null) ActionButton("Review pending approval", onConversation)
             }
-            // These controls are outside the scrolling details so End voice remains reachable.
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton(if (state.voiceMicrophoneMuted) "Resume mic" else "Mute mic", onMute,
-                    modifier = Modifier.testTag("voice.controls.mute"))
-                ActionButton("Stop speaking", onInterrupt, modifier = Modifier.testTag("voice.controls.interrupt"))
-                ActionButton(if (state.voiceSpeaker) "Speaker" else "Auto route", onSpeaker,
-                    modifier = Modifier.testTag("voice.stage.speaker")
-                        .semantics { contentDescription = "Audio output: ${if (state.voiceSpeaker) "Speaker" else "Auto route"}. Change audio output" })
+            HorizontalDivider(color = CompanionColor.Line)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VoiceToggle(if (state.voiceMicrophoneMuted) "Mic muted" else "Mic on",
+                    if (state.voiceMicrophoneMuted) "Tap to resume" else "Tap to mute",
+                    if (state.voiceMicrophoneMuted) VoiceControlGlyph.MUTED else VoiceControlGlyph.MIC,
+                    !state.voiceMicrophoneMuted, onMute, Modifier.weight(1f).testTag("voice.controls.mute"))
+                VoiceToggle(if (state.voiceSpeaker) "Speaker on" else "Speaker off",
+                    if (state.voiceSpeaker) "Loudspeaker" else "Earpiece",
+                    if (state.voiceSpeaker) VoiceControlGlyph.SPEAKER else VoiceControlGlyph.AUTO,
+                    state.voiceSpeaker, onSpeaker, Modifier.weight(1f).testTag("voice.stage.speaker"))
+                VoiceToggle("End voice", "Ends session", VoiceControlGlyph.END, false, onStop,
+                    Modifier.weight(1f).testTag("voice.controls.stop"), danger = true)
             }
-            ActionButton("End voice", onStop, kind = ActionKind.DANGER,
-                modifier = Modifier.fillMaxWidth().testTag("voice.controls.stop"))
         }
+    }
+}
+
+@Composable
+private fun VoiceToggle(label: String, detail: String, glyph: VoiceControlGlyph, active: Boolean,
+    onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false) {
+    val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small)
+    val color = if (danger) CompanionColor.OnDanger else CompanionColor.Text
+    Column(modifier.fillMaxHeight().heightIn(min = 88.dp).clip(shape)
+        .background(if (danger) CompanionColor.Danger else if (active) CompanionColor.VoidSurface else CompanionColor.VoidElevated)
+        .border(if (active) 1.5.dp else 1.dp, if (danger) CompanionColor.Danger else if (active) CompanionColor.Text else CompanionColor.Line, shape)
+        .clickable(role = if (danger) Role.Button else Role.Switch, onClick = onClick)
+        .semantics { contentDescription = "$label. $detail"; if (!danger) stateDescription = if (active) "On" else "Off" }
+        .padding(horizontal = 6.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
+        VoiceControlIcon(glyph, color)
+        Text(label, style = CompanionType.Label, color = color, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(if (detail == "Loudspeaker") "Loud\u200Bspeaker" else detail, style = CompanionType.Meta, color = if (danger) color else CompanionColor.TextDim,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -187,7 +233,7 @@ internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onSta
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             SheetHeading("Talk to Hermes", onDismiss)
             VoiceIdentity(state)
-            ProtocolStatus("Conversation", state.openSession?.title?.ifBlank { "Untitled conversation" } ?: "New conversation")
+            PreferenceRow("Conversation", state.openSession?.title?.ifBlank { "Untitled conversation" } ?: "New conversation")
             if (unavailable != null) StatusStrip(unavailable, tone = CompanionColor.Warn)
             else Text("Choose the conversation before listening starts.", style = CompanionType.Body)
             ActionButton(if (state.openSession != null) "Start voice here" else "Start a new voice conversation", onStart,

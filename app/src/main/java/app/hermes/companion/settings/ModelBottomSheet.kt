@@ -47,13 +47,13 @@ fun ModelBottomSheet(
     }.groupBy { it.provider }.toSortedMap()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState,
         containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text, modifier = Modifier.testTag("model.sheet")) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             SheetHeading("Choose model", onDismiss, closeModifier = Modifier.testTag("model.sheet.close"))
             GroupSurface(padded = true) {
-                ProtocolStatus(if (requestedModel) "Requested model" else "Reported by host",
+                StatusSummary(if (requestedModel) "Requested model" else "Reported by host",
                     current.ifBlank { "Model not reported" },
-                    tone = if (requestedModel || current.isBlank()) CompanionColor.TextDim else CompanionColor.Signal)
+                    tone = if (requestedModel || current.isBlank()) CompanionColor.TextDim else CompanionColor.Text)
                 if (requestedModel) Text("The host catalog has not confirmed this selection.", style = CompanionType.Caption)
             }
             app.hermes.companion.design.SearchField(query, { query = it }, placeholder = "Search models or providers", modifier = Modifier.testTag("model.sheet.search"))
@@ -88,10 +88,10 @@ fun ModelBottomSheet(
 @Composable
 internal fun ModelChoiceRow(model: ModelOption, selected: Boolean, enabled: Boolean,
     modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 8.dp, bottomStart = 8.dp)
+    val shape = app.hermes.companion.design.LocalCompanionTokens.current.shapes.shape(10.dp)
     Row(modifier.fillMaxWidth().padding(vertical = 4.dp).clip(shape)
-        .background(if (selected) CompanionColor.SignalSubtle else CompanionColor.VoidElevated)
-        .border(1.dp, if (selected) CompanionColor.Signal else CompanionColor.CardBorder, shape)
+        .background(if (selected) CompanionColor.VoidSurface else CompanionColor.VoidElevated)
+        .border(1.dp, if (selected) CompanionColor.Text else CompanionColor.CardBorder, shape)
         .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
         .heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -99,7 +99,7 @@ internal fun ModelChoiceRow(model: ModelOption, selected: Boolean, enabled: Bool
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(model.id, style = CompanionType.Body, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 color = if (enabled || selected) CompanionColor.Text else CompanionColor.TextMute)
-            if (selected) Text("Selected", style = CompanionType.Label, color = CompanionColor.Signal)
+            if (selected) Text("Selected", style = CompanionType.Label, color = CompanionColor.Text)
             if (model.reasoning) Text("Reasoning", style = CompanionType.Caption)
         }
     }

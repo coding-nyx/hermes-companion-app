@@ -24,6 +24,8 @@ data class CompanionPalette(
     val danger: Color, val dangerContainer: Color, val border: Color, val borderStrong: Color,
     val focus: Color, val scrim: Color, val ripple: Color,
     val signatureAccent: Color, val signatureContainer: Color,
+    val ink: Color = textPrimary, val onInk: Color = background,
+    val onDanger: Color = onAccent, val action: Color = ink, val onAction: Color = onInk,
 )
 
 enum class LoadingIndicator { STANDARD, SIGNAL }
@@ -59,8 +61,8 @@ fun companionTokens(dark: Boolean, interfaceStyle: InterfaceStyle = InterfaceSty
     val c = if (dark) defaultDark else defaultLight
     return when (interfaceStyle) {
         InterfaceStyle.DEFAULT -> CompanionTokens(dark, c,
-            CompanionShapeTokens(CornerFamily.ROUNDED, 8.dp, 8.dp, 12.dp, 16.dp, 20.dp, 999.dp),
-            if (dark) 0.dp else 2.dp, LoadingIndicator.STANDARD, BrandSignature.NONE, false)
+            CompanionShapeTokens(CornerFamily.ROUNDED, 6.dp, 8.dp, 10.dp, 14.dp, 14.dp, 999.dp),
+            0.dp, LoadingIndicator.STANDARD, BrandSignature.NONE, false)
         InterfaceStyle.CLASSIC -> CompanionTokens(dark, if (dark) classicDark else classicLight,
             CompanionShapeTokens(CornerFamily.CUT, 4.dp, 6.dp, 10.dp, 14.dp, 18.dp, 18.dp),
             0.dp, LoadingIndicator.SIGNAL, BrandSignature.SIGNAL, true)
@@ -69,24 +71,27 @@ fun companionTokens(dark: Boolean, interfaceStyle: InterfaceStyle = InterfaceSty
 
 private fun color(hex: Long) = Color(hex or 0xFF000000)
 private val defaultLight = CompanionPalette(
-    color(0xF6F7F9), color(0xFFFFFF), color(0xFFFFFF), color(0xECEEF2),
-    color(0x1A1C1E), color(0x4A515A), color(0x5C656F),
-    color(0x00677D), color(0xE3EFF2), color(0xFFFFFF),
-    color(0x157A43), color(0xE3F6EB), color(0x8A5300), color(0xFFF3D6),
-    color(0xB42318), color(0xFDECEA), color(0xD8DCE3), color(0x757B85),
-    color(0x00677D), color(0x1A1C1E).copy(alpha = .48f), color(0x00677D).copy(alpha = .12f),
-    color(0x00677D), color(0xE3EFF2),
+    color(0xFAFAF9), color(0xFFFFFF), color(0xFFFFFF), color(0xF2F2F0),
+    color(0x161514), color(0x57534E), color(0x6F6A65),
+    color(0xB04A0B), color(0xFBEEE4), color(0xFFFFFF),
+    color(0x161514), color(0xF2F2F0), color(0x8F5B00), color(0xFFF3D6),
+    color(0xB42318), color(0xFDECEA), color(0xE5E3E0), color(0x6F6A65),
+    color(0x161514), color(0x161514).copy(alpha = .48f), color(0x161514).copy(alpha = .12f),
+    color(0xB04A0B), color(0xFBEEE4), onInk = color(0xFFFFFF), onDanger = color(0xFFFFFF),
 )
 private val defaultDark = CompanionPalette(
-    color(0x121417), color(0x1C1F24), color(0x262A31), color(0x22262C),
-    color(0xF3F5F7), color(0xB4BBC4), color(0x8D95A0),
-    color(0x77B7C5), color(0x122F36), color(0x072228),
-    color(0x5CC88A), color(0x143325), color(0xF0B54A), color(0x3A2A0A),
-    color(0xFF8A80), color(0x3A1716), color(0x3A4049), color(0x8A919B),
-    color(0x77B7C5), Color.Black.copy(alpha = .60f), color(0x77B7C5).copy(alpha = .16f),
-    color(0x77B7C5), color(0x122F36),
+    color(0x111110), color(0x1A1918), color(0x1A1918), color(0x232220),
+    color(0xEDEDEB), color(0xABA6A1), color(0x8F8984),
+    color(0xF59A52), color(0x3A2516), color(0x111110),
+    color(0xEDEDEB), color(0x232220), color(0xE5B454), color(0x3A2A0A),
+    color(0xF97066), color(0x3A1716), color(0x2E2C2A), color(0x8F8984),
+    color(0xEDEDEB), Color.Black.copy(alpha = .60f), color(0xEDEDEB).copy(alpha = .16f),
+    color(0xF59A52), color(0x3A2516), onInk = color(0x111110), onDanger = color(0x1F0A07),
 )
 private val classicLight = defaultLight.copy(
+    success = color(0x157A43), successContainer = color(0xE3F6EB), warning = color(0x8A5300),
+    scrim = color(0x1A1C1E).copy(alpha = .48f), ripple = color(0x00677D).copy(alpha = .12f),
+    ink = color(0x14253D), onInk = color(0xF3F7FF), action = color(0x00677D), onAction = color(0xF3F7FF),
     background = color(0xF3F7FF), surface = color(0xFFFFFF), surfaceElevated = color(0xFFFFFF), surfaceMuted = color(0xE5EEFA),
     textPrimary = color(0x14253D), textSecondary = color(0x4B5F7C), textTertiary = color(0x556780),
     accent = color(0x00677D), accentContainer = color(0xDDF4FA), onAccent = color(0xF3F7FF),
@@ -94,6 +99,8 @@ private val classicLight = defaultLight.copy(
     signatureAccent = color(0x6744B8), signatureContainer = color(0xEEE8FF),
 )
 private val classicDark = defaultDark.copy(
+    success = color(0x5CC88A), successContainer = color(0x143325), warning = color(0xF0B54A),
+    danger = color(0xFF8A80), ink = color(0xEDF6FF), onInk = color(0x080D17), onDanger = color(0x080D17), action = color(0x5BE7FF), onAction = color(0x080D17),
     background = color(0x080D17), surface = color(0x101A2A), surfaceElevated = color(0x101A2A), surfaceMuted = color(0x17243A),
     textPrimary = color(0xEDF6FF), textSecondary = color(0xA9B8CE), textTertiary = color(0x91A2BC),
     accent = color(0x5BE7FF), accentContainer = color(0x0C2C3B), onAccent = color(0x080D17),
@@ -125,6 +132,11 @@ object CompanionColor {
     val AccentDim @Composable @ReadOnlyComposable get() = palette.accentContainer
     val SignalDim @Composable @ReadOnlyComposable get() = palette.accentContainer
     val OnAccent @Composable @ReadOnlyComposable get() = palette.onAccent
+    val Ink @Composable @ReadOnlyComposable get() = palette.ink
+    val Action @Composable @ReadOnlyComposable get() = palette.action
+    val OnAction @Composable @ReadOnlyComposable get() = palette.onAction
+    val OnInk @Composable @ReadOnlyComposable get() = palette.onInk
+    val OnDanger @Composable @ReadOnlyComposable get() = palette.onDanger
     val SignalSubtle @Composable @ReadOnlyComposable get() = palette.ripple
     val SignalGlow @Composable @ReadOnlyComposable get() = palette.accent.copy(alpha = .2f)
     val Success @Composable @ReadOnlyComposable get() = palette.success
@@ -143,13 +155,13 @@ object CompanionSpace {
     val Xxl = 32.dp
     val Xxxl = 40.dp
     val Touch = 48.dp
-    val Page = 16.dp
+    val Page = 20.dp
     fun pageInset(width: Dp): Dp = if (width >= 600.dp) 24.dp else Page
     val RadiusChrome = 8.dp
     val RadiusChip = 6.dp
     val RadiusSmall = 8.dp
-    val RadiusCard = 12.dp
-    val RadiusBubble = 16.dp
+    val RadiusCard = 10.dp
+    val RadiusBubble = 10.dp
     val RadiusPill = 24.dp
 }
 

@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,23 +23,23 @@ fun BackendRoster(state: BackendWorkspaceState,onOpen:(AgentBot)->Unit,onRefresh
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
     Column(Modifier.fillMaxSize()) {
-        SearchField(search,{search=it},"Search bots and group chats",Modifier.padding(horizontal=16.dp,vertical=4.dp).testTag("backend.search"))
+        SearchField(search,{search=it},"Search bots and group chats",Modifier.padding(horizontal=CompanionSpace.Page,vertical=4.dp).testTag("backend.search"))
         FlowRow(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             listOf("All","Bots","Groups").forEach { value -> TextButton(onClick={filter=value},modifier=Modifier.heightIn(min=48.dp).semantics { selected=filter==value }) {
-                Text(value,style=CompanionType.Label.copy(color=if(filter==value) CompanionColor.Signal else CompanionColor.TextDim))
+                Text(value,style=CompanionType.Label.copy(color=if(filter==value) CompanionColor.Text else CompanionColor.TextDim))
             } }
             Spacer(Modifier.weight(1f))
             IconButton(onClick=onRefresh,modifier=Modifier.size(48.dp).semantics { contentDescription="Refresh conversations" }) { ControlIcon(ControlGlyph.REFRESH) }
         }
         val visible=state.bots.filter { (filter!="Bots" || !it.group) && (filter!="Groups" || it.group) && "${it.name} ${it.description} ${it.preview}".contains(search.trim(),true) }
-        LazyColumn(Modifier.weight(1f).testTag("backend.roster"),contentPadding=PaddingValues(horizontal=16.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        LazyColumn(Modifier.weight(1f).testTag("backend.roster"),contentPadding=PaddingValues(horizontal=CompanionSpace.Page,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             items(visible,key={it.id}) { bot ->
-                val shape=CutCornerShape(topEnd=10.dp,bottomStart=10.dp)
+                val shape=LocalCompanionTokens.current.shapes.shape(10.dp)
                 Row(Modifier.fillMaxWidth().heightIn(min=64.dp).background(CompanionColor.VoidElevated,shape).border(1.dp,CompanionColor.CardBorder,shape)
                     .clickable(role=Role.Button) {onOpen(bot)}.testTag("backend.bot.${bot.id}").padding(horizontal=12.dp,vertical=8.dp),
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(40.dp).background(if(bot.group) CompanionColor.AccentDim else CompanionColor.SignalDim,CutCornerShape(8.dp)),contentAlignment=Alignment.Center) {
-                        if(bot.group) Text("#",style=CompanionType.Title.copy(color=CompanionColor.Accent))
+                    Box(Modifier.size(40.dp).background(CompanionColor.VoidSurface,LocalCompanionTokens.current.shapes.shape(8.dp)),contentAlignment=Alignment.Center) {
+                        if(bot.group) Text("#",style=CompanionType.Title.copy(color=CompanionColor.Text))
                         else RuntimeMark(if(state.sample) when(bot.agent) {"OpenClaw"->AgentRuntime.OPENCLAW;"Codync"->AgentRuntime.CODYNC;else->AgentRuntime.HERMES} else state.runtime,Modifier.size(24.dp))
                     }
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
@@ -59,7 +58,7 @@ fun BackendRoster(state: BackendWorkspaceState,onOpen:(AgentBot)->Unit,onRefresh
 fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit) {
     var search by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
-        SearchField(search,{search=it},"Search chats",Modifier.padding(horizontal=16.dp,vertical=4.dp).testTag("backend.thread.search"))
+        SearchField(search,{search=it},"Search chats",Modifier.padding(horizontal=CompanionSpace.Page,vertical=4.dp).testTag("backend.thread.search"))
         LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             items(state.threads.filter { "${it.title} ${state.bots.find { bot->bot.id==it.botId }?.name}".contains(search,true) },key={it.id}) { thread ->
                 GroupSurface(padded=false) {

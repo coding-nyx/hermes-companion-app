@@ -100,7 +100,7 @@ fun MediaThumb(
             modifier = modifier
                 .widthIn(max = 240.dp)
                 .heightIn(max = 240.dp)
-                .border(CompanionSpace.Hairline, CompanionColor.Signal)
+                .border(CompanionSpace.Hairline, CompanionColor.Text)
                 .combinedClickable(onClick = onOpen, onLongClick = onOpen)
                 .testTag("chat.image"),
         )
@@ -113,10 +113,10 @@ fun MediaThumb(
 fun MediaChip(label: String, tag: String, onClick: () -> Unit) {
     Text(
         text = label,
-        style = CompanionType.MonoSmall.copy(color = CompanionColor.Signal),
+        style = CompanionType.MonoSmall.copy(color = CompanionColor.Text),
         modifier = Modifier
             .padding(vertical = 4.dp)
-            .border(CompanionSpace.Hairline, CompanionColor.Signal)
+            .border(CompanionSpace.Hairline, CompanionColor.Text)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .testTag(tag),

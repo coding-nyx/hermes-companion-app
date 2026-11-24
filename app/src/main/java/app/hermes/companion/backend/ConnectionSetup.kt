@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,14 +22,14 @@ import app.hermes.companion.design.*
 fun ConnectionSetup(state: BackendWorkspaceState,coordinator: BackendCoordinator,onExit: ()->Unit) {
     var signIn by remember(state.runtime) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding().navigationBarsPadding().imePadding().testTag("backend.setup")) {
-        PageToolbar("Companion","YOUR AGENTS. YOUR HOSTS.",leading={ IconButton(onClick=onExit,modifier=Modifier.size(48.dp).semantics { contentDescription="Back" }) { ControlIcon(ControlGlyph.BACK) } })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        PageToolbar("Companion","Your agents. Your hosts.",leading={ IconButton(onClick=onExit,modifier=Modifier.size(48.dp).semantics { contentDescription="Back" }) { ControlIcon(ControlGlyph.BACK) } })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=CompanionSpace.Page,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Text("Connect an agent host",style=CompanionType.Title)
             FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 AgentRuntime.entries.forEach { runtime ->
                     val selected=state.runtime==runtime
-                    Row((if(androidx.compose.ui.platform.LocalDensity.current.fontScale>1.3f) Modifier.fillMaxWidth() else Modifier.weight(1f)).heightIn(min=56.dp).border(1.dp,if(selected) CompanionColor.Signal else CompanionColor.LineStrong,CutCornerShape(topEnd=8.dp,bottomStart=8.dp))
-                        .background(if(selected) CompanionColor.SignalDim else CompanionColor.VoidElevated)
+                    Row((if(androidx.compose.ui.platform.LocalDensity.current.fontScale>1.3f) Modifier.fillMaxWidth() else Modifier.weight(1f)).heightIn(min=56.dp).border(1.dp,if(selected) CompanionColor.Text else CompanionColor.LineStrong,LocalCompanionTokens.current.shapes.shape(8.dp))
+                        .background(if(selected) CompanionColor.VoidSurface else CompanionColor.VoidElevated)
                         .clickable(enabled=!state.connecting,role=Role.Tab) { coordinator.select(runtime) }.semantics { this.selected=selected }.testTag("backend.kind.${runtime.name}")
                         .padding(horizontal=6.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         RuntimeMark(runtime,Modifier.size(18.dp)); Text(runtime.label,style=CompanionType.Label.copy(fontSize=androidx.compose.ui.unit.TextUnit(13f,androidx.compose.ui.unit.TextUnitType.Sp)))

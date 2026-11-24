@@ -87,158 +87,68 @@ fun ConnectScreen(
         }
     }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .background(CompanionColor.Void)
-            .statusBarsPadding()
-            .displayCutoutPadding()
-            .navigationBarsPadding()
-            .imePadding(),
+    Column(
+        modifier = modifier.fillMaxSize().background(CompanionColor.Void)
+            .statusBarsPadding().displayCutoutPadding().navigationBarsPadding().imePadding(),
     ) {
         if (loading) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("connect.loading"),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                RobotMark(size = 56.dp, awake = true)
-                Spacer(Modifier.height(CompanionSpace.Md))
-                Text(text = "Companion", style = CompanionType.Display)
-                Spacer(Modifier.height(CompanionSpace.Md))
-                Hairline(Modifier.width(96.dp))
-                FetchPane(
-                    label = "CONNECTING",
-                    hint = origin.substringAfter("://").ifBlank { origin }.ifBlank { "// handshake" },
-                    scanning = true,
-                )
+            Column(Modifier.fillMaxSize().testTag("connect.loading"),
+                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                RobotMark(size = 48.dp, awake = true)
+                Spacer(Modifier.height(CompanionSpace.Lg))
+                Text("Companion", style = CompanionType.Title)
+                FetchPane(label = "Connecting…", hint = origin.substringAfter("://").ifBlank { origin }, scanning = true)
             }
-            return@BoxWithConstraints
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = maxHeight)
-                .verticalScroll(rememberScrollState())
-                .padding(CompanionSpace.Xl),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-        app.hermes.companion.design.ActionButton("Connect another agent host",onBackendConnections,modifier=Modifier.fillMaxWidth().testTag("connect.backends"))
-        Spacer(Modifier.height(CompanionSpace.Md))
-        RobotMark(size = 56.dp, awake = false)
-        Spacer(Modifier.height(CompanionSpace.Md))
-        Text(text = "Companion", style = CompanionType.Display)
-        Spacer(Modifier.height(CompanionSpace.Xs))
-        SignalSignature(label = "YOUR AGENT. YOUR HOST.")
-        Spacer(Modifier.height(CompanionSpace.Md))
-        Hairline(Modifier.width(96.dp))
-        Spacer(Modifier.height(CompanionSpace.Xl))
-        GroupSurface(padded = true) {
-            ProtocolStatus("Native dashboard", "Chat first. Pair only for phone tools.")
-            Text("Connect to your Hermes dashboard (usually port 9119). The optional companion relay adds rooms, phone control and notification sharing.", style = CompanionType.Caption)
-        }
-        Spacer(Modifier.height(CompanionSpace.Lg))
-        if (gateways.isNotEmpty()) {
-            GatewayRail(
-                origin = origin,
-                gateways = gateways,
-                onSelect = onSelectGateway,
-                onForget = onForgetGateway,
-            )
-            Spacer(Modifier.height(CompanionSpace.Lg))
-        }
-        androidx.compose.foundation.layout.FlowRow(
-            modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "Dashboard address",
-                style = CompanionType.Caption,
-            )
-            ActionText(
-                text = "Paste pairing link",
-                style = CompanionType.Caption.copy(color = CompanionColor.Signal),
-                modifier = Modifier
-                    .testTag("connect.paste_link")
-                    .heightIn(min = 48.dp).clickable {
+        } else {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xl),
+                verticalArrangement = Arrangement.spacedBy(CompanionSpace.Lg)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RobotMark(size = 28.dp, awake = false)
+                    Text("Companion", style = CompanionType.TitleSmall)
+                }
+                Spacer(Modifier.height(CompanionSpace.Md))
+                Text("Connect an agent host", style = CompanionType.Display)
+                Text("Your agents. Your hosts.", style = CompanionType.Body, color = CompanionColor.TextDim)
+                ActionButton("Choose another agent host", onBackendConnections,
+                    modifier = Modifier.fillMaxWidth().testTag("connect.backends"))
+                if (gateways.isNotEmpty()) GatewayRail(origin, gateways, onSelectGateway, onForgetGateway)
+                HairlineField(value = origin, onValueChange = handleOriginInput,
+                    label = "Dashboard or relay address", placeholder = "https://", onDone = onConnect,
+                    modifier = Modifier.testTag("connect.origin"))
+                Text("Use your native dashboard or Companion relay. Existing Hermes connections stay available.",
+                    style = CompanionType.Meta)
+                OriginPolicy.hint(origin)?.let { hint ->
+                    Text(hint, style = CompanionType.Caption, color = CompanionColor.Warn,
+                        modifier = Modifier.testTag("connect.loopback"))
+                }
+                ActionText("Paste pairing link", style = CompanionType.Label,
+                    modifier = Modifier.testTag("connect.paste_link").heightIn(min = 48.dp).clickable {
                         val clip = clipboard.getText()?.text?.trim().orEmpty()
                         val pairLink = WakePolicy.parsePairDeepLink(clip)
                         if (pairLink != null) {
                             onOriginChange(pairLink.origin)
                             onPairLink?.invoke(pairLink.origin, pairLink.code, pairLink.profile)
-                        } else if (clip.startsWith("http://") || clip.startsWith("https://")) {
-                            onOriginChange(clip)
-                        }
-                    },
-            )
-        }
-        Spacer(Modifier.height(CompanionSpace.Sm))
-        HairlineField(
-            value = origin,
-            onValueChange = handleOriginInput,
-            onDone = onConnect,
-            modifier = Modifier.testTag("connect.origin"),
-        )
-        OriginPolicy.hint(origin)?.let { hint ->
-            Spacer(Modifier.height(CompanionSpace.Sm))
-            Text(
-                text = hint,
-                style = CompanionType.Caption.copy(color = CompanionColor.Warn),
-                modifier = Modifier
-                    .align(Alignment.Start)
-                    .testTag("connect.loopback"),
-            )
-        }
-        if (authRequired) {
-            Spacer(Modifier.height(CompanionSpace.Lg))
-            Text(
-                text = "Username",
-                style = CompanionType.Caption,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(CompanionSpace.Sm))
-            HairlineField(
-                value = username,
-                onValueChange = onUsernameChange,
-                keyboardType = KeyboardType.Ascii,
-                imeAction = ImeAction.Next,
-                modifier = Modifier.testTag("connect.username"),
-            )
-            Spacer(Modifier.height(CompanionSpace.Lg))
-            Text(
-                text = "Password",
-                style = CompanionType.Caption,
-                modifier = Modifier.align(Alignment.Start),
-            )
-            Spacer(Modifier.height(CompanionSpace.Sm))
-            HairlineField(
-                value = password,
-                onValueChange = onPasswordChange,
-                keyboardType = KeyboardType.Password,
-                visualTransformation = PasswordVisualTransformation(),
-                onDone = onConnect,
-                modifier = Modifier.testTag("connect.password"),
-            )
-        }
-        Spacer(Modifier.height(CompanionSpace.Lg))
-        ActionButton(
-            label = if (authRequired) "Sign in" else "Connect",
-            kind = ActionKind.PRIMARY,
-            enabled = origin.isNotBlank(),
-            onClick = onConnect,
-            modifier = Modifier.fillMaxWidth().testTag("connect.go"),
-        )
-        if (!error.isNullOrBlank()) {
-            Spacer(Modifier.height(CompanionSpace.Lg))
-            Text(
-                text = error,
-                style = CompanionType.Caption.copy(color = CompanionColor.Danger),
-                modifier = Modifier.testTag("connect.error"),
-            )
-        }
+                        } else if (clip.startsWith("http://") || clip.startsWith("https://")) onOriginChange(clip)
+                    })
+                if (authRequired) {
+                    HairlineField(value = username, onValueChange = onUsernameChange, label = "Username",
+                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next,
+                        modifier = Modifier.testTag("connect.username"))
+                    HairlineField(value = password, onValueChange = onPasswordChange, label = "Password",
+                        keyboardType = KeyboardType.Password, visualTransformation = PasswordVisualTransformation(),
+                        onDone = onConnect, modifier = Modifier.testTag("connect.password"))
+                }
+                if (!error.isNullOrBlank()) Text(error, style = CompanionType.Caption,
+                    color = CompanionColor.Danger, modifier = Modifier.testTag("connect.error"))
+                Spacer(Modifier.height(CompanionSpace.Xl))
+            }
+            Hairline()
+            Box(Modifier.fillMaxWidth().background(CompanionColor.Void).padding(CompanionSpace.Page)) {
+                ActionButton(if (authRequired) "Sign in" else "Connect", onConnect,
+                    kind = ActionKind.PRIMARY, enabled = origin.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().testTag("connect.go"))
+            }
         }
     }
 }
@@ -271,14 +181,14 @@ private fun GatewayRail(
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
             ) {
                 Text(
-                    text = "FORGET  ${target.name}?",
+                    text = "Forget ${target.name}?",
                     style = CompanionType.Caption.copy(color = CompanionColor.Warn),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 ActionText(
-                    text = "FORGET",
+                    text = "Forget",
                     style = CompanionType.Caption.copy(color = CompanionColor.Danger),
                     modifier = Modifier
                         .testTag("connect.forget.confirm")
@@ -288,7 +198,7 @@ private fun GatewayRail(
                         },
                 )
                 ActionText(
-                    text = "CANCEL",
+                    text = "Cancel",
                     style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
                     modifier = Modifier
                         .testTag("connect.forget.cancel")
@@ -321,9 +231,9 @@ private fun GatewayChip(
     onSelect: () -> Unit,
     onForget: () -> Unit,
 ) {
-    val border = if (selected) CompanionColor.Signal else CompanionColor.LineStrong
+    val border = if (selected) CompanionColor.Text else CompanionColor.LineStrong
     val healthColor = when (choice.health) {
-        "up" -> CompanionColor.Signal
+        "up" -> CompanionColor.Success
         "down" -> CompanionColor.Warn
         else -> CompanionColor.TextMute
     }
@@ -356,7 +266,7 @@ private fun GatewayChip(
             if (choice.forgettable) {
                 Spacer(Modifier.width(CompanionSpace.Sm))
                 ActionText(
-                    text = "DEL",
+                    text = "Forget",
                     style = CompanionType.Caption.copy(color = CompanionColor.Danger),
                     modifier = Modifier
                         .testTag("connect.gw.${choice.id}.forget")
@@ -371,15 +281,15 @@ private fun GatewayChip(
             overflow = TextOverflow.Ellipsis,
         )
         val badges = buildList {
-            if (choice.paired) add("PAIRED")
-            if (choice.lastOk) add("LAST OK")
+            if (choice.paired) add("Paired ✓")
+            if (choice.lastOk) add("Last connected ✓")
             if (choice.health == "down") add("down")
         }
         if (badges.isNotEmpty()) {
             Text(
                 text = badges.joinToString(" · "),
                 style = CompanionType.Caption.copy(
-                    color = if (choice.health == "down") CompanionColor.Warn else CompanionColor.Signal,
+                    color = if (choice.health == "down") CompanionColor.Warn else CompanionColor.Text,
                 ),
                 maxLines = 1,
             )

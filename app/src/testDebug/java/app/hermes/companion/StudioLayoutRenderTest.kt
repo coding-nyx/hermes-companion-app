@@ -1,0 +1,159 @@
+package app.hermes.companion
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import app.hermes.companion.design.*
+import app.hermes.companion.model.*
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Synthetic Studio layout evidence; never starts a microphone or contacts a host. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31], application = android.app.Application::class, qualifiers = "w390dp-h844dp-notnight-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class StudioLayoutRenderTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @org.junit.After fun restoreScale() { org.robolectric.RuntimeEnvironment.setFontScale(1f) }
+
+    private fun voice(dark: Boolean, scale: Float, muted: Boolean) {
+        val session = SessionRef("fixture", "coder", "Coder", 0)
+        var mute = 0; var speaker = 0; var end = 0
+        val state = CompanionState(origin = "https://fixture.invalid", hostName = "Hermes · Lab",
+            activeProfileId = "coder", profiles = listOf(ProfileRef("coder", "Coder", "C")),
+            openSessionId = session.id, openSessionRef = session,
+            voiceStreamState = if (muted) VoiceStreamState.MUTED else VoiceStreamState.LISTENING,
+            voiceMicrophoneReady = true, voiceMicrophoneMuted = muted, voiceSpeaker = !muted,
+            voiceTranscript = listOf(VoiceCaption("user", "Check the Companion prototype."),
+                VoiceCaption("assistant", "Ready to review: a compact bot roster, correct speaker names and explicit connection setup.")))
+        org.robolectric.RuntimeEnvironment.setFontScale(scale)
+        rule.activity.actionBar?.hide()
+        rule.setContent { CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
+            CompositionLocalProvider(LocalDensity provides Density(2f, scale)) {
+                VoiceControlsSheet(state, {}, { mute++ }, { speaker++ }, { end++ }, {})
+            }
+        } }
+        rule.onNodeWithTag("voice.controls.mute").assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithTag("voice.stage.speaker").assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithTag("voice.controls.stop").assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(listOf(1, 1, 1), listOf(mute, speaker, end))
+        capture("voice-${if (dark) "dark" else "light"}-${if (muted) "muted" else "on"}-fs${(scale * 100).toInt()}")
+        assertWrappingText()
+    }
+    @Test fun voiceLight() = voice(false, 1f, false)
+    @Test fun voiceDark() = voice(true, 1f, false)
+    @Test fun voiceMutedLight() = voice(false, 1f, true)
+    @Test fun voiceMutedDark() = voice(true, 1f, true)
+    @Test fun voiceLargeLight() = voice(false, 1.5f, false)
+    @Test fun voiceLargeDark() = voice(true, 1.5f, true)
+
+    @Test fun calmBootLight() = boot(false)
+    @Test fun calmBootDark() = boot(true)
+    private fun boot(dark: Boolean) {
+        rule.activity.actionBar?.hide()
+        rule.setContent { CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) { BootScreen() } }
+        rule.onNodeWithText("Companion").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Companion icon, placeholder").assertExists()
+        rule.onNodeWithText("COMPANION / ESTABLISHING LINK").assertDoesNotExist()
+        capture("boot-${if (dark) "dark" else "light"}")
+    }
+
+    @Test fun simpleBiometricLock() {
+        var unlocks = 0
+        rule.setContent { CompanionTheme { BiometricLockOverlay { unlocks++ } } }
+        rule.onNodeWithText("Unlock Companion").assertIsDisplayed()
+        rule.onNodeWithTag("lock.unlock").assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(1, unlocks)
+        capture("lock-light")
+    }
+
+    @Test @Config(qualifiers = "w700dp-h900dp-notnight-xhdpi")
+    fun wideLayoutUsesTheSameDestinationsInARail() {
+        rule.setContent { CompanionTheme { CompanionShell(CompanionState(origin = "https://fixture.invalid", tab = MainTab.THREADS),
+            onOriginChange = {}, onConnect = {}, onSelectProfile = {}, onTab = {}, onOpenSession = {},
+            onNewThread = {}, onCloseChat = {}, onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, imeVisible = false) } }
+        rule.onNodeWithTag("navigation.rail").assertIsDisplayed()
+        rule.onNodeWithTag("navigation.bar").assertDoesNotExist()
+        listOf("bots", "threads", "voice", "device", "more").forEach {
+            rule.onNodeWithTag("nav.$it").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
+        capture("rail-light")
+    }
+
+    @Test fun moreLight() = more(false)
+    @Test fun moreDark() = more(true)
+    private fun more(dark: Boolean) {
+        var opened = false
+        rule.activity.actionBar?.hide()
+        rule.setContent { CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
+            NavigationMoreSheet(CompanionState(), {}, {}, {}, onConnections = { opened = true })
+        } }
+        rule.onNodeWithTag("nav.appearance").assertIsDisplayed()
+        rule.onNodeWithTag("nav.connections").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        capture("more-${if (dark) "dark" else "light"}")
+        rule.onNodeWithTag("nav.connections").performClick()
+        assertTrue(opened)
+    }
+
+    @Test fun connectLargeLight() = connect(false)
+    @Test fun connectLargeDark() = connect(true)
+    private fun connect(dark: Boolean) {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        rule.activity.actionBar?.hide()
+        rule.setContent { CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
+            app.hermes.companion.connect.ConnectScreen(origin = "https://fixture.invalid", loading = false, error = null,
+                onOriginChange = {}, onConnect = {}, authRequired = true)
+        } }
+        rule.onNodeWithTag("connect.go").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        capture("connect-${if (dark) "dark" else "light"}-fs150-top")
+        val helper = rule.onNodeWithText("Use your native dashboard or Companion relay. Existing Hermes connections stay available.")
+        helper.performScrollTo().assertIsDisplayed()
+        val helperBounds = helper.fetchSemanticsNode().boundsInRoot
+        val ctaBounds = rule.onNodeWithTag("connect.go").fetchSemanticsNode().boundsInRoot
+        assertTrue("Helper must scroll fully clear of the pinned CTA", helperBounds.bottom <= ctaBounds.top)
+        capture("connect-${if (dark) "dark" else "light"}-fs150-helper")
+    }
+
+    private fun assertWrappingText() {
+        rule.waitForIdle()
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
+            .fetchSemanticsNodes().forEach { node ->
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+                layouts.forEach { layout ->
+                    // Paragraph intrinsic widths round to integer pixels; tolerate <1 px only.
+                    assertFalse("Clipped Studio text: ${layout.layoutInput.text} size=${layout.size} c=${layout.layoutInput.constraints} h=${layout.didOverflowHeight} lines=${layout.lineCount}", layout.multiParagraph.height > layout.size.height + 1f ||
+                        (0 until layout.lineCount).any { layout.isLineEllipsized(it) || layout.getLineRight(it) > layout.multiParagraph.width + 1f })
+                }
+            }
+    }
+
+    private fun capture(name: String) {
+        rule.waitForIdle()
+        val decor = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        rule.runOnIdle {
+            val roots = android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown && it.width > 0 }
+            if (roots.isEmpty()) decor.draw(Canvas(bitmap)) else roots.forEach { it.draw(Canvas(bitmap)) }
+        }
+        File("build/reports/studio/$name.png").apply { parentFile.mkdirs() }.outputStream().use {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        bitmap.recycle()
+    }
+}

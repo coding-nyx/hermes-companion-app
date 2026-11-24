@@ -32,7 +32,7 @@ internal fun ReasoningControls(panel: SessionControlsPanel, onSet: (String, Stri
         }
         Switch(checked = on, enabled = enabled && (!on || model?.canDisableReasoning != false),
             onCheckedChange = { onSet("reasoning", if (it) previous else "none", false) },
-            modifier = Modifier.testTag("composer.models.reasoning").semantics { contentDescription = "Reasoning" })
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("composer.models.reasoning").semantics { contentDescription = "Reasoning" })
     }
     when {
         model?.reasoningSupportReported == true && !model.reasoning -> Text("This model does not offer reasoning controls.", color = CompanionColor.TextDim)

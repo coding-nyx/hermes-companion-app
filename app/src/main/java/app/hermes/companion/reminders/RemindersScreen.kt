@@ -24,14 +24,14 @@ fun RemindersScreen(
     var runRequest by remember { mutableStateOf<CronJob?>(null) }
     val selected = jobs.firstOrNull { it.id == selectedId }
     Column(modifier.fillMaxSize().testTag("reminders.screen")) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${jobs.count { it.enabled }} active · ${jobs.size} total", style = CompanionType.Caption, modifier = Modifier.weight(1f))
             ActionButton(if (isLoading) "Refreshing…" else "Refresh", onRefresh, enabled = !isLoading, modifier = Modifier.testTag("reminders.refresh"))
         }
         if (jobs.isEmpty()) FetchPane(if (isLoading) "Loading schedules…" else "No schedules yet",
             hint = if (isLoading) "Reading scheduled work from this host." else "Schedules created in Hermes will appear here.",
             scanning = isLoading, modifier = Modifier.weight(1f).testTag(if (isLoading) "reminders.loading" else "reminders.empty"))
-        else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+        else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (isLoading) item { FetchRow("Refreshing schedules…", modifier = Modifier.testTag("reminders.loading")) }
             listOf(true to "Active", false to "Paused").forEach { (enabled, label) ->
                 val group = jobs.filter { it.enabled == enabled }
@@ -47,8 +47,8 @@ fun RemindersScreen(
     }
     if (selected != null) ModalBottomSheet(onDismissRequest = { selectedId = null },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)
-            .testTag("reminders.detail"), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).padding(bottom = 24.dp)
+            .testTag("reminders.detail"), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             SheetHeading(selected.name.ifBlank { "Schedule" }, { selectedId = null })
             GroupedSection("Schedule") {
                 PreferenceRow("Repeat", selected.scheduleDisplay.ifBlank { "Not reported" })

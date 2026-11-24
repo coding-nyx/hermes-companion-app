@@ -68,6 +68,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.hermes.companion.design.LocalCompanionTokens
+import app.hermes.companion.design.ActionButton
 import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
@@ -114,14 +117,16 @@ fun MarkdownComposer(
         else if (!imeVisible && hadKeyboard && !expanded && !formatting && !controls) { hadKeyboard = false; focusManager.clearFocus() }
     }
     val markerColor = CompanionColor.TextMute
-    val codeColor = CompanionColor.Signal
-    val markdownVisual = remember(markerColor, codeColor) { MarkdownVisual(markerColor, codeColor) }
+    val codeColor = CompanionColor.Text
+    val monoFamily = CompanionType.Mono.fontFamily
+    val markdownVisual = remember(markerColor, codeColor, monoFamily) { MarkdownVisual(markerColor, codeColor, monoFamily) }
     val editing = focused || expanded || formatting || controls
     LaunchedEffect(editing) { onEditingChange(editing) }
-    val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 12.dp, bottomStart = 12.dp)
+    val shape = LocalCompanionTokens.current.shapes.shape(8.dp)
     Column(modifier.fillMaxWidth().testTag("$tagPrefix.composer").clip(shape).background(CompanionColor.VoidSurface)
-        .border(1.dp, if (editing) CompanionColor.Signal else CompanionColor.LineStrong, shape).padding(4.dp)) {
+        .border(if (editing) 2.dp else 1.dp, if (editing) LocalCompanionTokens.current.colors.focus else CompanionColor.Line, shape).padding(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            if (!editing) leadingControls?.invoke()
             BasicTextField(
                 value = field,
                 onValueChange = { field = it; onValueChange(it.text) },
@@ -136,8 +141,8 @@ fun MarkdownComposer(
                         } else false
                     }
                     .testTag("$tagPrefix.draft"),
-                textStyle = CompanionType.Body.copy(color = CompanionColor.Text),
-                cursorBrush = SolidColor(CompanionColor.Signal),
+                textStyle = CompanionType.Composer,
+                cursorBrush = SolidColor(CompanionColor.Text),
                 singleLine = !editing,
                 minLines = 1,
                 maxLines = if (expanded) 30 else if (editing) 6 else 1,
@@ -154,11 +159,17 @@ fun MarkdownComposer(
             )
             if (!editing) trailingControls?.invoke()
         }
-        if (editing) {
-            Hairline()
-            Row(Modifier.fillMaxWidth().testTag("$tagPrefix.tools"),
-                verticalAlignment = Alignment.CenterVertically) {
-                leadingControls?.invoke()
+        if (editing) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            leadingControls?.invoke()
+            if (editing && onOpenModelSettings != null) ActionButton("Model ▾", {
+                focusManager.clearFocus(); keyboard?.hide(); onOpenModelSettings()
+            }, enabled = modelSettingsEnabled, modifier = Modifier.testTag("$tagPrefix.model.chip"))
+            if (editing && onOpenReasoningSettings != null) ActionButton("Reasoning ▾", {
+                focusManager.clearFocus(); keyboard?.hide(); onOpenReasoningSettings()
+            }, enabled = modelSettingsEnabled, modifier = Modifier.testTag("$tagPrefix.reasoning.chip"))
+            if (editing) {
+            Row(Modifier.testTag("$tagPrefix.tools"), verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     IconButton(onClick = { formatting = true }, modifier = Modifier.size(48.dp).testTag("$tagPrefix.format")
                         .semantics { contentDescription = "Text formatting" }) {
@@ -193,20 +204,20 @@ fun MarkdownComposer(
                             })
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                trailingControls?.invoke()
             }
+            }
+            trailingControls?.invoke()
         }
     }
 }
 
-private class MarkdownVisual(private val markerColor: Color, private val codeColor: Color) : VisualTransformation {
+private class MarkdownVisual(private val markerColor: Color, private val codeColor: Color, private val monoFamily: FontFamily?) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        return TransformedText(annotateMarkdown(text.text, markerColor, codeColor), OffsetMapping.Identity)
+        return TransformedText(annotateMarkdown(text.text, markerColor, codeColor, monoFamily), OffsetMapping.Identity)
     }
 }
 
-internal fun annotateMarkdown(text: String, markerColor: Color, codeColor: Color): AnnotatedString {
+internal fun annotateMarkdown(text: String, markerColor: Color, codeColor: Color, monoFamily: FontFamily? = FontFamily.Monospace): AnnotatedString {
     val builder = AnnotatedString.Builder(text)
     val occupied = BooleanArray(text.length)
     fun take(regex: Regex, inner: SpanStyle, marker: Int) {
@@ -221,7 +232,7 @@ internal fun annotateMarkdown(text: String, markerColor: Color, codeColor: Color
             builder.addStyle(SpanStyle(color = markerColor), innerEnd, range.last + 1)
         }
     }
-    take(Regex("`([^`]+)`"), SpanStyle(fontFamily = FontFamily.Monospace, color = codeColor), 1)
+    take(Regex("`([^`]+)`"), SpanStyle(fontFamily = monoFamily, color = codeColor), 1)
     take(Regex("""\*\*(.+?)\*\*"""), SpanStyle(fontWeight = FontWeight.Bold), 2)
     take(
         Regex("""(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)"""),

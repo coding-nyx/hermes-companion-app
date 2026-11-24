@@ -75,7 +75,7 @@ fun HairlineField(
     val scope = rememberCoroutineScope()
     var isFocused by remember { mutableStateOf(false) }
     val freeform = keyboardType == KeyboardType.Text
-    val shape = RoundedCornerShape(CompanionSpace.RadiusCard)
+    val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small)
     val fieldStyle = if (label == null) CompanionType.Body else CompanionType.Label.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal)
     fun submit() {
         onDone()
@@ -104,11 +104,11 @@ fun HairlineField(
             .heightIn(min = 48.dp)
             .clip(shape)
             .background(CompanionColor.VoidSurface)
-            .border(if (isFocused) 2.dp else 1.dp, if (isFocused) CompanionColor.Signal else CompanionColor.LineStrong, shape)
+            .border(if (isFocused) 2.dp else 1.dp, if (isFocused) LocalCompanionTokens.current.colors.focus else CompanionColor.LineStrong, shape)
             .then(if (label == null) Modifier else Modifier.semantics { contentDescription = label })
             .padding(horizontal = if (label == null) 12.dp else 0.dp, vertical = if (label == null) 12.dp else 0.dp),
         textStyle = fieldStyle.copy(color = CompanionColor.Text),
-        cursorBrush = SolidColor(CompanionColor.Signal),
+        cursorBrush = SolidColor(CompanionColor.Text),
         singleLine = true,
         visualTransformation = visualTransformation,
         keyboardOptions = KeyboardOptions(
@@ -129,7 +129,7 @@ fun HairlineField(
                 Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.Center) {
                     val floating = isFocused || value.isNotEmpty() || !placeholder.isNullOrEmpty()
                     if (floating) {
-                        Text(label, style = CompanionType.Caption.copy(fontSize = 11.sp, lineHeight = 14.sp), maxLines = 1)
+                        Text(label, style = CompanionType.Meta, maxLines = 1)
                         Spacer(Modifier.height(2.dp))
                     }
                     Box(contentAlignment = Alignment.CenterStart) {

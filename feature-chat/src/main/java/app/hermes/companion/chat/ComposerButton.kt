@@ -24,6 +24,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.hermes.companion.design.LocalCompanionTokens
+import app.hermes.companion.design.BrandSignature
+import app.hermes.companion.design.StudioSymbol
 import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionSpace
 
@@ -44,7 +47,7 @@ internal fun ComposerButton(
     content: @Composable (Color) -> Unit,
 ) {
     val tint = if (enabled) foreground else CompanionColor.TextMute
-    val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp)
+    val shape = LocalCompanionTokens.current.shapes.shape(8.dp)
     Box(
         Modifier.size(48.dp)
             .testTag(tag)
@@ -63,6 +66,24 @@ internal fun ComposerButton(
 internal fun ComposerActionIcon(icon: ComposerIcon, tint: Color, busy: Boolean = false) {
     if (busy) {
         CircularProgressIndicator(Modifier.size(20.dp), color = tint, strokeWidth = 2.dp)
+        return
+    }
+    if (LocalCompanionTokens.current.brandSignature != BrandSignature.SIGNAL) {
+        StudioSymbol(when (icon) {
+            ComposerIcon.MICROPHONE -> "mic"
+            ComposerIcon.SEND -> "arrow_upward"
+            ComposerIcon.STEER -> "turn_right"
+            ComposerIcon.STOP -> "stop"
+            ComposerIcon.SETTINGS -> "tune"
+            ComposerIcon.REASONING -> "lightbulb"
+            ComposerIcon.SPEAKER -> "volume_up"
+            ComposerIcon.COPY -> "content_copy"
+            ComposerIcon.ADD -> "add"
+            ComposerIcon.COMMANDS -> "terminal"
+            ComposerIcon.CODE -> "code"
+            ComposerIcon.LIST -> "format_list_bulleted"
+            ComposerIcon.EXPAND -> "open_in_full"
+        }, color = tint)
         return
     }
     Canvas(Modifier.size(24.dp)) {

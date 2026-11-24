@@ -17,18 +17,17 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun PageToolbar(title: String, subtitle: String, modifier: Modifier = Modifier,
     titleModifier: Modifier = Modifier, onTitleClick: (() -> Unit)? = null,
-    leading: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+    leading: (@Composable () -> Unit)? = null, compactTitle: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = CompanionSpace.Page, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         leading?.invoke()
         Column(titleModifier.weight(1f).heightIn(min = 48.dp)
             .then(if (onTitleClick != null) Modifier.clickable(role = Role.Button, onClick = onTitleClick) else Modifier),
             verticalArrangement = Arrangement.Center) {
-            Text(title, style = CompanionType.Display.copy(fontSize = 20.sp, lineHeight = 26.sp),
-                maxLines = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) 2 else 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = if (compactTitle) CompanionType.BarTitle else CompanionType.Title)
             if (subtitle.isNotBlank()) {
-                if (leading == null) SignalSignature(label = subtitle, modifier = Modifier.fillMaxWidth().testTag("toolbar.signature"))
-                else Text(subtitle, style = CompanionType.MonoSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (leading == null && LocalCompanionTokens.current.brandSignature == BrandSignature.SIGNAL) SignalSignature(label = subtitle, modifier = Modifier.fillMaxWidth().testTag("toolbar.signature"))
+                else Text(subtitle, style = CompanionType.Meta, modifier = Modifier.testTag("toolbar.signature"))
             }
         }
         actions()

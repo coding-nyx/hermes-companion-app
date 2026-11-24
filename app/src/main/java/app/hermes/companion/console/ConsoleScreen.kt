@@ -1,6 +1,6 @@
 package app.hermes.companion.console
 
-import app.hermes.companion.design.ActionText
+import app.hermes.companion.design.*
 
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
@@ -96,22 +96,22 @@ fun ConsoleScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
-                        .background(if (isExecuting) CompanionColor.Warn else CompanionColor.Signal),
+                        .background(if (isExecuting) CompanionColor.Warn else CompanionColor.Text),
                 )
                 Spacer(Modifier.width(CompanionSpace.Sm))
                 Text(
-                    text = if (isExecuting) "HOST EXEC // BUSY" else "HOST TERMINAL // READY",
+                    text = if (isExecuting) "Running command…" else "Host terminal · Ready ✓",
                     style = CompanionType.Caption.copy(
-                        color = if (isExecuting) CompanionColor.Warn else CompanionColor.Signal,
+                        color = if (isExecuting) CompanionColor.Warn else CompanionColor.Text,
                     ),
                 )
             }
             ActionText(
-                text = "CLEAR",
+                text = "Clear",
                 style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
                 modifier = Modifier
                     .testTag("console.clear")
@@ -158,8 +158,8 @@ fun ConsoleScreen(
         ) {
             if (logs.isEmpty()) {
                 FetchPane(
-                    label = "READY FOR COMMANDS",
-                    hint = "// tap preset or type",
+                    label = "Ready for commands",
+                    hint = "Choose a preset or type a command.",
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("console.empty"),
@@ -175,7 +175,7 @@ fun ConsoleScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = "$ ",
-                                    style = CompanionType.Mono.copy(color = CompanionColor.Signal),
+                                    style = CompanionType.Mono.copy(color = CompanionColor.Text),
                                 )
                                 Text(
                                     text = entry.command,
@@ -192,7 +192,8 @@ fun ConsoleScreen(
                             Spacer(Modifier.height(CompanionSpace.Xs))
                             if (entry.isRunning) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    SignalCursor()
+                                    if (LocalCompanionTokens.current.brandSignature == BrandSignature.SIGNAL) SignalCursor()
+                                    else androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = CompanionColor.Text, strokeWidth = 1.5.dp)
                                     Spacer(Modifier.width(CompanionSpace.Sm))
                                     Text(
                                         text = "executing on host",
@@ -239,14 +240,14 @@ fun ConsoleScreen(
         ) {
             Text(
                 text = ">",
-                style = CompanionType.Mono.copy(color = CompanionColor.Signal),
+                style = CompanionType.Mono.copy(color = CompanionColor.Text),
                 modifier = Modifier.padding(end = CompanionSpace.Sm),
             )
             BasicTextField(
                 value = input,
                 onValueChange = { input = it },
                 textStyle = CompanionType.Mono.copy(color = CompanionColor.Text),
-                cursorBrush = SolidColor(CompanionColor.Signal),
+                cursorBrush = SolidColor(CompanionColor.Text),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.None,
@@ -288,9 +289,9 @@ fun ConsoleScreen(
                     .testTag("console.run"),
             ) {
                 Text(
-                    text = if (isExecuting) "..." else "RUN",
+                    text = if (isExecuting) "Running…" else "Run",
                     style = CompanionType.Caption.copy(
-                        color = if (input.isNotBlank() && !isExecuting) CompanionColor.Signal else CompanionColor.TextMute,
+                        color = if (input.isNotBlank() && !isExecuting) CompanionColor.Text else CompanionColor.TextMute,
                     ),
                 )
             }

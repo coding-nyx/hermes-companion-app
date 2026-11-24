@@ -12,17 +12,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -46,11 +54,11 @@ fun ActionText(
     text: String,
     modifier: Modifier = Modifier,
     style: TextStyle = CompanionType.Label,
-    maxLines: Int = 2,
+    maxLines: Int = Int.MAX_VALUE,
     softWrap: Boolean = true,
     overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
-    Box(modifier.heightIn(min = CompanionSpace.Touch), contentAlignment = Alignment.Center) {
+    Box(modifier.sizeIn(minWidth = CompanionSpace.Touch, minHeight = CompanionSpace.Touch), contentAlignment = Alignment.Center) {
         Text(text, style = style, maxLines = maxLines, softWrap = softWrap, overflow = overflow)
     }
 }
@@ -70,19 +78,22 @@ fun ActionButton(
     busyLabel: String = "…",
 ) {
     val active = enabled && !busy
+    var focused by remember { mutableStateOf(false) }
     val accent = when (kind) {
-        ActionKind.PRIMARY, ActionKind.GHOST -> CompanionColor.Signal
+        ActionKind.PRIMARY, ActionKind.GHOST -> CompanionColor.Action
         ActionKind.DANGER -> CompanionColor.Danger
     }
-    val fg = if (!active) CompanionColor.TextMute else if (kind == ActionKind.PRIMARY) CompanionColor.Void else accent
-    val bg = if (kind == ActionKind.PRIMARY && active) CompanionColor.Signal else Color.Transparent
-    val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp)
+    val fg = if (!active) CompanionColor.TextMute else if (kind == ActionKind.PRIMARY) CompanionColor.OnAction else accent
+    val bg = if (kind == ActionKind.PRIMARY && active) CompanionColor.Action else Color.Transparent
+    val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small)
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (kind == ActionKind.PRIMARY) Arrangement.Center else Arrangement.Start,
         modifier = modifier
             .clip(shape)
             .background(bg)
-            .border(1.dp, if (kind == ActionKind.PRIMARY && active) accent else CompanionColor.LineStrong, shape)
+            .border(if (focused) 2.dp else 1.dp, if (focused) LocalCompanionTokens.current.colors.focus else if (kind == ActionKind.PRIMARY && active) accent else CompanionColor.LineStrong, shape)
+            .onFocusChanged { focused = it.isFocused }
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(enabled = active, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -92,9 +103,9 @@ fun ActionButton(
             Spacer(Modifier.width(CompanionSpace.Sm))
         }
         Text(
-            text = if (busy) busyLabel else label,
-            style = CompanionType.Label.copy(color = fg),
-            maxLines = 2,
+            text = studioLabel(if (busy) busyLabel else label),
+            style = CompanionType.Button.copy(color = fg),
+            maxLines = Int.MAX_VALUE,
             softWrap = true,
         )
     }
@@ -114,8 +125,8 @@ fun SectionHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = title,
-            style = CompanionType.Title,
+            text = studioLabel(title),
+            style = CompanionType.Meta,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -231,7 +242,7 @@ fun SwitchingPane(
     hostName: String,
     origin: String,
     modifier: Modifier = Modifier,
-    label: String = "SWITCHING HOST",
+    label: String = "Switching host",
 ) {
     Column(
         modifier = modifier
@@ -244,14 +255,14 @@ fun SwitchingPane(
         RobotMark(size = 44.dp, awake = true)
         Spacer(Modifier.height(CompanionSpace.Lg))
         Text(
-            text = hostName.ifBlank { origin.substringAfter("://") },
+            text = "Switching to ${hostName.ifBlank { origin.substringAfter("://") }}…",
             style = CompanionType.Body,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         FetchPane(
             label = label,
-            hint = "// probe · auth · profiles · threads",
+            hint = null,
             scanning = true,
         )
     }
@@ -262,9 +273,9 @@ fun SwitchingPane(
  * so the connect and boot screens carry the identity. [awake] lights the eyes; asleep is dim.
  */
 @Composable
-fun RobotMark(modifier: Modifier = Modifier, size: Dp = 56.dp, awake: Boolean = true, color: Color = CompanionColor.Signal) {
+fun RobotMark(modifier: Modifier = Modifier, size: Dp = 56.dp, awake: Boolean = true, color: Color = CompanionColor.Ink) {
     val eye = if (awake) color else CompanionColor.TextMute
-    Canvas(modifier.size(size)) {
+    Canvas(modifier.size(size).semantics { contentDescription = "Companion icon, placeholder" }) {
         val w = this.size.width
         val h = this.size.height
         val stroke = Stroke(width = w * 0.045f)

@@ -60,6 +60,9 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.hermes.companion.design.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.sizeIn
 import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
@@ -247,7 +250,6 @@ fun ChatScreen(
         modifier = modifier
             .fillMaxSize()
             .background(CompanionColor.Void)
-            .imePadding()
             .testTag("chat.surface"),
     ) {
         if (roomMode && room != null) {
@@ -278,7 +280,7 @@ fun ChatScreen(
                     else -> "Write a message below."
                 },
                 scanning = false,
-                retryLabel = if (!error.isNullOrBlank()) "RETRY" else null,
+                retryLabel = if (!error.isNullOrBlank()) "Retry" else null,
                 onRetry = if (!error.isNullOrBlank()) onRetryHistory else null,
                 modifier = Modifier
                     .weight(1f)
@@ -294,7 +296,6 @@ fun ChatScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = CompanionSpace.Lg)
                 .testTag("chat.list"),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
         ) {
@@ -357,8 +358,8 @@ fun ChatScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = CompanionSpace.Md, bottom = CompanionSpace.Md)
-                    .background(CompanionColor.VoidElevated, androidx.compose.foundation.shape.CutCornerShape(8.dp))
-                    .border(1.dp, CompanionColor.LineStrong, androidx.compose.foundation.shape.CutCornerShape(8.dp))
+                    .background(CompanionColor.VoidElevated, LocalCompanionTokens.current.shapes.shape(8.dp))
+                    .border(1.dp, CompanionColor.LineStrong, LocalCompanionTokens.current.shapes.shape(8.dp))
                     .heightIn(min = 48.dp)
                     .clickable {
                         followTail = true
@@ -372,8 +373,8 @@ fun ChatScreen(
             ) {
                 if (streaming) LiveDot()
                 Text(
-                    text = if (streaming) "LIVE" else "[END]",
-                    style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+                    text = if (streaming) "Live" else "Latest",
+                    style = CompanionType.Caption.copy(color = CompanionColor.Text),
                 )
             }
         }
@@ -408,11 +409,11 @@ fun ChatScreen(
                 pendingAttachments.forEach { item ->
                     val attachShape = RoundedCornerShape(8.dp)
                     Text(
-                        text = "${item.kind.name} · ${item.name}  ×",
-                        style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+                        text = "${item.kind.name.lowercase().replaceFirstChar(Char::titlecase)} · ${item.name}  ×",
+                        style = CompanionType.Caption.copy(color = CompanionColor.Text),
                         modifier = Modifier
                             .clip(attachShape)
-
+                            .heightIn(min = 48.dp)
                             .clickable { onRemoveAttachment(item.id) }
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                     )
@@ -429,19 +430,19 @@ fun ChatScreen(
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
             ) {
                 listOf(
-                    "PHOTO" to onPickPhoto,
-                    "CAMERA" to onPickCamera,
-                    "VIDEO" to onPickVideo,
-                    "FILE" to onPickFile,
+                    "Photo" to onPickPhoto,
+                    "Camera" to onPickCamera,
+                    "Video" to onPickVideo,
+                    "File" to onPickFile,
                 ).forEach { (label, action) ->
                     val menuShape = RoundedCornerShape(8.dp)
                     Text(
                         text = label,
-                        style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+                        style = CompanionType.Caption.copy(color = CompanionColor.Text),
                         modifier = Modifier
                             .testTag("chat.attach.${label.lowercase()}")
                             .clip(menuShape)
-
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clickable(onClick = action)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                     )
@@ -457,16 +458,16 @@ fun ChatScreen(
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = "TO", style = CompanionType.Caption)
+                Text(text = "To", style = CompanionType.Caption)
                 participants.forEach { p ->
                     val mentionShape = RoundedCornerShape(6.dp)
                     Text(
                         text = "@${p.glyph}",
-                        style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+                        style = CompanionType.Caption.copy(color = CompanionColor.Text),
                         modifier = Modifier
                             .testTag("chat.mention.${p.glyph}")
                             .clip(mentionShape)
-
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clickable { onMention(p.glyph) }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
@@ -503,13 +504,13 @@ fun ChatScreen(
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = "CMD", style = CompanionType.Caption.copy(color = CompanionColor.Signal))
+                Text(text = "Commands", style = CompanionType.Caption.copy(color = CompanionColor.Text))
                 filteredSlash.forEach { cmd ->
                     val cmdShape = RoundedCornerShape(8.dp)
                     Row(
                         modifier = Modifier
                             .clip(cmdShape)
-
+                            .heightIn(min = 48.dp)
                             .clickable {
                                 slashOpen = false
                                 cmd.onTrigger()
@@ -521,7 +522,7 @@ fun ChatScreen(
                         Text(
                             text = cmd.command,
                             style = CompanionType.Caption.copy(
-                                color = CompanionColor.Signal,
+                                color = CompanionColor.Text,
                                 fontWeight = FontWeight.SemiBold,
                             ),
                         )
@@ -553,7 +554,7 @@ fun ChatScreen(
                         ComposerActionIcon(ComposerIcon.ADD, tint)
                     }
                     val commandsActive = slashOpen || draft.startsWith("/")
-                    if (commandsAvailable) ComposerButton(
+                    if (commandsAvailable && composerActive) ComposerButton(
                         if (slashOpen) "Hide commands" else "Show commands",
                         "chat.slash", { slashOpen = !slashOpen },
                         foreground = if (commandsActive) CompanionColor.Warn else CompanionColor.TextDim,
@@ -565,13 +566,13 @@ fun ChatScreen(
             },
             trailingControls = {
             Row(verticalAlignment = Alignment.Bottom) {
-                if (!roomMode && composerActive && voiceAvailable) {
+                if (!roomMode && voiceAvailable) {
                     ComposerButton(
                         if (isListeningVoice) "Stop dictation" else "Dictate message",
                         "chat.voice", onVoiceClick,
                         onLongClick = onVoiceLongClick,
-                        foreground = if (isListeningVoice) CompanionColor.Warn else CompanionColor.TextDim,
-                        background = if (isListeningVoice) CompanionColor.Warn.copy(alpha = 0.2f) else Color.Transparent,
+                        foreground = if (isListeningVoice) CompanionColor.Signal else CompanionColor.TextDim,
+                        background = if (isListeningVoice) CompanionColor.SignalDim else Color.Transparent,
                         border = Color.Transparent,
                     ) { tint -> ComposerActionIcon(if (isListeningVoice) ComposerIcon.STOP else ComposerIcon.MICROPHONE, tint) }
                 }
@@ -592,9 +593,9 @@ fun ChatScreen(
                 ComposerButton(
                     label, "chat.send", if (interrupting) onInterrupt else onSend,
                     enabled = !busy && (sendAvailable || interrupting),
-                    foreground = if (interrupting) CompanionColor.Warn else CompanionColor.Void,
-                    background = if (interrupting) CompanionColor.Warn.copy(alpha = 0.2f) else CompanionColor.Signal,
-                    border = if (interrupting) CompanionColor.Warn else CompanionColor.Signal,
+                    foreground = if (interrupting) CompanionColor.Warn else CompanionColor.Text,
+                    background = if (interrupting) CompanionColor.Warn.copy(alpha = 0.2f) else CompanionColor.VoidSurface,
+                    border = if (interrupting) CompanionColor.Warn else Color.Transparent,
                 ) { tint -> ComposerActionIcon(icon, tint, busy) }
             }            },
         )
@@ -617,7 +618,8 @@ fun ChatScreen(
 /** Tool rows and the agent rail share this inset so a turn reads as one column. */
 private val AgentRailInset = 10.dp
 
-/** Operator turn: right-shifted panel, hairline frame, `YOU` label. Tap = rewind target. */
+/** Operator turns retain the same rewind action in a full-width transcript panel. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UserRow(
     message: ChatMessage,
@@ -626,77 +628,57 @@ private fun UserRow(
     onOpenMedia: (ChatBlock) -> Unit,
     onRetryMessage: (String) -> Unit,
 ) {
-    val bubbleShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("chat.user"),
-    ) {
-        Spacer(Modifier.width(CompanionSpace.Xl))
-        Column(
-            modifier = Modifier.weight(1f),
-            horizontalAlignment = Alignment.End,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(end = 4.dp, bottom = 4.dp),
-            ) {
-                val delivery = when {
-                    message.delivery != MessageDelivery.NONE -> message.delivery
-                    message.queued -> MessageDelivery.QUEUED
-                    else -> MessageDelivery.SENT
+    val delivery = when {
+        message.delivery != MessageDelivery.NONE -> message.delivery
+        message.queued -> MessageDelivery.QUEUED
+        else -> MessageDelivery.SENT
+    }
+    Column(Modifier.fillMaxWidth().background(CompanionColor.VoidSurface)
+        .testTag("chat.user").heightIn(min = 48.dp)
+        .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Lg),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("You", style = CompanionType.RowTitle)
+        MessageBlocks(message, onFetchMedia, onOpenMedia, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onRewind(message) })
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.heightIn(min = 32.dp)
+                .testTag(if (message.queued) "chat.queued" else "chat.delivery.${delivery.name.lowercase()}"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val color = when (delivery) {
+                    MessageDelivery.FAILED -> CompanionColor.Danger
+                    MessageDelivery.SENT -> CompanionColor.Success
+                    else -> CompanionColor.TextDim
                 }
-                val retryable = delivery == MessageDelivery.FAILED || delivery == MessageDelivery.UNCERTAIN
-                if (delivery != MessageDelivery.NONE) {
-                    Text(
-                        text = when (delivery) {
-                            MessageDelivery.UNCERTAIN -> "checking delivery"
-                            else -> delivery.name.lowercase()
-                        },
-                        style = CompanionType.Caption.copy(color = if (delivery == MessageDelivery.SENT) CompanionColor.TextMute else CompanionColor.Warn),
-                        modifier = Modifier.testTag(if (message.queued) "chat.queued" else "chat.delivery.${delivery.name.lowercase()}"),
-                    )
-                }
-                if (retryable) {
-                    Text(if (delivery == MessageDelivery.UNCERTAIN) "CHECK" else "RETRY", style = CompanionType.Caption.copy(color = CompanionColor.Signal),
-                        modifier = Modifier.testTag("chat.retry.${message.id}").heightIn(min = 48.dp).clickable { onRetryMessage(message.id) }.padding(4.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = "You",
-                        style = CompanionType.Caption.copy(
-                            color = CompanionColor.TextMute,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                        ),
-                    )
-                }
+                if (delivery == MessageDelivery.SENDING) CircularProgressIndicator(Modifier.size(14.dp), color = color, strokeWidth = 1.5.dp)
+                else StudioSymbol(when (delivery) {
+                    MessageDelivery.SENT -> "done_all"
+                    MessageDelivery.QUEUED -> "schedule"
+                    MessageDelivery.UNCERTAIN -> "help"
+                    MessageDelivery.FAILED -> "error"
+                    else -> "done_all"
+                }, color = color, filled = delivery == MessageDelivery.FAILED, size = 16.dp)
+                Text(when (delivery) {
+                    MessageDelivery.SENT -> "Sent"
+                    MessageDelivery.SENDING -> "Sending…"
+                    MessageDelivery.QUEUED -> "Queued · sends when the host reconnects"
+                    MessageDelivery.UNCERTAIN -> "Checking delivery"
+                    MessageDelivery.FAILED -> "Failed"
+                    else -> "Sent"
+                }, style = CompanionType.Caption, color = color)
             }
-            Column(
-                modifier = Modifier
-                    .clip(bubbleShape)
-                    .background(CompanionColor.BubbleUser)
-                    .heightIn(min = 48.dp)
-                    .clickable { onRewind(message) }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                MessageBlocks(message, onFetchMedia, onOpenMedia)
+            if (delivery == MessageDelivery.FAILED || delivery == MessageDelivery.UNCERTAIN) {
+                ActionButton(if (delivery == MessageDelivery.UNCERTAIN) "Check" else "Retry",
+                    { onRetryMessage(message.id) }, modifier = Modifier.testTag("chat.retry.${message.id}").sizeIn(minWidth = 48.dp, minHeight = 48.dp))
             }
         }
     }
+    Hairline()
 }
 
 @Composable
 private fun ReasoningRow(message: ChatMessage) {
     var expanded by remember(message.id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(start = AgentRailInset).testTag("chat.reasoning")) {
-        Text(if (expanded) "▾ REASONING" else "▸ REASONING",
+    Column(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page).testTag("chat.reasoning")) {
+        Text(if (expanded) "▾ Reasoning" else "▸ Reasoning",
             style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { expanded = !expanded }.padding(vertical = 12.dp))
         if (expanded) Text(message.text, style = CompanionType.Body.copy(color = CompanionColor.TextDim))
@@ -756,21 +738,22 @@ private fun AssistantRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .testTag(if (message.passed) "chat.passed" else "chat.assistant"),
+            .testTag(if (message.passed) "chat.passed" else "chat.assistant")
+            .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Md),
     ) {
-        if (message.speaker != null) {
+        if (LocalCompanionTokens.current.brandSignature == BrandSignature.SIGNAL && message.speaker != null) {
             AgentRail(live = message.streaming, railIndex = railIndex)
             Spacer(Modifier.width(AgentRailInset - 2.dp))
         }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                    Text(label, style = CompanionType.Caption.copy(color = CompanionColor.Signal, fontWeight = FontWeight.SemiBold),
+                    Text(label, style = CompanionType.RowTitle,
                         modifier = Modifier.testTag("chat.speaker.${message.id}"))
                     if (message.passed) Text("passed", style = CompanionType.Caption)
-                    if (message.summary) Text("summary", style = CompanionType.Caption.copy(color = CompanionColor.Signal), modifier = Modifier.testTag("chat.summary"))
+                    if (message.summary) Text("summary", style = CompanionType.Caption.copy(color = CompanionColor.Text), modifier = Modifier.testTag("chat.summary"))
                     if (message.speaker != null && Rooms.mentionsOperator(message.text))
-                        Text("@YOU", style = CompanionType.Caption.copy(color = CompanionColor.Warn), modifier = Modifier.testTag("chat.mention.you"))
+                        Text("@You", style = CompanionType.Caption.copy(color = CompanionColor.Warn), modifier = Modifier.testTag("chat.mention.you"))
                     if (error.isNotBlank()) Text(Rooms.turnErrorLabel(error), style = CompanionType.Caption.copy(color = CompanionColor.Warn), modifier = Modifier.testTag("chat.turn.error"))
                     if (message.streaming) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         LiveDot()
@@ -804,13 +787,16 @@ private fun AssistantRow(
                         onOpenMedia = onOpenMedia,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (message.streaming) {
+                    if (message.streaming && LocalCompanionTokens.current.brandSignature == BrandSignature.SIGNAL) {
                         Spacer(Modifier.width(4.dp))
                         SignalCursor(
                             modifier = Modifier
                                 .padding(bottom = 3.dp)
                                 .testTag("chat.cursor"),
                         )
+                    } else if (message.streaming) {
+                        CircularProgressIndicator(Modifier.padding(start = 6.dp).size(12.dp).testTag("chat.cursor"),
+                            color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
                     }
                 }
             }
@@ -841,8 +827,8 @@ private fun PendingRow(
             .height(IntrinsicSize.Min)
             .testTag("chat.pending"),
     ) {
-        AgentRail(live = true, railIndex = railIndex)
-        Spacer(Modifier.width(AgentRailInset - 2.dp))
+        if (LocalCompanionTokens.current.brandSignature == BrandSignature.SIGNAL) AgentRail(live = true, railIndex = railIndex)
+        Spacer(Modifier.width(CompanionSpace.Page))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -853,14 +839,15 @@ private fun PendingRow(
         ) {
             Text(
                 text = speakerText,
-                style = CompanionType.Caption.copy(color = CompanionColor.Signal, fontWeight = FontWeight.Bold),
+                style = CompanionType.Caption.copy(color = CompanionColor.Text, fontWeight = FontWeight.Bold),
             )
             LiveDot()
             Text(
                 text = label,
                 style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
             )
-            WalkingEllipsis()
+            if (LocalCompanionTokens.current.brandSignature == BrandSignature.SIGNAL) WalkingEllipsis()
+            else CircularProgressIndicator(Modifier.size(14.dp), color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
         }
     }
 }
@@ -882,17 +869,17 @@ private fun RewindStrip(onCancel: () -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = "REWIND · this turn and after",
+            text = "Rewind · this turn and after",
             style = CompanionType.Caption.copy(color = CompanionColor.Warn),
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = "CANCEL",
+            text = "Cancel",
             style = CompanionType.Caption.copy(color = CompanionColor.Danger, fontWeight = FontWeight.Bold),
             modifier = Modifier
                 .testTag("chat.rewind.cancel")
                 .clip(btnShape)
-
+                .heightIn(min = 48.dp)
                 .clickable(onClick = onCancel)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
         )
@@ -902,24 +889,25 @@ private fun RewindStrip(onCancel: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ApprovalStrip(prompt: ApprovalPrompt, onApproval: (String) -> Unit, busy: Boolean) {
-    val kind = prompt.kind.uppercase()
-    val stripShape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 12.dp, bottomStart = 12.dp)
+    val stripShape = LocalCompanionTokens.current.shapes.shape(10.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
             .clip(stripShape)
-            .border(CompanionSpace.Hairline, CompanionColor.Warn, stripShape)
+            .background(CompanionColor.VoidElevated)
+            .border(CompanionSpace.Hairline, CompanionColor.Line, stripShape)
 
             .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Md)
             .testTag("chat.approval"),
     ) {
         val who = prompt.speaker?.let { Rooms.glyph(it) + " wants " } ?: ""
-        Text(
-            text = "$who$kind · ${prompt.command}",
-            style = CompanionType.Caption.copy(color = CompanionColor.Warn),
-
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StudioSymbol("verified_user", color = CompanionColor.Signal)
+            Text("${who}Approval needed", style = CompanionType.RowTitle)
+        }
+        Text(prompt.command, style = CompanionType.Mono, modifier = Modifier.fillMaxWidth()
+            .padding(top = 8.dp).background(CompanionColor.VoidSurface, LocalCompanionTokens.current.shapes.shape(6.dp)).padding(10.dp))
         FlowRow(
             modifier = Modifier.padding(top = CompanionSpace.Sm),
             horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
@@ -928,19 +916,19 @@ private fun ApprovalStrip(prompt: ApprovalPrompt, onApproval: (String) -> Unit, 
                 val deny = choice.equals("deny", ignoreCase = true) ||
                     choice.equals("reject", ignoreCase = true)
                 val label = prompt.choiceLabels[choice] ?: when {
-                    deny -> "DENY"
+                    deny -> "Deny"
                     choice.equals("once", ignoreCase = true) ||
                         choice.equals("allow", ignoreCase = true) ||
-                        choice.equals("submit", ignoreCase = true) -> "ALLOW"
-                    else -> choice.uppercase()
+                        choice.equals("submit", ignoreCase = true) -> "Allow once"
+                    else -> choice.replaceFirstChar(Char::titlecase)
                 }
                 val tag = if (deny) "chat.approval.deny" else "chat.approval.${choice.lowercase()}"
                 app.hermes.companion.design.ActionButton(
                     label = label,
                     onClick = { onApproval(choice) },
                     enabled = !busy,
-                    kind = if (deny) app.hermes.companion.design.ActionKind.DANGER else app.hermes.companion.design.ActionKind.GHOST,
-                    modifier = Modifier.testTag(if (deny) "chat.approval.deny" else if (label == "ALLOW") "chat.approval.allow" else tag),
+                    kind = if (deny) app.hermes.companion.design.ActionKind.GHOST else app.hermes.companion.design.ActionKind.PRIMARY,
+                    modifier = Modifier.testTag(if (deny) "chat.approval.deny" else if (choice.equals("once", true) || choice.equals("allow", true) || choice.equals("submit", true)) "chat.approval.allow" else tag),
                 )
             }
         }
@@ -997,7 +985,7 @@ private fun ToolRow(
                     Text(
                         text = "✓",
                         style = CompanionType.Caption.copy(
-                            color = CompanionColor.Signal,
+                            color = CompanionColor.Success,
                             fontWeight = FontWeight.Bold,
                         ),
                     )
@@ -1005,7 +993,7 @@ private fun ToolRow(
                 Text(
                     text = name,
                     style = CompanionType.Caption.copy(
-                        color = CompanionColor.Signal,
+                        color = CompanionColor.Text,
                         fontWeight = FontWeight.SemiBold,
                     ),
                 )
@@ -1025,7 +1013,7 @@ private fun ToolRow(
             Spacer(Modifier.width(8.dp))
             Text(
                 text = if (expanded) "▴" else "▾",
-                style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+                style = CompanionType.Caption.copy(color = CompanionColor.Text),
             )
         }
 
@@ -1038,13 +1026,13 @@ private fun ToolRow(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "INPUT / ARGS",
-                        style = CompanionType.Caption.copy(color = CompanionColor.Signal, fontSize = 13.sp),
+                        text = "Input / arguments",
+                        style = CompanionType.Caption.copy(color = CompanionColor.Text, fontSize = 13.sp),
                     )
                     Text(
-                        text = if (inputCopied) "COPIED ✓" else "COPY",
+                        text = if (inputCopied) "Copied ✓" else "Copy",
                         style = CompanionType.Caption.copy(
-                            color = if (inputCopied) CompanionColor.Signal else CompanionColor.TextDim,
+                            color = if (inputCopied) CompanionColor.Text else CompanionColor.TextDim,
                             fontSize = 13.sp,
                         ),
                         modifier = Modifier
@@ -1083,13 +1071,13 @@ private fun ToolRow(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "OUTPUT",
-                        style = CompanionType.Caption.copy(color = CompanionColor.Signal, fontSize = 13.sp),
+                        text = "Output",
+                        style = CompanionType.Caption.copy(color = CompanionColor.Text, fontSize = 13.sp),
                     )
                     Text(
-                        text = if (outputCopied) "COPIED ✓" else "COPY",
+                        text = if (outputCopied) "Copied ✓" else "Copy",
                         style = CompanionType.Caption.copy(
-                            color = if (outputCopied) CompanionColor.Signal else CompanionColor.TextDim,
+                            color = if (outputCopied) CompanionColor.Text else CompanionColor.TextDim,
                             fontSize = 13.sp,
                         ),
                         modifier = Modifier
@@ -1254,7 +1242,7 @@ private fun RoomBar(
                 if (candidates.isNotEmpty()) {
                     Text(
                         text = "+",
-                        style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+                        style = CompanionType.Caption.copy(color = CompanionColor.Text),
                         modifier = Modifier
                             .testTag("room.add")
 
@@ -1269,17 +1257,17 @@ private fun RoomBar(
             val target = removeTarget!!
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md)) {
                 Text(
-                    text = "REMOVE ${Rooms.glyph(target)} from the room?",
+                    text = "Remove ${Rooms.glyph(target)} from the room?",
                     style = CompanionType.Caption.copy(color = CompanionColor.Warn),
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "REMOVE",
+                    text = "Remove",
                     style = CompanionType.Caption.copy(color = CompanionColor.Danger),
                     modifier = Modifier.testTag("room.remove.confirm").clickable { onRemove(target); removeTarget = null }.padding(CompanionSpace.Xs),
                 )
                 Text(
-                    text = "CANCEL",
+                    text = "Cancel",
                     style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
                     modifier = Modifier.clickable { removeTarget = null }.padding(CompanionSpace.Xs),
                 )
@@ -1291,11 +1279,11 @@ private fun RoomBar(
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = "ADD", style = CompanionType.Caption)
+                Text(text = "Add", style = CompanionType.Caption)
                 candidates.forEach { (id, label) ->
                     Text(
                         text = "${Rooms.glyph(id)} $label",
-                        style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+                        style = CompanionType.Caption.copy(color = CompanionColor.Text),
                         modifier = Modifier
                             .testTag("room.add.$id")
 
@@ -1308,17 +1296,17 @@ private fun RoomBar(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
             if (live) {
-                BarAction("PAUSE", CompanionColor.TextDim, "room.pause", onPause)
-                BarAction("STOP", CompanionColor.Warn, "room.stop", onStop)
+                BarAction("Pause", CompanionColor.TextDim, "room.pause", onPause)
+                BarAction("Stop", CompanionColor.Warn, "room.stop", onStop)
             } else {
-                BarAction("CONTINUE +6", CompanionColor.Signal, "room.continue") { onContinue(6) }
-                BarAction("SUMMARIZE", CompanionColor.TextDim, "room.summarize", onSummarize)
+                BarAction("Continue +6", CompanionColor.Text, "room.continue") { onContinue(6) }
+                BarAction("Summarize", CompanionColor.TextDim, "room.summarize", onSummarize)
             }
             if (room.summary.isNotBlank()) {
-                BarAction(if (showSummary) "SUMMARY ▴" else "SUMMARY ▾", CompanionColor.TextDim, "room.summary.toggle") { showSummary = !showSummary }
+                BarAction(if (showSummary) "Summary ▴" else "Summary ▾", CompanionColor.TextDim, "room.summary.toggle") { showSummary = !showSummary }
             }
             Spacer(Modifier.weight(1f))
-            BarAction(if (renaming) "CANCEL" else "RENAME", CompanionColor.TextMute, "room.rename") {
+            BarAction(if (renaming) "Cancel" else "Rename", CompanionColor.TextMute, "room.rename") {
                 renaming = !renaming
                 titleDraft = room.title
             }
@@ -1333,7 +1321,7 @@ private fun RoomBar(
                     modifier = Modifier.weight(1f).testTag("room.rename.field"),
                     onDone = { onRename(titleDraft); renaming = false },
                 )
-                BarAction("SAVE", CompanionColor.Signal, "room.rename.save") { onRename(titleDraft); renaming = false }
+                BarAction("Save", CompanionColor.Text, "room.rename.save") { onRename(titleDraft); renaming = false }
             }
         }
         if (showSummary && room.summary.isNotBlank()) {
@@ -1354,9 +1342,9 @@ private fun RoomBar(
 private fun FloorPill(room: RoomRef, live: Boolean) {
     val (text, color) = when {
         live -> Rooms.budgetPill(room.turnsUsed, room.budget) to CompanionColor.Signal
-        room.state == "quiet" -> "QUIET" to CompanionColor.TextMute
-        room.state == "paused" -> "PAUSED · ${room.pauseReason.ifBlank { "" }}".trimEnd(' ', '·') to CompanionColor.Warn
-        else -> room.mode.uppercase() to CompanionColor.TextMute
+        room.state == "quiet" -> "Quiet" to CompanionColor.TextMute
+        room.state == "paused" -> "Paused · ${room.pauseReason.ifBlank { "" }}".trimEnd(' ', '·') to CompanionColor.Warn
+        else -> room.mode.replaceFirstChar(Char::titlecase) to CompanionColor.TextMute
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1376,9 +1364,8 @@ private fun BarAction(label: String, color: Color, tag: String, onClick: () -> U
     Text(
         text = label,
         style = CompanionType.Caption.copy(color = color),
-        maxLines = 1,
-        softWrap = false,
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .testTag(tag)
             .clickable(onClick = onClick)
             .padding(horizontal = CompanionSpace.Xs, vertical = CompanionSpace.Xs),
@@ -1402,16 +1389,14 @@ private fun RoomFloorStrip(room: RoomRef, onContinue: (Int) -> Unit) {
         Text(
             text = label,
             style = CompanionType.Caption.copy(color = if (room.state == "paused") CompanionColor.Warn else CompanionColor.TextMute),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Text(
-            text = "CONTINUE +6",
-            style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+            text = "Continue +6",
+            style = CompanionType.Caption.copy(color = CompanionColor.Text),
             modifier = Modifier
                 .testTag("room.floor.continue")
-
+                .heightIn(min = 48.dp)
                 .clickable { onContinue(6) }
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )

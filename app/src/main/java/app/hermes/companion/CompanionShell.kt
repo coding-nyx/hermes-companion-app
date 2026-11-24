@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -343,8 +344,9 @@ fun CompanionShell(
                 onRefreshModels()
             }
         }
-        if ((!compactTyping || !inChat) && state.tab != MainTab.BOTS) {
+        if (state.tab != MainTab.BOTS) {
         Header(
+            compact = compactTyping,
             state = state,
             onBackendConnections = onBackendConnections,
             inChat = inChat,
@@ -382,7 +384,7 @@ fun CompanionShell(
         if (showMoreSheet) {
             NavigationMoreSheet(state, { tab ->
                 onTab(tab)
-            }, { showSettingsSheet = true }, { showMoreSheet = false }, onAppearance = { showAppearance = true })
+            }, { showSettingsSheet = true }, { showMoreSheet = false }, onAppearance = { showAppearance = true }, onConnections = onBackendConnections)
         }
         if (showProfileSheet) {
             ProfileBottomSheet(
@@ -467,14 +469,17 @@ fun CompanionShell(
         if (!state.error.isNullOrBlank() && !ownsError && !state.loading) {
             StatusStrip(
                 text = state.error,
-                actionLabel = "DISMISS",
+                actionLabel = "Dismiss",
                 onAction = onDismissError,
                 modifier = Modifier.testTag("shell.error"),
             )
             Hairline()
         }
-        // Chat pads for the IME itself; every other tab gets it here so inputs ride above the keyboard.
-        val body = Modifier.weight(1f).then(if (inChat) Modifier else Modifier.imePadding())
+        // The outer shell owns IME padding once for every destination.
+        val wideNavigation = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600 && !inAnyChat && !imeVisible
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+        if (wideNavigation) AppNavigationRail(state, onTab, { showMoreSheet = true }, openVoice)
+        val body = Modifier.weight(1f).fillMaxHeight()
         if (state.loading) {
             // Host switch / reconnect: never paint the old host's threads under the new host's name.
             SwitchingPane(
@@ -802,9 +807,10 @@ fun CompanionShell(
                 )
             }
         }
+        }
         // The shell owns IME insets, keeping active voice controls above the keyboard.
         if (state.isVoiceStreamActive) VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
-        if (!imeVisible && !inAnyChat) {
+        if (!imeVisible && !inAnyChat && !wideNavigation) {
             AppNavigationBar(state, inChat, onTab, { showMoreSheet = true }, openVoice, onDictate = {
                 if (!state.inRoom && !state.loading && !state.creatingThread && state.openSessionId != null && state.activeProfileId != null) {
                     onReturnToVoiceConversation(); onVoiceClick()
@@ -885,12 +891,12 @@ private fun DeepLinkStrip(req: DeepLinkRequest, onConfirm: () -> Unit, onDismiss
             modifier = Modifier.weight(1f),
         )
         ActionText(
-            text = "OPEN",
+            text = "Open",
             style = CompanionType.Caption.copy(color = CompanionColor.Signal, fontWeight = FontWeight.Bold),
             modifier = Modifier.testTag("deeplink.open").heightIn(min = 48.dp).clickable(onClick = onConfirm).padding(CompanionSpace.Xs),
         )
         ActionText(
-            text = "DISMISS",
+            text = "Dismiss",
             style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
             modifier = Modifier.testTag("deeplink.dismiss").heightIn(min = 48.dp).clickable(onClick = onDismiss).padding(CompanionSpace.Xs),
         )
@@ -926,12 +932,12 @@ private fun PairLinkStrip(
             modifier = Modifier.weight(1f),
         )
         ActionText(
-            text = "PAIR",
+            text = "Pair",
             style = CompanionType.Caption.copy(color = CompanionColor.Signal, fontWeight = FontWeight.Bold),
             modifier = Modifier.testTag("pairlink.pair").heightIn(min = 48.dp).clickable(onClick = onConfirm).padding(CompanionSpace.Xs),
         )
         ActionText(
-            text = "DISMISS",
+            text = "Dismiss",
             style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
             modifier = Modifier.testTag("pairlink.dismiss").heightIn(min = 48.dp).clickable(onClick = onDismiss).padding(CompanionSpace.Xs),
         )
@@ -945,6 +951,7 @@ private fun Header(
     onNewRoom: () -> Unit = {}, onRefreshConversations: () -> Unit = {}, onNewChat: () -> Unit = {},
     onHost: () -> Unit = {}, onAgent: () -> Unit = {},
     onBackendConnections: () -> Unit = {},
+    compact: Boolean = false,
 ) {
     var options by remember { mutableStateOf(false) }
     LaunchedEffect(inChat, state.tab) { options = false }
@@ -958,10 +965,20 @@ private fun Header(
         state.tab == MainTab.GATEWAY -> "Gateway"
         else -> "Device"
     }
+    if (compact && inChat) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.IconButton(onClick = onCloseChat, modifier = Modifier.testTag("chat.back").semantics { contentDescription = "Back to chats" }) {
+                app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.BACK)
+            }
+            Text(title, style = CompanionType.BarTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).testTag("header.session.actions"))
+        }
+        return
+    }
     val host = state.hostName.ifBlank { state.origin.orEmpty().substringAfter("://") }
     val profile = state.chatAgentName
-    val subtitle = if (inChat && state.openSession?.let(DraftThread::isDraft) == true) "Draft · saved on first send" else "$host · $profile"
-    app.hermes.companion.design.PageToolbar(title, subtitle,
+    val subtitle = if (inChat && state.openSession?.let(DraftThread::isDraft) == true) "Draft · saved on first send" else "Host: $host · Agent: $profile"
+    app.hermes.companion.design.PageToolbar(title, subtitle, compactTitle = inChat,
         titleModifier = Modifier.testTag(if (inChat) "header.session.actions" else "context.host"),
         onTitleClick = if (!inChat) onHost else if (!state.inRoom && app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId)) onSessionActions else null,
         leading = if (!inChat) null else ({
@@ -969,6 +986,11 @@ private fun Header(
                 app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.BACK)
             }
         }), actions = {
+            if (!inChat && state.tab == MainTab.THREADS) androidx.compose.material3.IconButton(onClick = onNewChat,
+                enabled = !state.loading && !state.creatingThread && state.activeProfileId != null,
+                modifier = Modifier.testTag("threads.new").semantics { contentDescription = "New chat" }) {
+                app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.PLUS)
+            }
             ProfileSwitchAction(onAgent, state.origin != null && state.profiles.isNotEmpty() && !state.loading)
             Box {
                 androidx.compose.material3.IconButton(onClick = { options = true }, modifier = Modifier.testTag("header.options").semantics { contentDescription = "Page options" }) {
@@ -1011,7 +1033,7 @@ internal fun threadMeta(session: SessionRef?, nowMs: Long = System.currentTimeMi
     if (created > 0L) parts += "started ${ThreadTime.relative(created, nowMs)}"
     if (session.messageCount > 0) parts += "${session.messageCount} msgs"
     if (session.source.isNotBlank()) parts += session.source.lowercase()
-    if (session.archived) parts += "ARCHIVED" else if (session.ended) parts += "ENDED"
+    if (session.archived) parts += "Archived" else if (session.ended) parts += "Ended"
     return parts.joinToString(" · ")
 }
 
@@ -1037,7 +1059,7 @@ private fun LinkPill(state: CompanionState) {
     ) {
         if (syncing) LiveDot(size = 5.dp) else LiveDot(size = 5.dp, color = CompanionColor.Warn)
         Text(
-            text = if (syncing) "SYNC" else "LINK",
+            text = if (syncing) "Syncing…" else "Disconnected",
             style = CompanionType.Caption.copy(color = if (syncing) CompanionColor.Signal else CompanionColor.Warn),
         )
     }

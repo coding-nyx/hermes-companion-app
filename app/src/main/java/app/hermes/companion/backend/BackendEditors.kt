@@ -24,7 +24,7 @@ fun BackendEditor(group: Boolean,state: BackendWorkspaceState,coordinator: Backe
     val members=state.bots.filter { it.id in selected && !it.group }
     ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=CompanionColor.Void,contentColor=CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().heightIn(max=620.dp).navigationBarsPadding().imePadding().testTag("backend.editor")) {
-            SheetHeading(if(group) "New group" else "New bot",onDismiss,modifier=Modifier.padding(horizontal=16.dp))
+            SheetHeading(if(group) "New group" else "New bot",onDismiss,modifier=Modifier.padding(horizontal=CompanionSpace.Page))
             LazyColumn(Modifier.weight(1f,fill=false),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 item { HairlineField(name,{name=it},label=if(group) "Group name (optional)" else "Bot name",modifier=Modifier.testTag("backend.editor.name")) }
                 if(group) {

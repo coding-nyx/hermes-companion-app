@@ -77,7 +77,7 @@ class AppNavigationRenderTest {
 
     @Test fun doubledTextKeepsSelectedLabelReadableAndEveryDestinationAccessible() {
         bar(MainTab.DEVICE, fontScale = 2f)
-        listOf("Bots", "Chats", "Device", "More").forEach { compose.onNodeWithContentDescription(it).assertIsDisplayed().assertHeightIsAtLeast(48.dp) }
+        listOf("bots", "threads", "device", "more").forEach { compose.onNodeWithTag("nav.$it").assertIsDisplayed().assertHeightIsAtLeast(48.dp) }
         listOf("Device").forEach {
             val node = compose.onNodeWithText(it, useUnmergedTree = true).assertIsDisplayed()
             val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()

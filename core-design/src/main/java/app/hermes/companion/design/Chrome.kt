@@ -32,11 +32,11 @@ fun ProfileGlyph(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
 ) {
-    val fg = if (selected) CompanionColor.Signal else CompanionColor.TextMute
+    val fg = if (selected) CompanionColor.Ink else CompanionColor.TextMute
     Box(
         modifier = modifier
             .size(if (onClick != null) 48.dp else 40.dp)
-            .background(if (selected) CompanionColor.SignalDim else CompanionColor.VoidSurface, androidx.compose.foundation.shape.CircleShape)
+            .background(if (selected) CompanionColor.VoidSurface else CompanionColor.VoidSurface, androidx.compose.foundation.shape.CircleShape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -48,17 +48,23 @@ fun ProfileGlyph(
 fun HudDot(label: String, on: Boolean, degraded: Boolean = false, modifier: Modifier = Modifier) {
     val color = when {
         degraded -> CompanionColor.Warn
-        on -> CompanionColor.Signal
+        on -> CompanionColor.Success
         else -> CompanionColor.TextMute
     }
-    Text(text = label, style = CompanionType.Caption.copy(color = color), modifier = modifier)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        if (on || degraded) {
+            MaterialSymbol(if (degraded) "warning" else "check_circle", color = color, size = 16.dp)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(text = studioLabel(label), style = CompanionType.Caption.copy(color = color))
+    }
 }
 
 @Composable
 fun MachineChip(label: String, modifier: Modifier = Modifier) {
     Text(
-        text = label,
-        style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+        text = studioLabel(label),
+        style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
         modifier = modifier
             .padding(horizontal = 4.dp, vertical = 2.dp),
     )

@@ -19,6 +19,6 @@ internal fun ProfileSwitchAction(onClick: () -> Unit, enabled: Boolean) {
     TextButton(onClick = onClick, enabled = enabled,
         modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).testTag("context.agent")
             .semantics { contentDescription = "Switch agent profile" }) {
-        Text("Profiles", style = CompanionType.Caption, color = if (enabled) CompanionColor.Signal else CompanionColor.TextMute)
+        Text("Agent", style = CompanionType.Caption, color = if (enabled) CompanionColor.Text else CompanionColor.TextMute)
     }
 }

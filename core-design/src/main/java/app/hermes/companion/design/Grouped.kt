@@ -34,10 +34,13 @@ fun GroupedSection(
 
 @Composable
 fun GroupSurface(modifier: Modifier = Modifier, padded: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 12.dp, bottomStart = 12.dp)
-    Column(modifier.fillMaxWidth().clip(shape).background(CompanionColor.VoidElevated)
-        .border(1.dp, CompanionColor.CardBorder, shape)
-        .then(if (padded) Modifier.padding(12.dp) else Modifier),
+    val tokens = LocalCompanionTokens.current
+    val shape = tokens.shapes.shape(tokens.shapes.medium)
+    val chrome = if (tokens.brandSignature == BrandSignature.SIGNAL)
+        Modifier.clip(shape).background(CompanionColor.VoidElevated).border(1.dp, CompanionColor.CardBorder, shape)
+        else Modifier
+    Column(modifier.fillMaxWidth().then(chrome)
+        .then(if (padded) Modifier.padding(vertical = 12.dp) else Modifier),
         verticalArrangement = if (padded) Arrangement.spacedBy(12.dp) else Arrangement.Top,
         content = content)
 }
@@ -63,10 +66,10 @@ fun PreferenceRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = CompanionType.RowTitle, color = if (enabled) CompanionColor.Text else CompanionColor.TextMute)
                 if (!summary.isNullOrBlank()) Text(summary, style = CompanionType.Caption)
-                if (large && !value.isNullOrBlank()) Text(value, style = CompanionType.Caption, color = if (selected) CompanionColor.Signal else CompanionColor.TextDim)
+                if (large && !value.isNullOrBlank()) Text(value, style = CompanionType.Caption, color = CompanionColor.TextDim)
             }
             if (!large && !value.isNullOrBlank()) Text(value, style = CompanionType.Caption,
-                color = if (selected) CompanionColor.Signal else CompanionColor.TextDim,
+                color = CompanionColor.TextDim,
                 modifier = Modifier.widthIn(max = 88.dp))
             if (onClick != null) ControlIcon(if (selected) ControlGlyph.CHECK else ControlGlyph.CHEVRON)
         }
@@ -88,7 +91,7 @@ fun PreferenceToggle(title: String, on: Boolean, onToggle: () -> Unit, modifier:
 fun SheetHeading(title: String, onClose: () -> Unit, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, closeModifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = "Back" }) { ControlIcon(ControlGlyph.BACK) }
-        Text(title, style = CompanionType.Display, modifier = Modifier.weight(1f))
+        Text(title, style = CompanionType.TitleSmall, modifier = Modifier.weight(1f))
         IconButton(onClick = onClose, modifier = closeModifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = "Close" }) {
             androidx.compose.foundation.layout.Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                 ControlIcon(ControlGlyph.CLOSE)

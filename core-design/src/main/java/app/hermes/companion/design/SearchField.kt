@@ -31,24 +31,20 @@ import androidx.compose.ui.unit.dp
 fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: String,
     modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
-    val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 8.dp, bottomStart = 8.dp)
+    val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val searchIconColor = CompanionColor.TextDim
     BasicTextField(value, onValueChange, singleLine = true,
-        textStyle = CompanionType.Label.copy(color = CompanionColor.Text, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), cursorBrush = SolidColor(CompanionColor.Signal),
+        textStyle = CompanionType.Label.copy(color = CompanionColor.Text, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), cursorBrush = SolidColor(CompanionColor.Text),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); focus.clearFocus() }),
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).onFocusChanged { focused = it.isFocused }.clip(shape)
-            .background(CompanionColor.VoidElevated).border(if (focused) 2.dp else 1.dp, if (focused) CompanionColor.Signal else CompanionColor.LineStrong, shape).semantics { contentDescription = placeholder },
+            .background(CompanionColor.VoidSurface).border(if (focused) 2.dp else 1.dp, if (focused) LocalCompanionTokens.current.colors.focus else CompanionColor.LineStrong, shape).semantics { contentDescription = placeholder },
         decorationBox = { input ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 10.dp, end = if (value.isEmpty()) 10.dp else 0.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Canvas(Modifier.size(18.dp)) {
-                    val unit = size.width / 24f
-                    drawCircle(searchIconColor, 6.5f * unit, Offset(10f * unit, 10f * unit), style = Stroke(1.8f * unit))
-                    drawLine(searchIconColor, Offset(15f * unit, 15f * unit), Offset(21f * unit, 21f * unit), 1.8f * unit, StrokeCap.Round)
-                }
+                MaterialSymbol("search", searchIconColor, size = 20.dp)
                 Box(Modifier.weight(1f).padding(vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) Text(placeholder, style = CompanionType.Label.copy(color = CompanionColor.TextMute, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

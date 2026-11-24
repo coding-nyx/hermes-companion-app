@@ -54,11 +54,11 @@ fun ComposerModelBottomSheet(
             .testTag("composer.models"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             SheetHeading("Model & reasoning", onDismiss, closeModifier = Modifier.testTag("composer.models.done"))
             GroupSurface(padded = true) {
-                Text("This conversation", style = CompanionType.Label, color = CompanionColor.Accent)
+                Text("This conversation", style = CompanionType.Label, color = CompanionColor.Text)
                 Text(panel.session.title.ifBlank { "Untitled conversation" }, style = CompanionType.Body)
-                ProtocolStatus(if (settings == null) "Model status" else "Last confirmed by Hermes",
+                StatusSummary(if (settings == null) "Model status" else "Last confirmed by Hermes",
                     settings?.model ?: if (panel.loading) "Reading model…" else "Model unavailable",
-                    tone = if (settings != null) CompanionColor.Signal else CompanionColor.TextDim)
+                    tone = if (settings != null) CompanionColor.Text else CompanionColor.TextDim)
                 settings?.provider?.takeIf(String::isNotBlank)?.let {
                     Text("Provider: $it", style = CompanionType.Caption)
                 }
@@ -121,11 +121,11 @@ fun ComposerModelBottomSheet(
 
 @Composable
 private fun ComposerSectionTab(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 7.dp, bottomStart = 7.dp)
-    Box(modifier.clip(shape).background(if (selected) CompanionColor.SignalSubtle else CompanionColor.VoidElevated)
-        .border(1.dp, if (selected) CompanionColor.Signal else CompanionColor.LineStrong, shape)
+    val shape = app.hermes.companion.design.LocalCompanionTokens.current.shapes.shape(10.dp)
+    Box(modifier.clip(shape).background(if (selected) CompanionColor.VoidSurface else CompanionColor.VoidElevated)
+        .border(1.dp, if (selected) CompanionColor.Text else CompanionColor.LineStrong, shape)
         .selectable(selected = selected, role = Role.Tab, onClick = onClick)
         .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-        Text(label, style = CompanionType.Label, color = if (selected) CompanionColor.Signal else CompanionColor.TextDim)
+        Text(label, style = CompanionType.Label, color = if (selected) CompanionColor.Text else CompanionColor.TextDim)
     }
 }

@@ -56,7 +56,7 @@ class DesignThemeRenderTest {
         var expectedOnAccent = androidx.compose.ui.graphics.Color.Unspecified
         rule.setContent { CompanionTheme {
             expectedText = CompanionColor.Text
-            expectedOnAccent = app.hermes.companion.design.LocalCompanionTokens.current.colors.onAccent
+            expectedOnAccent = app.hermes.companion.design.LocalCompanionTokens.current.colors.onAction
             Column {
             Text("Canvas text")
             Button(onClick = {}) { Text("Primary action") }

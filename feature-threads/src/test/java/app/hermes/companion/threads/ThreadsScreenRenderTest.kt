@@ -70,7 +70,7 @@ class ThreadsScreenRenderTest {
         rule.mainClock.advanceTimeBy(500)
         capture("chat-list-empty-primary-action")
         rule.onNodeWithTag("threads.new").assertIsDisplayed()
-        rule.onNodeWithTag("threads.new").assertTextContains("New chat")
+        rule.onNodeWithContentDescription("New chat").assertIsDisplayed()
         rule.onNodeWithTag("threads.newroom").assertDoesNotExist()
         rule.onNodeWithTag("threads.options").assertDoesNotExist()
     }
@@ -82,7 +82,7 @@ class ThreadsScreenRenderTest {
         rule.onNodeWithTag("threads.newroom").assertDoesNotExist()
         val action = rule.onNodeWithTag("threads.new").fetchSemanticsNode().boundsInRoot
         val filter = rule.onNodeWithTag("threads.filter").fetchSemanticsNode().boundsInRoot
-        assertTrue(action.top > filter.bottom)
+        assertTrue("New chat belongs in the top toolbar", action.bottom <= filter.top)
         rule.onNodeWithTag("threads.options").performClick()
         rule.onNodeWithText("New agent room").assertIsDisplayed().performClick()
         assertEquals(1, rooms); assertEquals(0, chats)
@@ -97,14 +97,15 @@ class ThreadsScreenRenderTest {
         rule.setContent { CompanionTheme { ThreadsScreen(sessions = many) } }
         val viewport = rule.onNodeWithTag("threads.list").fetchSemanticsNode().boundsInRoot
         val rail = rule.onNodeWithTag("threads.rail").fetchSemanticsNode().boundsInRoot
-        assertEquals("The list must continue beside the floating button, without a full-width empty footer",
+        assertEquals("The conversation list uses the remaining viewport without an action footer",
             viewport.bottom, rail.bottom, 1f)
         rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.row.chat-20"))
         rule.onNodeWithTag("threads.row.chat-20").assertIsDisplayed()
         val last = rule.onNodeWithTag("threads.row.chat-20").fetchSemanticsNode().boundsInRoot
         val action = rule.onNodeWithTag("threads.new").fetchSemanticsNode().boundsInRoot
-        assertTrue("New chat must not cover the last conversation", last.bottom <= action.top)
-        capture("chat-list-floating-action-scroll-clearance")
+        assertTrue("The final conversation is fully visible", last.bottom <= rail.bottom)
+        assertTrue("New chat must stay above the scroll viewport", action.bottom <= rail.top)
+        capture("chat-list-toolbar-action-scroll-clearance")
     }
 
     private fun capture(name: String) {
@@ -168,7 +169,7 @@ class ThreadsScreenRenderTest {
 
     @Test fun unreadConversationHasTextStatusNotOnlyAColorStripe() {
         rule.setContent { CompanionTheme { ThreadsScreen(sessions = listOf(rows.first().copy(unread = true)), nowMs = now) } }
-        rule.onNodeWithTag("threads.unread.old", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("Unread")
+        rule.onNodeWithTag("threads.unread.old", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("1 new")
         capture("chat-list-unread-state")
     }
 
@@ -327,7 +328,7 @@ class ThreadsScreenRenderTest {
             }
         }
         rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.row.arch"))
-        rule.onNodeWithTag("threads.archived.arch", useUnmergedTree = true).assertTextEquals(" · ARCHIVED")
+        rule.onNodeWithTag("threads.archived.arch", useUnmergedTree = true).assertTextEquals("Archived")
         rule.onNodeWithTag("threads.filter.menu").performClick()
         rule.onNodeWithTag("threads.filter.telegram").performClick()
         assertEquals(listOf("old", "arch"), tagsWithPrefix("threads.row."))

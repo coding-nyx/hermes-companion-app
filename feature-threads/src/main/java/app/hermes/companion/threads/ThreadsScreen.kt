@@ -1,5 +1,6 @@
 package app.hermes.companion.threads
 
+import app.hermes.companion.design.*
 import app.hermes.companion.design.ActionText
 
 import androidx.compose.foundation.background
@@ -27,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -36,7 +36,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
@@ -115,8 +114,6 @@ fun ThreadsScreen(
     showToolbar: Boolean = true,
     displayTitle: (SessionRef) -> String = { it.title.ifBlank { it.id } },
 ) {
-    val density = LocalDensity.current
-    var createHeight by remember { mutableStateOf(56.dp) }
     var query by rememberSaveable { mutableStateOf("") }
     // TELEGRAM is a pure view filter (screen-local, like the text filter); ARCHIVED changes the host query.
     var telegramOnly by rememberSaveable { mutableStateOf(false) }
@@ -139,6 +136,7 @@ fun ThreadsScreen(
                 loading = loading,
                 activeProfileId = activeProfileId,
                 onNewRoom = onNewRoom,
+                onNew = onNew,
                 roomsAvailable = roomsAvailable,
                 onRefresh = onRefresh,
             )
@@ -152,11 +150,11 @@ fun ThreadsScreen(
                             Text("Continue unsent draft", style = CompanionType.RowTitle, color = CompanionColor.Text)
                             Text("Saved for this host and profile", style = CompanionType.Caption, color = CompanionColor.TextDim)
                         }
-                        ControlIcon(ControlGlyph.CHEVRON, color = CompanionColor.Signal)
+                        ControlIcon(ControlGlyph.CHEVRON, color = CompanionColor.TextDim)
                     }
                 }
             }
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = CompanionSpace.Page, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 app.hermes.companion.design.SearchField(query, { query = it }, placeholder = "Search conversations",
                     modifier = Modifier.fillMaxWidth().testTag("threads.filter"))
             }
@@ -178,14 +176,14 @@ fun ThreadsScreen(
                     actionLabel = if (onRetry != null) "Retry" else null, onAction = onRetry)
             }
             if (loading) {
-                FetchRow(label = "LOADING THREADS", modifier = Modifier.testTag("threads.loading"))
+                FetchRow(label = "Loading conversations…", modifier = Modifier.testTag("threads.loading"))
             }
             if (sessions.isEmpty() && !loading && !showRooms) {
                 val failed = !error.isNullOrBlank()
                 FetchPane(
                     label = if (failed) "Couldn’t load conversations" else "No conversations yet",
                     hint = if (failed) error else activeProfileId?.takeIf { it.isNotBlank() }?.let { "Start a new chat with $it." } ?: "Start a new chat to begin.",
-                    retryLabel = if (failed) "RETRY" else null,
+                    retryLabel = if (failed) "Retry" else null,
                     onRetry = if (failed) onRetry else null,
                     modifier = Modifier
                         .weight(1f)
@@ -200,7 +198,7 @@ fun ThreadsScreen(
             if (filtered.isEmpty() && !showRooms) {
                 FetchPane(
                     label = "No matching conversations",
-                    hint = "// " + listOfNotNull(
+                    hint = listOfNotNull(
                         if (telegramOnly) "telegram" else null,
                         query.trim().ifBlank { null },
                     ).joinToString(" · "),
@@ -214,9 +212,9 @@ fun ThreadsScreen(
                 return@Column
             }
             val rail = railItems(filtered, sort, nowMs)
-            // Reserve scrollable space for the floating action, not a full-width footer.
+            // Creation lives in the toolbar, leaving the complete list viewport unobstructed.
             LazyColumn(modifier = Modifier.weight(1f).testTag("threads.rail"),
-                contentPadding = PaddingValues(bottom = createHeight + 32.dp)) {
+                contentPadding = PaddingValues(bottom = CompanionSpace.Page)) {
                 if (showRooms) item(key = "room-list") {
                     RoomsSection(rooms, roomsLoading, roomsError, unreadRooms, nowMs, onOpenRoom, onDeleteRoom)
                 }
@@ -249,19 +247,7 @@ fun ThreadsScreen(
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = onNew,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("threads.new")
-                .onSizeChanged { createHeight = with(density) { it.height.toDp() } }
-                .semantics { contentDescription = "New chat" },
-            containerColor = CompanionColor.Signal,
-            contentColor = CompanionColor.Void,
-            shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 12.dp, bottomStart = 12.dp),
-        ) {
-            ControlIcon(ControlGlyph.PLUS, color = CompanionColor.Void)
-            Spacer(Modifier.width(12.dp))
-            Text("New chat", style = androidx.compose.material3.MaterialTheme.typography.labelLarge, color = CompanionColor.Void)
-        }
+
     }
 }
 
@@ -301,55 +287,37 @@ private fun Toolbar(
     loading: Boolean,
     activeProfileId: String?,
     onNewRoom: () -> Unit,
+    onNew: () -> Unit,
     roomsAvailable: Boolean,
     onRefresh: (() -> Unit)?,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Lg),
-    ) {
-        Column(Modifier.weight(1f).padding(vertical = CompanionSpace.Sm)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
-                Text("Chats", style = CompanionType.Display, color = CompanionColor.Text)
-                Text(
-                    text = if (filtering) "$shown/$total" else total.toString(),
-                    style = CompanionType.Caption.copy(color = CompanionColor.Signal),
-                    modifier = Modifier.testTag("threads.count"),
-                )
-            }
-            activeProfileId?.takeIf { it.isNotBlank() }?.let {
-                Text("Agent · $it", style = CompanionType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("threads.profile"))
-            }
-        }
-        if (onRefresh != null) {
-            Box(
-                modifier = Modifier.size(48.dp).clip(CircleShape)
-                    .heightIn(min = 48.dp).clickable(enabled = !loading, role = Role.Button, onClick = onRefresh)
-                    .semantics { contentDescription = "Refresh conversations" }
-                    .testTag("threads.refresh"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("↻", style = CompanionType.Caption.copy(
-                    color = if (loading) CompanionColor.TextMute else CompanionColor.Signal))
-            }
+    PageToolbar("Chats", activeProfileId?.takeIf { it.isNotBlank() }?.let { "Agent · $it" }.orEmpty(),
+        titleModifier = Modifier.testTag("threads.profile"), actions = {
+        Text(if (filtering) "$shown/$total" else total.toString(), style = CompanionType.Caption,
+            modifier = Modifier.testTag("threads.count"))
+        if (onRefresh != null) androidx.compose.material3.IconButton(onClick = onRefresh, enabled = !loading,
+            modifier = Modifier.testTag("threads.refresh").semantics { contentDescription = "Refresh conversations" }) {
+            ControlIcon(ControlGlyph.REFRESH)
         }
         if (roomsAvailable) {
             var menuOpen by remember { mutableStateOf(false) }
             Box {
-                ActionButton("Rooms +", { menuOpen = true },
-                    modifier = Modifier.semantics { contentDescription = "Agent room options" }.testTag("threads.options"))
+                androidx.compose.material3.IconButton(onClick = { menuOpen = true },
+                    modifier = Modifier.semantics { contentDescription = "Agent room options" }.testTag("threads.options")) {
+                    ControlIcon(ControlGlyph.MORE)
+                }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false },
                     containerColor = CompanionColor.VoidElevated) {
-                    DropdownMenuItem(
-                        text = { Text("New agent room", color = CompanionColor.Text) },
-                        modifier = Modifier.testTag("threads.newroom"),
-                        onClick = { menuOpen = false; onNewRoom() },
-                    )
+                    DropdownMenuItem(text = { Text("New agent room", color = CompanionColor.Text) },
+                        modifier = Modifier.testTag("threads.newroom"), onClick = { menuOpen = false; onNewRoom() })
                 }
             }
         }
-    }
+        androidx.compose.material3.IconButton(onClick = onNew,
+            modifier = Modifier.testTag("threads.new").semantics { contentDescription = "New chat" }) {
+            ControlIcon(ControlGlyph.PLUS, color = CompanionColor.Text)
+        }
+    })
 }
 
 /** Sort and source controls share one baseline; menus keep the conversation list in view. */
@@ -362,7 +330,7 @@ private fun SortRow(
 ) {
     var sorting by remember { mutableStateOf(false) }
     var filtering by remember { mutableStateOf(false) }
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("threads.sort"),
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page).testTag("threads.sort"),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
             app.hermes.companion.design.ActionButton(
@@ -401,7 +369,7 @@ private fun SortRow(
 private fun GroupHeader(label: String) {
     Text(
         text = label.lowercase().replaceFirstChar(Char::titlecase),
-        style = CompanionType.Title,
+        style = CompanionType.Caption.copy(fontWeight = FontWeight.SemiBold),
         modifier = Modifier
             .fillMaxWidth()
             .background(CompanionColor.Void)
@@ -423,105 +391,59 @@ private fun ThreadRow(
     onOpen: (SessionRef) -> Unit,
     onDeleteRequest: (SessionRef) -> Unit,
 ) {
-    val largeText = LocalDensity.current.fontScale >= 1.5f
+    val largeText = LocalDensity.current.fontScale >= 1.3f
     val meta = buildList {
         if (session.messageCount > 0) add("${session.messageCount} msgs")
         if (session.source.isNotBlank()) add(session.source.lowercase())
-        if (session.pinned) add("pinned")
     }.joinToString(" · ")
-    val cardShape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 12.dp, bottomStart = 12.dp)
     var optionsOpen by remember(session.id) { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
-            .clip(cardShape)
-            .background(CompanionColor.VoidElevated)
-            .border(1.dp, if (session.unread) CompanionColor.Signal.copy(alpha = .6f) else CompanionColor.CardBorder, cardShape)
-            .combinedClickable(role = Role.Button, onClick = { onOpen(session) },
-                onLongClickLabel = "Request conversation deletion", onLongClick = { onDeleteRequest(session) })
-            .padding(start = CompanionSpace.Md, top = CompanionSpace.Md, bottom = CompanionSpace.Md)
-            .testTag("threads.row.${session.id}")
-            .semantics { stateDescription = listOfNotNull(if (session.unread) "Unread" else "Read", if (session.archived) "Archived" else if (session.ended) "Ended" else null).joinToString(", ") },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .padding(end = CompanionSpace.Sm)
-                .width(3.dp)
-                .height(if (meta.isNotBlank()) 32.dp else 18.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(if (session.unread) CompanionColor.Signal else CompanionColor.Line),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = CompanionType.Body.copy(
-                    color = CompanionColor.Text,
-                    fontWeight = if (session.unread) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                maxLines = if (largeText) 3 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (session.unread) Text("Unread", style = CompanionType.Caption, color = CompanionColor.Signal,
-                modifier = Modifier.testTag("threads.unread.${session.id}"))
-            if (meta.isNotBlank() || session.ended || session.archived) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (meta.isNotBlank()) {
-                        Text(
-                            text = meta,
-                            style = CompanionType.Caption,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false).testTag("threads.meta.${session.id}"),
-                        )
-                    }
-                    if (session.archived) {
-                        Text(
-                            text = if (meta.isNotBlank()) " · ARCHIVED" else "ARCHIVED",
-                            style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.testTag("threads.archived.${session.id}"),
-                        )
-                    } else if (session.ended) {
-                        Text(
-                            text = if (meta.isNotBlank()) " · ENDED" else "ENDED",
-                            style = CompanionType.Caption.copy(color = CompanionColor.Warn),
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.testTag("threads.ended.${session.id}"),
-                        )
-                    }
-                }
-            }
-            if (largeText && stamp.isNotBlank()) Text(stamp, style = CompanionType.Caption,
-                modifier = Modifier.testTag("threads.time.${session.id}"))
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp)
+        .combinedClickable(role = Role.Button, onClick = { onOpen(session) },
+            onLongClickLabel = "Request conversation deletion", onLongClick = { onDeleteRequest(session) })
+        .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Md)
+        .testTag("threads.row.${session.id}")
+        .semantics { stateDescription = listOfNotNull(if (session.unread) "Unread, 1 new" else "Read", if (session.archived) "Archived" else if (session.ended) "Ended" else null).joinToString(", ") },
+        verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(32.dp).background(CompanionColor.VoidSurface, LocalCompanionTokens.current.shapes.shape(8.dp))
+            .border(1.dp, CompanionColor.Line, LocalCompanionTokens.current.shapes.shape(8.dp)), contentAlignment = Alignment.Center) {
+            Text(title.take(1).uppercase(), style = CompanionType.RowTitle)
         }
-        if (!largeText && stamp.isNotBlank()) {
-            Text(
-                text = stamp,
-                style = CompanionType.Caption.copy(
-                    color = if (session.unread) CompanionColor.Signal else CompanionColor.TextMute,
-                ),
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier
-                    .padding(start = CompanionSpace.Sm)
-                    .testTag("threads.time.${session.id}"),
-            )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = CompanionType.RowTitle.copy(fontWeight = if (session.unread) FontWeight.Bold else FontWeight.SemiBold),
+                    modifier = Modifier.weight(1f, fill = false))
+                if (session.unread) Box(Modifier.size(6.dp).background(CompanionColor.Signal, CircleShape))
+            }
+            if (meta.isNotBlank()) Text(meta, style = CompanionType.Secondary,
+                color = if (session.unread) CompanionColor.Text else CompanionColor.TextDim,
+                modifier = Modifier.testTag("threads.meta.${session.id}"))
+            if (session.archived) Text("Archived", style = CompanionType.Caption, modifier = Modifier.testTag("threads.archived.${session.id}"))
+            else if (session.ended) Text("Ended", style = CompanionType.Caption, modifier = Modifier.testTag("threads.ended.${session.id}"))
+            if (largeText) {
+                if (stamp.isNotBlank()) Text(stamp, style = CompanionType.Caption, modifier = Modifier.testTag("threads.time.${session.id}"))
+                if (session.unread) UnreadCount(Modifier.testTag("threads.unread.${session.id}"))
+            }
+        }
+        if (!largeText) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (stamp.isNotBlank()) Text(stamp, style = CompanionType.Caption, modifier = Modifier.testTag("threads.time.${session.id}"))
+            if (session.unread) UnreadCount(Modifier.testTag("threads.unread.${session.id}"))
         }
         Box {
             androidx.compose.material3.IconButton(onClick = { optionsOpen = true },
-                modifier = Modifier.testTag("threads.actions.${session.id}").semantics {
-                    contentDescription = "Actions for $title"
-                }) { ControlIcon(ControlGlyph.MORE) }
+                modifier = Modifier.testTag("threads.actions.${session.id}").semantics { contentDescription = "Actions for $title" }) { ControlIcon(ControlGlyph.MORE) }
             DropdownMenu(optionsOpen, { optionsOpen = false }, containerColor = CompanionColor.VoidElevated) {
                 DropdownMenuItem(text = { Text("Delete conversation", color = CompanionColor.Danger) },
                     onClick = { optionsOpen = false; onDeleteRequest(session) }, modifier = Modifier.testTag("threads.delete.request.${session.id}"))
             }
         }
     }
+    Hairline()
+}
+
+@Composable
+private fun UnreadCount(modifier: Modifier = Modifier) {
+    Text("1 new", style = CompanionType.Caption.copy(fontWeight = FontWeight.SemiBold), color = CompanionColor.Signal,
+        modifier = modifier.background(CompanionColor.SignalDim, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
 }
 
 /** ROOMS rail: title, participant glyphs, live dot while a turn runs. Long-press deletes. */
@@ -543,7 +465,7 @@ private fun RoomsSection(
             modifier = Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
         )
         if (loading && rooms.isEmpty()) {
-            FetchRow(label = "LOADING ROOMS", modifier = Modifier.testTag("threads.rooms.loading"))
+            FetchRow(label = "Loading rooms…", modifier = Modifier.testTag("threads.rooms.loading"))
         }
         if (!error.isNullOrBlank()) {
             Text(
@@ -556,39 +478,29 @@ private fun RoomsSection(
         }
         rooms.forEach { room ->
             val isUnread = room.id in unread
-            val roomShape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 12.dp, bottomStart = 12.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
-                    .clip(roomShape)
-                    .background(CompanionColor.VoidSurface)
-                    .border(1.dp, CompanionColor.CardBorder, roomShape)
+                    .heightIn(min = 72.dp)
                     .semantics { stateDescription = listOfNotNull(if (isUnread) "Unread" else null, if (room.busy) "Agent speaking" else room.state).joinToString(", ") }
                     .combinedClickable(role = Role.Button, onClick = { onOpen(room) }, onLongClick = { onDelete(room) })
-                    .padding(CompanionSpace.Md)
+                    .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Md)
                     .testTag("threads.room.${room.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier
-                        .padding(end = CompanionSpace.Sm)
-                        .width(3.dp)
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(if (room.busy || isUnread) CompanionColor.Signal else CompanionColor.SignalDim),
-                )
+                Box(Modifier.padding(end = 12.dp).size(32.dp).background(CompanionColor.VoidSurface,
+                    LocalCompanionTokens.current.shapes.shape(8.dp)), contentAlignment = Alignment.Center) {
+                    StudioSymbol("groups", color = CompanionColor.Text)
+                }
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                         Text(
                             text = room.title,
-                            style = CompanionType.Body.copy(color = if (isUnread || room.busy) CompanionColor.Text else CompanionColor.TextDim),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            style = CompanionType.RowTitle.copy(fontWeight = if (isUnread) FontWeight.Bold else FontWeight.SemiBold),
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         if (isUnread) {
-                            Box(Modifier.size(6.dp).background(CompanionColor.Signal).testTag("threads.room.unread.${room.id}"))
+                            UnreadCount(Modifier.testTag("threads.room.unread.${room.id}"))
                         }
                     }
                     val preview = when {
@@ -598,16 +510,14 @@ private fun RoomsSection(
                     }
                     Text(
                         text = preview,
-                        style = CompanionType.Caption,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        style = CompanionType.Secondary.copy(color = if (isUnread) CompanionColor.Text else CompanionColor.TextDim),
                         modifier = Modifier.testTag("threads.room.preview.${room.id}"),
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                if (LocalDensity.current.fontScale < 1.3f) Column(horizontalAlignment = Alignment.End) {
                     Text(
                         text = room.participants.joinToString(" ") { it.glyph },
-                        style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+                        style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
                         maxLines = 1,
                         softWrap = false,
                     )

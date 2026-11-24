@@ -26,11 +26,11 @@ internal fun ProfileChoice(
     enabled: Boolean = true,
     switching: Boolean = false,
 ) {
-    val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 10.dp, bottomStart = 10.dp)
+    val shape = app.hermes.companion.design.LocalCompanionTokens.current.shapes.shape(10.dp)
     Row(
         modifier.fillMaxWidth().heightIn(min = 64.dp).clip(shape)
-            .background(if (selected) CompanionColor.AccentDim else CompanionColor.VoidElevated)
-            .border(1.dp, if (selected) CompanionColor.Accent else CompanionColor.LineStrong, shape)
+            .background(if (selected) CompanionColor.VoidSurface else CompanionColor.VoidElevated)
+            .border(1.dp, if (selected) CompanionColor.Text else CompanionColor.LineStrong, shape)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
             .semantics { stateDescription = if (selected) "Current agent profile" else "Available agent profile" }
             .padding(16.dp),
@@ -40,14 +40,14 @@ internal fun ProfileChoice(
         ProfileGlyph(code = profile.glyph, selected = selected)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(profile.displayName, style = CompanionType.RowTitle,
-                color = if (selected) CompanionColor.Accent else CompanionColor.Text)
+                color = CompanionColor.Text)
             Text(buildList {
                 add(profile.id)
                 if (profile.model.isNotBlank()) add(profile.model.substringAfterLast("/"))
                 add("${profile.sessionCount} conversations")
             }.joinToString(" · "), style = CompanionType.Caption)
-            if (selected) Text(if (switching) "Switching…" else "Current agent", style = CompanionType.Caption, color = CompanionColor.Accent)
+            if (selected) Text(if (switching) "Switching…" else "Current agent", style = CompanionType.Caption, color = CompanionColor.Text)
         }
-        if (selected) ControlIcon(ControlGlyph.CHECK, color = CompanionColor.Accent)
+        if (selected) ControlIcon(ControlGlyph.CHECK, color = CompanionColor.Text)
     }
 }

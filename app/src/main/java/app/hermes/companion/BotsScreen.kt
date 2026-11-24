@@ -56,7 +56,7 @@ fun BotsScreen(
     var showHidden by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("All") }
-    val selectionColor = CompanionColor.Signal
+    val selectionColor = CompanionColor.Text
     var options by remember { mutableStateOf(false) }
     var newMenu by remember { mutableStateOf(false) }
     var rename by remember(state.selected?.group?.id) { mutableStateOf(false) }
@@ -98,9 +98,9 @@ fun BotsScreen(
                     }
                 }
             })
-        if (!state.unsupported) state.error?.let { Text(it, color = CompanionColor.Warn, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("bots.error")) }
+        if (!state.unsupported) state.error?.let { Text(it, color = CompanionColor.Warn, modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = 8.dp).testTag("bots.error")) }
         if (state.selected == null && state.unsupported) {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).testTag("bots.unsupported"),
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(CompanionSpace.Page).testTag("bots.unsupported"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Bots unavailable on this gateway", style = CompanionType.Title)
                 Text(state.error ?: "Connect to a native Hermes dashboard to use bots and group chats.", style = CompanionType.Body, color = CompanionColor.TextDim)
@@ -111,15 +111,15 @@ fun BotsScreen(
                 }
             }
         } else if (state.selected == null) {
-            SearchField(query, { query = it }, placeholder = "Search bots and groups", modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("bots.search"))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).horizontalScroll(rememberScrollState())) {
+            SearchField(query, { query = it }, placeholder = "Search bots and groups", modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = 4.dp).testTag("bots.search"))
+            Row(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page).horizontalScroll(rememberScrollState())) {
                 listOf("All", "Bots", "Groups").forEach { label ->
                     val count = when (label) { "Bots" -> state.bots.count { showHidden || !it.hidden }; "Groups" -> state.groups.size; else -> state.bots.count { showHidden || !it.hidden } + state.groups.size }
-                    Column(Modifier.widthIn(min = 64.dp).height(if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) 56.dp else 48.dp).testTag("bots.filter.${label.lowercase()}")
+                    Column(Modifier.widthIn(min = 64.dp).heightIn(min = 48.dp).testTag("bots.filter.${label.lowercase()}")
                         .drawBehind { if (filter == label) drawLine(selectionColor, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx()) }
                         .clickable(role = Role.Tab) { filter = label }.semantics { this.selected = filter == label },
                         verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
                             Text("$label $count", style = CompanionType.Label, color = if (filter == label) CompanionColor.Text else CompanionColor.TextDim)
                         }
                     }
@@ -128,10 +128,10 @@ fun BotsScreen(
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("bots.loading"))
             HorizontalDivider(color = CompanionColor.Line)
             LazyColumn(Modifier.weight(1f).testTag("bots.list"), contentPadding = PaddingValues(bottom = 12.dp)) {
-                state.groupError?.let { item { Text(it, style = CompanionType.Caption, color = CompanionColor.Warn, modifier = Modifier.padding(16.dp)) } }
-                if (state.capabilities != null && !state.capabilities.driver) item { Text("Group worker unavailable. Existing conversations are still readable.", style = CompanionType.Caption, modifier = Modifier.padding(16.dp)) }
+                state.groupError?.let { item { Text(it, style = CompanionType.Caption, color = CompanionColor.Warn, modifier = Modifier.padding(CompanionSpace.Page)) } }
+                if (state.capabilities != null && !state.capabilities.driver) item { Text("Group worker unavailable. Existing conversations are still readable.", style = CompanionType.Caption, modifier = Modifier.padding(CompanionSpace.Page)) }
                 items(state.pending.filter { it.kind == "create-group" }, key = { "pending:${it.id}" }) { op ->
-                    Column(Modifier.padding(16.dp)) {
+                    Column(Modifier.padding(CompanionSpace.Page)) {
                         Text("Check group creation: ${op.text}")
                         TextButton(onClick = { onRecover(op) }, enabled = !busy) { Text("Check / recover") }
                     }
@@ -141,10 +141,10 @@ fun BotsScreen(
                     if (groups.isNotEmpty() || filter == "Groups") item { BotSectionLabel("Group chats", groups.size) }
                     items(groups, key = { "group:${it.id}" }) { group ->
                         ConversationRow(group.name, group.members.joinToString { it.name }, group.id, true,
-                            Modifier.testTag("bots.group.${group.id}"), enabled = !busy, onClick = { onOpenGroup(group) })
+                            Modifier.testTag("bots.group.${group.id}"), meta = "Group · ${group.members.size}", enabled = !busy, onClick = { onOpenGroup(group) })
                     }
                     if (filter == "Groups" && groups.isEmpty()) item {
-                        Text(if (query.isBlank()) "Create a group to bring 2–6 bots into one conversation." else "No matching groups", style = CompanionType.Caption, modifier = Modifier.padding(16.dp))
+                        Text(if (query.isBlank()) "Create a group to bring 2–6 bots into one conversation." else "No matching groups", style = CompanionType.Caption, modifier = Modifier.padding(CompanionSpace.Page))
                     }
                 }
                 if (filter != "Groups") {
@@ -155,7 +155,7 @@ fun BotsScreen(
                         var editMenu by remember { mutableStateOf(false) }
                         ConversationRow(bot.title, bot.preview.ifBlank { bot.description }.ifBlank { "@${if (bot.owner.profile == "default") "hermes" else bot.owner.profile} · ${bot.model.ifBlank { "Profile model" }}" },
                             bot.owner.profile, false, Modifier.testTag("bots.open.${bot.owner.profile}"),
-                            enabled = !busy, onClick = { onOpenBot(bot) }, trailing = {
+                            meta = hostName, enabled = !busy, onClick = { onOpenBot(bot) }, trailing = {
                                 Box {
                                     IconButton(onClick = { editMenu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "Options for ${bot.title}" }) { ControlIcon(ControlGlyph.MORE) }
                                     DropdownMenu(editMenu, { editMenu = false }, containerColor = CompanionColor.VoidElevated) {
@@ -164,7 +164,7 @@ fun BotsScreen(
                                 }
                             })
                     }
-                    if (bots.isEmpty() && !state.loading) item { Text(if (query.isBlank()) "Create your first bot with +" else "No matching bots", style = CompanionType.Caption, modifier = Modifier.padding(16.dp)) }
+                    if (bots.isEmpty() && !state.loading) item { Text(if (query.isBlank()) "Create your first bot with +" else "No matching bots", style = CompanionType.Caption, modifier = Modifier.padding(CompanionSpace.Page)) }
                 }
             }
         } else {
@@ -181,7 +181,7 @@ fun BotsScreen(
                             val names = app.hermes.companion.domain.ChatNames.profiles(state.owner?.origin, emptyList(), state.bots)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(app.hermes.companion.domain.ChatNames.groupSpeaker(event, snapshot.group, names),
-                                style = CompanionType.Caption.copy(color = if (event.kind == "message.user") CompanionColor.TextDim else CompanionColor.Signal),
+                                style = CompanionType.Meta.copy(color = CompanionColor.TextDim),
                                 modifier = Modifier.weight(1f).padding(bottom = 4.dp).testTag("bots.event.speaker.${event.sequence}"))
                             if (event.thread.isNotBlank()) IconButton(onClick = { onReply(event.thread) },
                                 modifier = Modifier.size(48.dp).semantics { contentDescription = "Reply in thread" }) { ControlIcon(ControlGlyph.REPLY) }
@@ -212,7 +212,7 @@ fun BotsScreen(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 snapshot.group.members.forEach { member -> TextButton(onClick = { onMention(member.handle) }) { Text("@${member.handle}") } }
             }
-            if (state.replyThread != null) Row(Modifier.padding(horizontal = 16.dp)) {
+            if (state.replyThread != null) Row(Modifier.padding(horizontal = CompanionSpace.Page)) {
                 Text("Replying in thread", modifier = Modifier.weight(1f)); TextButton(onClick = { onReply(null) }) { Text("New topic") }
             }
             Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -241,51 +241,41 @@ fun BotsScreen(
 
 @Composable
 private fun BotSectionLabel(label: String, count: Int) {
-    Text("$label · $count", style = CompanionType.Caption, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    Text("$label · $count", style = CompanionType.Caption, modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = 8.dp))
 }
 
 @Composable
 private fun ConversationRow(title: String, preview: String, identity: String, group: Boolean,
-    modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit, trailing: (@Composable () -> Unit)? = null) {
-    val lines = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) 2 else 1
-    Row(modifier.fillMaxWidth().heightIn(min = 68.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+    modifier: Modifier = Modifier, enabled: Boolean = true, meta: String = "", onClick: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null) {
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+    Row(modifier.fillMaxWidth().heightIn(min = 66.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(horizontal = CompanionSpace.Page, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        BotAvatar(identity, group)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = CompanionType.RowTitle, maxLines = lines, overflow = TextOverflow.Ellipsis)
-            Text(preview, style = CompanionType.Label.copy(color = CompanionColor.TextDim, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), maxLines = lines, overflow = TextOverflow.Ellipsis)
+        BotAvatar(title, group)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (largeText) {
+                Text(title, style = CompanionType.RowTitle)
+                if (meta.isNotBlank()) Text(meta, style = CompanionType.Caption)
+            } else Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, style = CompanionType.RowTitle, modifier = Modifier.weight(1f))
+                if (meta.isNotBlank()) Text(meta, style = CompanionType.Caption)
+            }
+            Text(preview, style = CompanionType.Secondary, color = CompanionColor.TextDim)
         }
         trailing?.invoke()
     }
-    HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp), color = CompanionColor.Line.copy(alpha = 0.5f))
+    HorizontalDivider(color = CompanionColor.Line)
 }
 
-/** Locally drawn avatars remain visible offline and do not expose a host token to image loaders. */
+/** Offline avatars use neutral initials and the shared group symbol. */
 @Composable
 internal fun BotAvatar(identity: String, group: Boolean, small: Boolean = false) {
-    val dark = app.hermes.companion.design.LocalCompanionTokens.current.dark
-    val colors = listOf(CompanionColor.Signal, CompanionColor.Accent,
-        if (dark) Color(0xFFE9AC74) else Color(0xFF9A4F12),
-        if (dark) Color(0xFF79C6A5) else Color(0xFF247150))
-    val color = if (group) CompanionColor.Accent else colors[(identity.hashCode() and Int.MAX_VALUE) % colors.size]
-    Box(Modifier.size(if (small) 26.dp else 40.dp).clip(CircleShape).background(color.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(if (small) 22.dp else 26.dp)) {
-            val u = size.width / 24f
-            val stroke = Stroke(1.7f * u, cap = StrokeCap.Round)
-            fun line(x: Float, y: Float, xx: Float, yy: Float) = drawLine(color, Offset(x*u, y*u), Offset(xx*u, yy*u), 1.7f*u, StrokeCap.Round)
-            if (group) {
-                drawCircle(color, 3f*u, Offset(9f*u, 8f*u), style = stroke)
-                drawCircle(color, 2.6f*u, Offset(17f*u, 9f*u), style = stroke)
-                drawArc(color, 180f, 180f, false, Offset(2f*u, 14f*u), Size(14f*u, 12f*u), style = stroke)
-                drawArc(color, 235f, 125f, false, Offset(12f*u, 15f*u), Size(10f*u, 10f*u), style = stroke)
-            } else {
-                drawRoundRect(color, Offset(4f*u, 7f*u), Size(16f*u, 13f*u), androidx.compose.ui.geometry.CornerRadius(4f*u), style = stroke)
-                line(12f, 3f, 12f, 7f); drawCircle(color, 1.4f*u, Offset(12f*u, 3f*u))
-                drawCircle(color, 1.4f*u, Offset(8.5f*u, 12f*u)); drawCircle(color, 1.4f*u, Offset(15.5f*u, 12f*u))
-                line(9f, 16f, 15f, 16f)
-            }
-        }
+    val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small)
+    Box(Modifier.size(if (small) 28.dp else 36.dp).clip(shape).background(CompanionColor.VoidSurface),
+        contentAlignment = Alignment.Center) {
+        if (group) MaterialSymbol("groups", CompanionColor.Text)
+        else Text(identity.firstOrNull()?.uppercase() ?: "?", style = CompanionType.RowTitle, color = CompanionColor.Text)
     }
 }
 
@@ -302,7 +292,7 @@ private fun BotEditor(bot: NativeBot?, busy: Boolean, error: String?, onDismiss:
     var advanced by rememberSaveable { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, containerColor = CompanionColor.VoidElevated,
         contentColor = CompanionColor.Text, dragHandle = null, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().background(CompanionColor.VoidElevated).testTag("bots.editor.sheet").navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().background(CompanionColor.VoidElevated).testTag("bots.editor.sheet").navigationBarsPadding().verticalScroll(rememberScrollState()).padding(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SheetHeading(if (bot == null) "New bot" else "Edit bot", { if (!busy) onDismiss() })
             Text("Bots keep their own configuration and memory on this gateway.", style = CompanionType.Caption)
             if (bot == null) BotField("Profile name", profile, { profile = it }, "bots.editor.profile")
@@ -364,7 +354,7 @@ private fun GroupEditor(state: BotModeState, onDismiss: () -> Unit, onCreate: (S
             }
             HorizontalDivider(color = CompanionColor.Line)
             ActionButton("Create group", { onCreate(name, selected.map { it.owner.profile }) }, enabled = selected.size in 2..6 && state.capabilities?.canCreate == true && state.busy.isEmpty(),
-                kind = ActionKind.PRIMARY, modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("bots.group.confirm"))
+                kind = ActionKind.PRIMARY, modifier = Modifier.fillMaxWidth().padding(CompanionSpace.Page).testTag("bots.group.confirm"))
         }
     }
 }

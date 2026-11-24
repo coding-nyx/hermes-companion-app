@@ -71,7 +71,7 @@ fun CodeReviewScreen(
             .background(CompanionColor.Void)
             .testTag("review.screen"),
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+        Row(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Branch", style = CompanionType.Caption)
@@ -93,13 +93,13 @@ fun CodeReviewScreen(
             Text(
                 text = "Staged · ${status?.stagedFiles?.size ?: 0}",
                 style = CompanionType.Caption.copy(
-                    color = if ((status?.stagedFiles?.size ?: 0) > 0) CompanionColor.Signal else CompanionColor.TextDim,
+                    color = if ((status?.stagedFiles?.size ?: 0) > 0) CompanionColor.Text else CompanionColor.TextDim,
                 ),
             )
             Text(
                 text = "Modified · ${status?.modifiedFiles?.size ?: 0}",
                 style = CompanionType.Caption.copy(
-                    color = if ((status?.modifiedFiles?.size ?: 0) > 0) CompanionColor.Warn else CompanionColor.TextDim,
+                    color = if ((status?.modifiedFiles?.size ?: 0) > 0) CompanionColor.Text else CompanionColor.TextDim,
                 ),
             )
             Text(
@@ -150,15 +150,15 @@ fun CodeReviewScreen(
                 ) {
                     if (isLoading && diff.rawDiff.isBlank()) {
                         FetchPane(
-                            label = "LOADING DIFF",
-                            hint = "// handshake",
+                            label = "Loading diff…",
+                            hint = "Reading changes from the host.",
                             scanning = true,
                             modifier = Modifier.testTag("review.diff.loading"),
                         )
                     } else if (diff.rawDiff.isBlank()) {
                         FetchPane(
-                            label = "NO DIFF CHANGES",
-                            hint = "// idle",
+                            label = "No diff changes",
+                            hint = "There are no changes to show.",
                             modifier = Modifier.testTag("review.diff.empty"),
                         )
                     } else {
@@ -166,7 +166,7 @@ fun CodeReviewScreen(
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
                             items(lines) { line ->
                                 val color = when {
-                                    line.startsWith("+") && !line.startsWith("+++") -> CompanionColor.Signal
+                                    line.startsWith("+") && !line.startsWith("+++") -> CompanionColor.Text
                                     line.startsWith("-") && !line.startsWith("---") -> CompanionColor.Danger
                                     line.startsWith("@@") -> CompanionColor.Warn
                                     else -> CompanionColor.TextDim
@@ -182,8 +182,8 @@ fun CodeReviewScreen(
             }
         } else if (isLoading && status == null) {
             FetchPane(
-                label = "SYNCING WORKING TREE",
-                hint = "// handshake",
+                label = "Reading working tree…",
+                hint = "Reading changes from the host.",
                 scanning = true,
                 modifier = Modifier
                     .weight(1f)
@@ -194,7 +194,7 @@ fun CodeReviewScreen(
                 status?.modifiedFiles.isNullOrEmpty() &&
                 status?.untrackedFiles.isNullOrEmpty()
             if (isLoading) {
-                FetchRow(label = "SYNCING", modifier = Modifier.testTag("review.loading"))
+                FetchRow(label = "Reading changes…", modifier = Modifier.testTag("review.loading"))
             }
             if (treeEmpty && !isLoading) {
                 FetchPane(
@@ -209,7 +209,7 @@ fun CodeReviewScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
+                    .padding(horizontal = CompanionSpace.Page),
             ) {
 
                 if (!status?.stagedFiles.isNullOrEmpty()) {
@@ -224,8 +224,8 @@ fun CodeReviewScreen(
                     items(status?.stagedFiles.orEmpty()) { file ->
                         FileRow(
                             file = file,
-                            statusColor = CompanionColor.Signal,
-                            actionLabel = "UNSTAGE",
+                            statusColor = CompanionColor.Text,
+                            actionLabel = "Unstage",
                             onAction = { onStageFile(file, false) },
                             onClick = { onSelectFile(file) },
                         )
@@ -245,7 +245,7 @@ fun CodeReviewScreen(
                         FileRow(
                             file = file,
                             statusColor = CompanionColor.Warn,
-                            actionLabel = "STAGE",
+                            actionLabel = "Stage",
                             onAction = { onStageFile(file, true) },
                             onClick = { onSelectFile(file) },
                         )
@@ -265,7 +265,7 @@ fun CodeReviewScreen(
                         FileRow(
                             file = file,
                             statusColor = CompanionColor.TextMute,
-                            actionLabel = "STAGE",
+                            actionLabel = "Stage",
                             onAction = { onStageFile(file, true) },
                             onClick = { onSelectFile(file) },
                         )
@@ -296,7 +296,7 @@ fun CodeReviewScreen(
                 value = commitMessage,
                 onValueChange = { commitMessage = it },
                 textStyle = CompanionType.Body.copy(color = CompanionColor.Text),
-                cursorBrush = SolidColor(CompanionColor.Signal),
+                cursorBrush = SolidColor(CompanionColor.Text),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
@@ -331,7 +331,7 @@ fun CodeReviewScreen(
                 Text(
                     text = "Commit",
                     style = CompanionType.Caption.copy(
-                        color = if (commitMessage.isNotBlank()) CompanionColor.Signal else CompanionColor.TextMute,
+                        color = if (commitMessage.isNotBlank()) CompanionColor.Text else CompanionColor.TextMute,
                     ),
                 )
             }
@@ -364,7 +364,7 @@ private fun FileRow(
         }
         ActionText(
             text = actionLabel.lowercase().replaceFirstChar(Char::titlecase),
-            style = CompanionType.Caption.copy(color = CompanionColor.Signal),
+            style = CompanionType.Caption.copy(color = CompanionColor.Text),
             modifier = Modifier
                 .heightIn(min = 48.dp).clickable(onClick = onAction)
                 .padding(CompanionSpace.Xs),

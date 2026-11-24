@@ -37,6 +37,10 @@ import androidx.compose.ui.unit.dp
 /** Blinking 7×13 signal block — same cursor the transcript uses while streaming. */
 @Composable
 fun SignalCursor(modifier: Modifier = Modifier, active: Boolean = true) {
+    if (LocalCompanionTokens.current.loadingIndicator != LoadingIndicator.SIGNAL) {
+        if (active) androidx.compose.material3.CircularProgressIndicator(modifier.size(18.dp), color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
+        return
+    }
     if (!LocalCompanionMotion.current || !active) {
         Box(modifier.width(7.dp).height(13.dp).background(CompanionColor.Signal))
         return
@@ -111,6 +115,7 @@ fun WalkingEllipsis(color: Color = CompanionColor.Signal, modifier: Modifier = M
 /** Hairline with a signal sliver that travels the void — in-flight fetch cue. */
 @Composable
 fun Scanline(modifier: Modifier = Modifier, active: Boolean = true) {
+    if (LocalCompanionTokens.current.brandSignature != BrandSignature.SIGNAL) return
     if (!active || !LocalCompanionMotion.current) {
         Hairline(modifier)
         return
@@ -168,7 +173,7 @@ fun FetchRow(
             SignalCursor(active = scanning)
             Spacer(Modifier.width(CompanionSpace.Sm))
             Text(
-                text = label,
+                text = studioLabel(label),
                 style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
             )
         }
@@ -205,11 +210,11 @@ fun FetchPane(
             Spacer(Modifier.height(16.dp))
         }
         Text(
-            text = label,
+            text = studioLabel(label),
             style = CompanionType.Body.copy(
                 color = when {
-                    scanning -> CompanionColor.Signal
-                    onRetry != null -> CompanionColor.Warn
+                    scanning -> CompanionColor.TextDim
+                    onRetry != null -> CompanionColor.Danger
                     else -> CompanionColor.TextMute
                 },
             ),
@@ -284,3 +289,12 @@ private fun FetchChromePreview() {
         }
     }
 }
+
+/** Machine-shaped copy is retained only for the signal signature token. */
+@Composable
+internal fun studioLabel(label: String): String =
+    if (LocalCompanionTokens.current.brandSignature == BrandSignature.SIGNAL) label
+    else label.removePrefix("//").trim().let { value ->
+        if (value.any(Char::isLetter) && value.none(Char::isLowerCase))
+            value.lowercase().replaceFirstChar(Char::titlecase) else value
+    }

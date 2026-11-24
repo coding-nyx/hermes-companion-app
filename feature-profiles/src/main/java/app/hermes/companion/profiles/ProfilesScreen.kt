@@ -54,12 +54,12 @@ fun ProfilesScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 16.dp),
+                .padding(horizontal = CompanionSpace.Page, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (hostName.isBlank()) "Agent profiles" else "Agents on $hostName",
-                style = CompanionType.Title,
+                text = "Available agents",
+                style = CompanionType.Meta,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -68,7 +68,7 @@ fun ProfilesScreen(
         }
         Hairline()
         if (switching) {
-            FetchRow(label = "SWITCHING PROFILE", modifier = Modifier.testTag("profiles.switching"))
+            FetchRow(label = "Switching profile…", modifier = Modifier.testTag("profiles.switching"))
         }
         if (profiles.isEmpty()) {
             FetchPane(
@@ -81,7 +81,7 @@ fun ProfilesScreen(
             return
         }
         LazyColumn(Modifier.weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = CompanionSpace.Page, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
             item {
                 Text("Choose an agent profile for this host. Coding agent terminals are separate in More.", style = CompanionType.Caption)
