@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
@@ -297,8 +296,7 @@ fun CompanionShell(
             .background(CompanionColor.Void)
             .statusBarsPadding()
             .displayCutoutPadding()
-            .then(if (inAnyChat) Modifier.navigationBarsPadding() else Modifier)
-            .imePadding()
+            .then(if (!inAnyChat) Modifier.imePadding() else Modifier)
             // Tap on empty chrome drops focus (and with it the IME). Clickable children win first.
             .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
     ) {
@@ -477,7 +475,7 @@ fun CompanionShell(
             )
             Hairline()
         }
-        // The outer shell owns IME padding once for every destination.
+        // Chat composers own their bottom insets; browsing destinations use the shell's IME padding.
         val wideNavigation = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600 && !inAnyChat && !imeVisible
         Row(Modifier.weight(1f).fillMaxWidth()) {
         if (wideNavigation) AppNavigationRail(state, onTab, { showMoreSheet = true }, openVoice)
@@ -517,6 +515,11 @@ fun CompanionShell(
                 onVoiceClick = onVoiceClick,
                 onVoiceLongClick = openVoice,
                 compactComposer = compactTyping,
+                composerBottomControls = if (state.isVoiceStreamActive) ({
+                    Box(Modifier.background(CompanionColor.Void)) {
+                        VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
+                    }
+                }) else null,
                 loading = state.transcriptLoading,
                 historySource = state.historySource,
                 onRetryHistory = { state.openSession?.let(onOpenSession) },
@@ -576,6 +579,9 @@ fun CompanionShell(
                     onDisband = botActions.disband, onApprove = botActions.approve, onRetry = botActions.retry,
                     onRecover = botActions.recover, onSchedules = { onTab(MainTab.REMINDERS) },
                     onGateways = { onTab(MainTab.GATEWAY) }, modifier = body,
+                    composerBottomControls = if (state.isVoiceStreamActive) ({
+                        VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
+                    }) else null,
                     onProfiles = { showProfileSheet = true }, profilesEnabled = state.origin != null && state.profiles.isNotEmpty() && !state.loading,
                     onHostSwitch = { showHostSheet = true }, onSettings = { showSettingsSheet = true }, onConnections = onBackendConnections,
                     onChats = { onTab(MainTab.THREADS) })
@@ -810,8 +816,8 @@ fun CompanionShell(
             }
         }
         }
-        // The shell owns IME insets, keeping active voice controls above the keyboard.
-        if (state.isVoiceStreamActive) VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
+        // In chat the dock shares the composer's single inset, so it also clears the keyboard.
+        if (state.isVoiceStreamActive && !inAnyChat) VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
         if (!imeVisible && !inAnyChat && !wideNavigation) {
             AppNavigationBar(state, inChat, onTab, { showMoreSheet = true }, openVoice, onDictate = {
                 if (!state.inRoom && !state.loading && !state.creatingThread && state.openSessionId != null && state.activeProfileId != null) {

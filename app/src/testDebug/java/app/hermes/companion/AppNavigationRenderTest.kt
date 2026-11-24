@@ -216,6 +216,37 @@ class AppNavigationRenderTest {
         capture("voice-landscape-typing")
     }
 
+    @Test
+    @Config(qualifiers = "w720dp-h360dp-land-xhdpi")
+    fun landscapeVoiceDockAndComposerShareOneKeyboardInset() {
+        lateinit var insetView: android.view.View
+        val session = SessionRef("voice-session", "knight", "Pinned conversation", 0)
+        compose.setContent { CompanionTheme {
+            insetView = androidx.compose.ui.platform.LocalView.current
+            CompositionLocalProvider(LocalDensity provides Density(2f, 1.5f)) {
+                CompanionShell(CompanionState(origin = "http://lab", tab = MainTab.THREADS, activeProfileId = "knight",
+                    openSessionId = session.id, openSessionRef = session, voiceStreamState = VoiceStreamState.MUTED, voiceMicrophoneMuted = true),
+                    onOriginChange = {}, onConnect = {}, onSelectProfile = {}, onTab = {}, onOpenSession = {}, onNewThread = {}, onCloseChat = {},
+                    onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, imeVisible = true)
+            }
+        } }
+        compose.runOnIdle {
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(insetView,
+                androidx.core.view.WindowInsetsCompat.Builder()
+                    .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), androidx.core.graphics.Insets.of(0, 0, 0, 48))
+                    .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, 320))
+                    .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), true).build())
+        }
+        compose.waitForIdle()
+        val send = compose.onNodeWithTag("chat.send").assertIsDisplayed().assertHeightIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+        val dock = compose.onNodeWithTag("voice.stage").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("voice.stage.stop").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        assertTrue("Composer and voice controls overlap", send.bottom <= dock.top)
+        val composer = compose.onNodeWithTag("chat.composer").fetchSemanticsNode().boundsInRoot
+        assertEquals("Voice dock must clear the keyboard exactly once", 320f, composer.bottom - dock.bottom, 1f)
+        capture("voice-landscape-ime-fs150")
+    }
+
     private fun capture(name: String) {
         compose.waitForIdle()
         val view = compose.activity.window.decorView

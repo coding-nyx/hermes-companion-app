@@ -4,6 +4,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material3.DropdownMenu
@@ -98,6 +102,7 @@ fun MarkdownComposer(
     onEditingChange: (Boolean) -> Unit = {},
     placeholder: String = "Message…",
     editingControls: (@Composable () -> Unit)? = null,
+    bottomControls: (@Composable () -> Unit)? = null,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val focusManager = LocalFocusManager.current
@@ -125,7 +130,8 @@ fun MarkdownComposer(
     val markdownVisual = remember(markerColor, codeColor, monoFamily) { MarkdownVisual(markerColor, codeColor, monoFamily) }
     val editing = focused || expanded || formatting || controls
     LaunchedEffect(editing) { onEditingChange(editing) }
-    Column(modifier.fillMaxWidth().testTag("$tagPrefix.composer").background(CompanionColor.VoidSurface)) {
+    Column(modifier.fillMaxWidth().testTag("$tagPrefix.composer").background(CompanionColor.VoidSurface)
+        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
         Hairline()
         Row(Modifier.fillMaxWidth(), verticalAlignment = if (compactLayout) Alignment.CenterVertically else Alignment.Bottom) {
             if (compactLayout) leadingControls?.invoke()
@@ -251,6 +257,7 @@ fun MarkdownComposer(
             Spacer(Modifier.weight(1f))
             trailingControls?.invoke()
         }
+        bottomControls?.invoke()
     }
 }
 

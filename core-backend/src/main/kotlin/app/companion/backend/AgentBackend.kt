@@ -69,6 +69,7 @@ interface AgentBackend : AutoCloseable {
     suspend fun threads(bot: AgentBot): List<AgentThread>
     suspend fun open(bot: AgentBot): AgentThread
     suspend fun history(thread: AgentThread): List<ChatMessage>
+    fun pendingApproval(thread: AgentThread): ApprovalPrompt? = null
     fun send(thread: AgentThread, text: String, operation: String): Flow<AgentEvent>
     suspend fun interrupt(thread: AgentThread)
     suspend fun approve(thread: AgentThread, request: String, decision: String)

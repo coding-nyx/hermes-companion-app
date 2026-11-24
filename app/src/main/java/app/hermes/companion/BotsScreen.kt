@@ -50,6 +50,7 @@ fun BotsScreen(
     onChats: () -> Unit = {},
     onConnections: (() -> Unit)? = null,
     onProfiles: (() -> Unit)? = null, profilesEnabled: Boolean = true,
+    composerBottomControls: (@Composable () -> Unit)? = null,
 ) {
     var editing by remember(state.owner) { mutableStateOf<NativeBot?>(null) }
     var createBot by remember(state.owner) { mutableStateOf(false) }
@@ -220,12 +221,16 @@ fun BotsScreen(
             if (state.replyThread != null) Row(Modifier.padding(horizontal = CompanionSpace.Page)) {
                 Text("Replying in thread", modifier = Modifier.weight(1f)); TextButton(onClick = { onReply(null) }) { Text("New topic") }
             }
-            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HairlineField(state.draft, onDraft, placeholder = "Message the group", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
-                    modifier = Modifier.weight(1f).heightIn(max = 160.dp).testTag("bots.group.draft"))
-                ActionButton(if ("send" in state.busy) "Sending…" else "Send", onSend,
-                    enabled = state.draft.isNotBlank() && !busy && state.groupVerified && state.capabilities?.driver == true && "groups.send" in state.capabilities.methods,
-                    kind = ActionKind.PRIMARY, modifier = Modifier.testTag("bots.group.send"))
+            Column(Modifier.fillMaxWidth().background(CompanionColor.Void)
+                .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HairlineField(state.draft, onDraft, placeholder = "Message the group", keyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
+                        modifier = Modifier.weight(1f).heightIn(max = 160.dp).testTag("bots.group.draft"))
+                    ActionButton(if ("send" in state.busy) "Sending…" else "Send", onSend,
+                        enabled = state.draft.isNotBlank() && !busy && state.groupVerified && state.capabilities?.driver == true && "groups.send" in state.capabilities.methods,
+                        kind = ActionKind.PRIMARY, modifier = Modifier.testTag("bots.group.send"))
+                }
+                composerBottomControls?.invoke()
             }
         }
     }

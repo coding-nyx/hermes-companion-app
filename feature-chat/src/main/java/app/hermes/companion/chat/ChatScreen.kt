@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -178,6 +176,7 @@ fun ChatScreen(
     onOpenReasoningPicker: (() -> Unit)? = null,
     /** Local sample fixtures may preview the composer controls without invoking host tools. */
     showComposerOptionsInRoom: Boolean = false,
+    composerBottomControls: (@Composable () -> Unit)? = null,
 ) {
     var composerActive by remember(threadId) { mutableStateOf(false) }
     var expandedDraft by rememberSaveable(threadId) { mutableStateOf(false) }
@@ -548,6 +547,7 @@ fun ChatScreen(
             onOpenReasoningSettings = if (composerOptions && modelsAvailable) (onOpenReasoningPicker ?: onOpenModelPicker) else null,
             modelSettingsEnabled = !creatingThread && app.hermes.companion.domain.DraftThread.isPersisted(threadId),
             compactLayout = compactComposer,
+            bottomControls = composerBottomControls,
             onEditingChange = { composerActive = it },
             onExpand = { expandedDraft = true },
             leadingControls = {

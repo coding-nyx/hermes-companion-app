@@ -102,7 +102,7 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
                 val history=fresh+store.history(connection.owner,thread.id).filter { it.id==pending && fresh.none { row->row.id==it.id } }
                 if(epoch!=connectionEpoch || selection!=selectionEpoch) return@launch
                 store.history(connection.owner,thread.id,history)
-                mutable.update { it.copy(messages=history) }
+                mutable.update { it.copy(messages=history,approval=it.approval ?: api.pendingApproval(thread)) }
             } catch(e: CancellationException) { throw e }
             catch(e: Exception) { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(error=e.message) } }
             finally { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(loadingHistory=false) } }
@@ -118,7 +118,7 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
             val fresh=api.history(thread)
                 val pending=store.pending(connection.owner,thread.id)
                 val history=fresh+store.history(connection.owner,thread.id).filter { it.id==pending && fresh.none { row->row.id==it.id } }
-            if(epoch==connectionEpoch && selection==selectionEpoch) { store.history(connection.owner,thread.id,history); mutable.update { it.copy(messages=history) } }
+            if(epoch==connectionEpoch && selection==selectionEpoch) { store.history(connection.owner,thread.id,history); mutable.update { it.copy(messages=history,approval=it.approval ?: api.pendingApproval(thread)) } }
         } catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(error=e.message) } }
             finally { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(loadingHistory=false) } } }
     }

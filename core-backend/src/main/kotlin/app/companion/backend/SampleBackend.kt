@@ -19,7 +19,10 @@ class SampleBackend : AgentBackend {
         AgentBot("openclaw:ops","Ops","OpenClaw · Home","Deployment checks passed.",agent="OpenClaw",timestamp="Yesterday"),
         AgentBot("sample-team","Launch team","Group · 3","Ready for the next step.",members=listOf("hermes:coder","openclaw:research","codync:review"),timestamp="Mon"),
     )
-    private val approvals=ConcurrentHashMap<String,CompletableDeferred<String>>()
+    private val launchApprovalId="sample-launch-approval"
+    private val approvals=ConcurrentHashMap<String,CompletableDeferred<String>>().apply {
+        put(launchApprovalId,CompletableDeferred())
+    }
     private val histories=mutableMapOf<String,List<ChatMessage>>()
     override suspend fun connect() = AgentHandshake("Sample workspace",AgentCapabilities(createBot=true,nativeGroups=true,approvals=true,interrupt=true),"prototype")
     override suspend fun bots() = roster.toList()
@@ -37,10 +40,14 @@ class SampleBackend : AgentBackend {
     override suspend fun history(thread: AgentThread): List<ChatMessage> = histories.getOrPut(thread.id) {
         if(thread.group) listOf(ChatMessage("sample-user",MessageRole.USER,"Review the launch plan."),
             ChatMessage("sample-research",MessageRole.ASSISTANT,"## Findings\n- Keep setup short\n- Show each bot’s host\n\nThe main flows are ready for review.",speaker="openclaw:research"),
-            ChatMessage("sample-review",MessageRole.ASSISTANT,"I’ll check reconnects and approval routing next.",speaker="codync:review"))
+            ChatMessage("sample-review",MessageRole.ASSISTANT,"I’ll check reconnects and approval routing next.",speaker="codync:review")) +
+            if(thread.id=="sample-team") listOf(ChatMessage("sample-approval-user",MessageRole.USER,"Run the approval check.",delivery=MessageDelivery.SENT)) else emptyList()
         else listOf(ChatMessage("sample-user",MessageRole.USER,"Check the Companion prototype."),
             ChatMessage("sample-reply",MessageRole.ASSISTANT,"## Ready to review\n- Compact bot roster\n- Correct speaker names\n- Explicit connection setup\n\nThis is sample content. Messages stay on this device.",speaker=thread.botId))
     }
+    override fun pendingApproval(thread: AgentThread): ApprovalPrompt? =
+        if(thread.id=="sample-team" && thread.group && approvals[launchApprovalId]?.isActive==true)
+            ApprovalPrompt(launchApprovalId,command="Sample review · no command will run") else null
     override fun send(thread: AgentThread,text: String,operation: String) = flow {
         emit(AgentEvent.Message(ChatMessage(operation,MessageRole.USER,text,delivery=MessageDelivery.SENT)))
         if(text.contains("approval",ignoreCase=true)) {

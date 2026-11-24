@@ -39,7 +39,8 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     BackHandler(enabled=state.thread!=null) {coordinator.back()}
     if(state.connection==null) { ConnectionSetup(state,coordinator,onExit); return }
     val connection=requireNotNull(state.connection)
-    Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding().then(if (state.thread != null) Modifier.navigationBarsPadding() else Modifier).imePadding().testTag("backend.workspace")) {
+    Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding()
+        .then(if (state.thread == null) Modifier.imePadding() else Modifier).testTag("backend.workspace")) {
         PageToolbar(state.thread?.title ?: when(state.section) {"Bots"->"Bots";"Chats"->"Chats";else->state.section},
             if(headerThread != null) (if(state.sample) {
                 val bot = state.bots.find { it.id == headerThread.botId }

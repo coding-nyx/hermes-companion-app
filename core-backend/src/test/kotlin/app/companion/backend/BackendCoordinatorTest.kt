@@ -59,6 +59,33 @@ class BackendCoordinatorTest {
         }
         assertTrue(requested);sample.close()
     }
+    @Test fun launchApprovalLoadsThroughBothOpenPathsAndStaysResolvedAfterReopening() = runTest {
+        for(openThread in listOf(false,true)) {
+            val c=BackendCoordinator(backgroundScope,MemoryStore(),BackendFactory {_,_,_->error("Sample never connects to a live host")})
+            c.sample();runCurrent()
+            val launch=c.state.value.bots.single { it.id=="sample-team" }
+            if(openThread) c.openThread(AgentThread(launch.id,launch.id,launch.name,group=true)) else c.open(launch)
+            runCurrent()
+            val thread=requireNotNull(c.state.value.thread)
+            val prompt=requireNotNull(c.state.value.approval)
+            assertEquals("sample-launch-approval",prompt.requestId)
+            assertEquals("Sample review · no command will run",prompt.command)
+            val message=c.state.value.messages.single { it.id=="sample-approval-user" }
+            assertEquals("Run the approval check.",message.text)
+            assertEquals(MessageRole.USER,message.role)
+            assertEquals(MessageDelivery.SENT,message.delivery)
+            c.approve(if(openThread) "once" else "deny");runCurrent()
+            assertNull(c.state.value.approval)
+            assertFalse(c.state.value.approvalBusy)
+            c.back();runCurrent();c.openThread(thread);runCurrent()
+            assertNull(c.state.value.approval)
+            assertEquals(1,c.state.value.messages.count { it.id=="sample-approval-user" })
+            c.open(c.state.value.bots.first { !it.group });runCurrent()
+            assertNull(c.state.value.approval)
+            assertFalse(c.state.value.messages.any { it.id=="sample-approval-user" })
+            c.close()
+        }
+    }
     @Test fun blankGroupNameIsDerivedAndMixedRuntimeSampleStaysLocal() = runTest {
         val sample=SampleBackend();val selected=sample.bots().filterNot {it.group}.take(3)
         val group=sample.createGroup("",selected)

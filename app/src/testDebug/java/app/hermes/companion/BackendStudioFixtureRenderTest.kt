@@ -30,6 +30,7 @@ class BackendStudioFixtureRenderTest {
     private val coordinator = BackendCoordinator(scope, PrototypeTestStore(), BackendFactory { _, _, _ ->
         error("Sample fixtures must never create a host adapter")
     })
+    private lateinit var insetView: android.view.View
     @After fun close() { coordinator.close(); scope.cancel(); org.robolectric.RuntimeEnvironment.setFontScale(1f) }
 
     private fun mount(dark: Boolean, scale: Float = 1f) {
@@ -37,12 +38,66 @@ class BackendStudioFixtureRenderTest {
         rule.activity.actionBar?.hide()
         coordinator.show(); coordinator.sample()
         rule.setContent {
+            insetView = androidx.compose.ui.platform.LocalView.current
             val state by coordinator.state.collectAsState()
             CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
                 BackendWorkspaceScreen(state, coordinator, {}, { error("Sample fixture must not open live Hermes tools") })
             }
         }
         rule.waitUntil(5_000) { coordinator.state.value.bots.size == 6 }
+    }
+
+    @Test fun sampleChatLightClearsGestureBar() = chat(false)
+    @Test fun sampleChatDarkClearsGestureBar() = chat(true)
+    @Test fun sampleChatLargeLightClearsGestureBar() = chat(false, 1.5f)
+    @Test fun sampleChatLargeDarkClearsGestureBar() = chat(true, 1.5f)
+    private fun chat(dark: Boolean, scale: Float = 1f) {
+        mount(dark, scale)
+        rule.runOnIdle { coordinator.open(coordinator.state.value.bots.single { it.id == "sample-team" }) }
+        rule.waitUntil(5_000) { !coordinator.state.value.loadingHistory && coordinator.state.value.approval != null }
+        val navigationBottom = (24 * rule.activity.resources.displayMetrics.density).toInt()
+        rule.runOnIdle {
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(insetView,
+                androidx.core.view.WindowInsetsCompat.Builder()
+                    .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(),
+                        androidx.core.graphics.Insets.of(0, 0, 0, navigationBottom))
+                    .setVisible(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), true)
+                    .build())
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Approval needed").assertIsDisplayed()
+        rule.onNodeWithText("Sample review · no command will run").assertIsDisplayed()
+        rule.onNodeWithText("Run the approval check.").assertIsDisplayed()
+        val workspace = rule.onNodeWithTag("backend.workspace").fetchSemanticsNode().boundsInRoot
+        listOf("chat.attach", "chat.model.chip", "chat.reasoning.chip", "chat.voice", "chat.send").forEach { tag ->
+            val control = rule.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag overlaps the gesture area", control.bottom <= workspace.bottom - navigationBottom)
+        }
+        val composer = rule.onNodeWithTag("chat.composer").fetchSemanticsNode().boundsInRoot
+        assertEquals("Composer inset must not also pad its parent", workspace.bottom, composer.bottom, 1f)
+        capture("chat-${theme(dark)}-fs${(scale * 100).toInt()}")
+        val keyboardBottom = (240 * rule.activity.resources.displayMetrics.density).toInt()
+        rule.runOnIdle {
+            androidx.core.view.ViewCompat.dispatchApplyWindowInsets(insetView,
+                androidx.core.view.WindowInsetsCompat.Builder()
+                    .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(),
+                        androidx.core.graphics.Insets.of(0, 0, 0, navigationBottom))
+                    .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(),
+                        androidx.core.graphics.Insets.of(0, 0, 0, keyboardBottom))
+                    .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), true)
+                    .build())
+        }
+        rule.waitForIdle()
+        val send = rule.onNodeWithTag("chat.send").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+            .fetchSemanticsNode().boundsInRoot
+        val bottomGap = workspace.bottom - send.bottom
+        val controlPadding = 4 * rule.activity.resources.displayMetrics.density
+        assertEquals("IME and navigation insets must use their maximum, once", keyboardBottom + controlPadding, bottomGap, 1f)
+        capture("chat-ime-${theme(dark)}-fs${(scale * 100).toInt()}")
+        rule.onNodeWithText("Deny").performClick()
+        rule.waitUntil(5_000) { coordinator.state.value.approval == null }
+        rule.onNodeWithText("Approval needed").assertDoesNotExist()
     }
 
     @Test fun sampleDeviceLight() = device(false)
