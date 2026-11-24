@@ -68,6 +68,7 @@ fun HairlineField(
     onNext: (() -> Unit)? = null,
     label: String? = null,
     onDone: () -> Unit = {},
+    placeholderTextStyle: androidx.compose.ui.text.TextStyle? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
@@ -133,15 +134,15 @@ fun HairlineField(
                         Spacer(Modifier.height(2.dp))
                     }
                     Box(contentAlignment = Alignment.CenterStart) {
-                        if (value.isEmpty() && !placeholder.isNullOrEmpty()) Text(placeholder, style = fieldStyle.copy(color = CompanionColor.TextMute), maxLines = 1,
+                        if (value.isEmpty() && !placeholder.isNullOrEmpty()) Text(placeholder, style = (placeholderTextStyle ?: fieldStyle).copy(color = CompanionColor.TextMute), maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         else if (!floating) Text(label, style = fieldStyle.copy(color = CompanionColor.TextMute), maxLines = 1)
                         inner()
                     }
                 }
-            } else Box {
+            } else Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty() && !placeholder.isNullOrEmpty()) {
-                    Text(text = placeholder, style = fieldStyle.copy(color = CompanionColor.TextMute), maxLines = 1)
+                    Text(text = placeholder, style = (placeholderTextStyle ?: fieldStyle).copy(color = CompanionColor.TextMute), maxLines = 1)
                 }
                 inner()
             }

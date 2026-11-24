@@ -251,6 +251,7 @@ fun CompanionShell(
     onDismissError: () -> Unit = {},
     onPairLink: (String, String, String) -> Unit = { _, _, _ -> },
     imeVisible: Boolean = WindowInsets.isImeVisible,
+    onExploreSample: () -> Unit = onBackendConnections,
 ) {
     if (state.origin == null) {
         // Parent takes the status bar so ConnectScreen's own inset padding doesn't double under the strip.
@@ -265,6 +266,7 @@ fun CompanionShell(
             onOriginChange = onOriginChange,
             onConnect = onConnect,
             onBackendConnections = onBackendConnections,
+            onExploreSample = onExploreSample,
             onPairLink = onPairLink,
             authRequired = state.authRequired,
             username = state.username,

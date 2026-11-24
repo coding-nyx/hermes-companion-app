@@ -32,6 +32,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,8 +87,12 @@ fun ConnectScreen(
     onForgetGateway: (GatewayChoice) -> Unit = {},
     onBackendConnections: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onExploreSample: () -> Unit = onBackendConnections,
 ) {
     val clipboard = LocalClipboardManager.current
+    var showSignIn by remember(authRequired) { mutableStateOf(authRequired) }
+    val compactHeader = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp / androidx.compose.ui.platform.LocalDensity.current.fontScale < 540f
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     val handleOriginInput: (String) -> Unit = { input ->
         val pairLink = WakePolicy.parsePairDeepLink(input)
         if (pairLink != null) {
@@ -100,29 +116,55 @@ fun ConnectScreen(
                 FetchPane(label = "Connecting…", hint = origin.substringAfter("://").ifBlank { origin }, scanning = true)
             }
         } else {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xl),
-                verticalArrangement = Arrangement.spacedBy(CompanionSpace.Lg)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    RobotMark(size = 28.dp, awake = false)
+            Column(Modifier.fillMaxWidth().background(CompanionColor.Void)
+                .padding(horizontal = CompanionSpace.Page).padding(top = if (largeText) 12.dp else 24.dp, bottom = if (largeText) 8.dp else 12.dp)
+                .testTag("connect.header")) {
+                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RobotMark(size = 26.dp, awake = false)
                     Text("Companion", style = CompanionType.TitleSmall)
                 }
-                Spacer(Modifier.height(CompanionSpace.Md))
-                Text("Connect an agent host", style = CompanionType.Display)
-                Text("Your agents. Your hosts.", style = CompanionType.Body, color = CompanionColor.TextDim)
-                ActionButton("Choose another agent host", onBackendConnections,
-                    modifier = Modifier.fillMaxWidth().testTag("connect.backends"))
+                if (!compactHeader) {
+                    Spacer(Modifier.height(if (largeText) 12.dp else 24.dp))
+                    Text("Connect an agent host", style = CompanionType.Display)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Your agents. Your hosts.", style = CompanionType.Body, color = CompanionColor.TextDim)
+                    Spacer(Modifier.height(if (largeText) 12.dp else 20.dp))
+                } else Spacer(Modifier.height(12.dp))
+                HostRuntimePicker(onBackendConnections)
+                Spacer(Modifier.height(6.dp))
+                Text("Dashboard or Companion relay", style = CompanionType.Meta)
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = CompanionSpace.Page).padding(top = 8.dp, bottom = if (largeText) 12.dp else 24.dp)
+                .testTag("connect.form"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (compactHeader) {
+                    Text("Connect an agent host", style = CompanionType.Display)
+                    Text("Your agents. Your hosts.", style = CompanionType.Body, color = CompanionColor.TextDim)
+                }
                 if (gateways.isNotEmpty()) GatewayRail(origin, gateways, onSelectGateway, onForgetGateway)
-                HairlineField(value = origin, onValueChange = handleOriginInput,
-                    label = "Dashboard or relay address", placeholder = "https://", onDone = onConnect,
-                    modifier = Modifier.testTag("connect.origin"))
+                ConnectField(label = "Dashboard or relay address", value = origin, onValueChange = handleOriginInput,
+                    placeholder = "https://", onDone = onConnect, modifier = Modifier.testTag("connect.origin"))
                 Text("Use your native dashboard or Companion relay. Existing Hermes connections stay available.",
-                    style = CompanionType.Meta)
+                    style = CompanionType.Meta, modifier = Modifier.testTag("connect.helper"))
                 OriginPolicy.hint(origin)?.let { hint ->
                     Text(hint, style = CompanionType.Caption, color = CompanionColor.Warn,
                         modifier = Modifier.testTag("connect.loopback"))
                 }
-                ActionText("Paste pairing link", style = CompanionType.Label,
+                TextButton(onClick = { showSignIn = !showSignIn }, contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("connect.sign_in")) {
+                    Text(if (showSignIn) "Hide sign-in fields" else "Sign in with a password",
+                        style = CompanionType.Body.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
+                }
+                if (showSignIn) {
+                    ConnectField(value = username, onValueChange = onUsernameChange, label = "Username",
+                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next,
+                        modifier = Modifier.testTag("connect.username"))
+                    ConnectField(value = password, onValueChange = onPasswordChange, label = "Password",
+                        keyboardType = KeyboardType.Password, visualTransformation = PasswordVisualTransformation(),
+                        onDone = onConnect, modifier = Modifier.testTag("connect.password"))
+                }
+                ActionText("Paste pairing link", style = CompanionType.Meta,
                     modifier = Modifier.testTag("connect.paste_link").heightIn(min = 48.dp).clickable {
                         val clip = clipboard.getText()?.text?.trim().orEmpty()
                         val pairLink = WakePolicy.parsePairDeepLink(clip)
@@ -131,25 +173,79 @@ fun ConnectScreen(
                             onPairLink?.invoke(pairLink.origin, pairLink.code, pairLink.profile)
                         } else if (clip.startsWith("http://") || clip.startsWith("https://")) onOriginChange(clip)
                     })
-                if (authRequired) {
-                    HairlineField(value = username, onValueChange = onUsernameChange, label = "Username",
-                        keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next,
-                        modifier = Modifier.testTag("connect.username"))
-                    HairlineField(value = password, onValueChange = onPasswordChange, label = "Password",
-                        keyboardType = KeyboardType.Password, visualTransformation = PasswordVisualTransformation(),
-                        onDone = onConnect, modifier = Modifier.testTag("connect.password"))
-                }
                 if (!error.isNullOrBlank()) Text(error, style = CompanionType.Caption,
                     color = CompanionColor.Danger, modifier = Modifier.testTag("connect.error"))
-                Spacer(Modifier.height(CompanionSpace.Xl))
+                Text("Companion prototype · live connections and sample data are kept separate.",
+                    style = CompanionType.Caption, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth())
             }
-            Hairline()
-            Box(Modifier.fillMaxWidth().background(CompanionColor.Void).padding(CompanionSpace.Page)) {
-                ActionButton(if (authRequired) "Sign in" else "Connect", onConnect,
-                    kind = ActionKind.PRIMARY, enabled = origin.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().testTag("connect.go"))
+            Column(Modifier.fillMaxWidth().background(CompanionColor.Void).testTag("connect.actions")) {
+                Hairline()
+                Column(Modifier.padding(horizontal = CompanionSpace.Page, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Connect Hermes", onConnect,
+                        kind = ActionKind.PRIMARY, enabled = origin.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().testTag("connect.go"))
+                    OutlinedButton(onClick = onExploreSample,
+                        shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, CompanionColor.Line),
+                        contentPadding = PaddingValues(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("connect.sample")) {
+                        Text("Explore sample workspace", style = CompanionType.Button)
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun ConnectField(
+    label: String, value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier,
+    placeholder: String? = null, keyboardType: KeyboardType = KeyboardType.Uri,
+    imeAction: ImeAction = ImeAction.Done,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
+    onDone: () -> Unit = {},
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = CompanionType.Meta, color = CompanionColor.Text)
+        Box(modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            HairlineField(value = value, onValueChange = onValueChange, placeholder = placeholder,
+                placeholderTextStyle = if (placeholder == "https://") CompanionType.Mono else null,
+                keyboardType = keyboardType, imeAction = imeAction, visualTransformation = visualTransformation,
+                onDone = onDone, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
+        }
+    }
+}
+
+@Composable
+private fun HostRuntimePicker(onOtherRuntime: () -> Unit) {
+    val stacked = LocalDensity.current.fontScale >= 1.3f
+    val shape = LocalCompanionTokens.current.shapes.shape(10.dp)
+    val group = Modifier.fillMaxWidth().clip(shape).border(1.dp, CompanionColor.Line, shape)
+    if (stacked) Column(group) {
+        listOf("Hermes", "OpenClaw", "Codync").forEachIndexed { index, name ->
+            if (index > 0) Hairline()
+            HostRuntimeSegment(name, index == 0, if (index == 0) ({}) else onOtherRuntime, Modifier.fillMaxWidth())
+        }
+    } else Row(group) {
+        listOf("Hermes", "OpenClaw", "Codync").forEachIndexed { index, name ->
+            if (index > 0) Box(Modifier.width(1.dp).height(48.dp).background(CompanionColor.Line))
+            HostRuntimeSegment(name, index == 0, if (index == 0) ({}) else onOtherRuntime, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun HostRuntimeSegment(name: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    Row(modifier.heightIn(min = 48.dp).background(if (selected) CompanionColor.VoidSurface else CompanionColor.VoidElevated)
+        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .then(if (name == "OpenClaw") Modifier.testTag("connect.backends") else Modifier.testTag("connect.runtime.$name"))
+        .padding(horizontal = 12.dp, vertical = if (LocalDensity.current.fontScale >= 1.3f) 8.dp else 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RadioButton(selected = selected, onClick = null, modifier = Modifier.size(16.dp),
+            colors = RadioButtonDefaults.colors(selectedColor = CompanionColor.Accent, unselectedColor = CompanionColor.TextMute))
+        Text(name, style = CompanionType.Label, color = if (selected) CompanionColor.Text else CompanionColor.TextDim)
     }
 }
 
