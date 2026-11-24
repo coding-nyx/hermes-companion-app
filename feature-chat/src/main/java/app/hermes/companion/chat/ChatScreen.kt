@@ -176,10 +176,13 @@ fun ChatScreen(
     nativeCommands: List<app.hermes.companion.model.NativeCommand> = emptyList(),
     approvalBusy: Boolean = false,
     onOpenReasoningPicker: (() -> Unit)? = null,
+    /** Local sample fixtures may preview the composer controls without invoking host tools. */
+    showComposerOptionsInRoom: Boolean = false,
 ) {
     var composerActive by remember(threadId) { mutableStateOf(false) }
     var expandedDraft by rememberSaveable(threadId) { mutableStateOf(false) }
     val roomMode = participants.isNotEmpty()
+    val composerOptions = !roomMode || showComposerOptionsInRoom
     val transcript = remember(messages) { messages.distinctBy { it.id } }
     val listState = remember(threadId) { LazyListState() }
     val scope = rememberCoroutineScope()
@@ -540,33 +543,33 @@ fun ChatScreen(
             placeholder = "Message $assistantName…",
             onValueChange = onDraftChange,
             onSend = { if (!submitting && !creatingThread && sendAvailable) onSend() },
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = if (compactComposer) 4.dp else 8.dp),
-            onOpenModelSettings = if (!roomMode && modelsAvailable) onOpenModelPicker else null,
-            onOpenReasoningSettings = if (!roomMode && modelsAvailable) (onOpenReasoningPicker ?: onOpenModelPicker) else null,
+            modifier = Modifier,
+            onOpenModelSettings = if (composerOptions && modelsAvailable) onOpenModelPicker else null,
+            onOpenReasoningSettings = if (composerOptions && modelsAvailable) (onOpenReasoningPicker ?: onOpenModelPicker) else null,
             modelSettingsEnabled = !creatingThread && app.hermes.companion.domain.DraftThread.isPersisted(threadId),
             compactLayout = compactComposer,
             onEditingChange = { composerActive = it },
             onExpand = { expandedDraft = true },
             leadingControls = {
-            if (!roomMode && (attachmentsAvailable || commandsAvailable)) {
+            if (composerOptions && (attachmentsAvailable || commandsAvailable)) {
                 Row {
                     if (attachmentsAvailable) ComposerButton("Add attachment", "chat.attach", onToggleAttach, foreground = CompanionColor.TextDim, border = Color.Transparent) { tint ->
                         ComposerActionIcon(ComposerIcon.ADD, tint)
                     }
-                    val commandsActive = slashOpen || draft.startsWith("/")
-                    if (commandsAvailable && composerActive) ComposerButton(
-                        if (slashOpen) "Hide commands" else "Show commands",
-                        "chat.slash", { slashOpen = !slashOpen },
-                        foreground = if (commandsActive) CompanionColor.Warn else CompanionColor.TextDim,
-                        background = if (commandsActive) CompanionColor.Warn.copy(alpha = 0.2f) else Color.Transparent,
-                        border = Color.Transparent,
-                    ) { tint -> ComposerActionIcon(ComposerIcon.COMMANDS, tint) }
                 }
             }
             },
+            editingControls = {
+                if (!roomMode && commandsAvailable) {
+                    val commandsActive = slashOpen || draft.startsWith("/")
+                    ComposerButton(if (slashOpen) "Hide commands" else "Show commands", "chat.slash",
+                        { slashOpen = !slashOpen }, foreground = if (commandsActive) CompanionColor.Warn else CompanionColor.TextDim,
+                        border = Color.Transparent) { tint -> ComposerActionIcon(ComposerIcon.COMMANDS, tint) }
+                }
+            },
             trailingControls = {
             Row(verticalAlignment = Alignment.Bottom) {
-                if (!roomMode && voiceAvailable) {
+                if (composerOptions && voiceAvailable) {
                     ComposerButton(
                         if (isListeningVoice) "Stop dictation" else "Dictate message",
                         "chat.voice", onVoiceClick,
@@ -593,8 +596,8 @@ fun ChatScreen(
                 ComposerButton(
                     label, "chat.send", if (interrupting) onInterrupt else onSend,
                     enabled = !busy && (sendAvailable || interrupting),
-                    foreground = if (interrupting) CompanionColor.Warn else CompanionColor.Text,
-                    background = if (interrupting) CompanionColor.Warn.copy(alpha = 0.2f) else CompanionColor.VoidSurface,
+                    foreground = if (interrupting) CompanionColor.Warn else CompanionColor.OnAccent,
+                    background = if (interrupting) CompanionColor.Warn.copy(alpha = 0.2f) else CompanionColor.Signal,
                     border = if (interrupting) CompanionColor.Warn else Color.Transparent,
                 ) { tint -> ComposerActionIcon(icon, tint, busy) }
             }            },

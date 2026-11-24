@@ -10,6 +10,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -28,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
@@ -95,6 +97,7 @@ fun MarkdownComposer(
     tagPrefix: String = "chat",
     onEditingChange: (Boolean) -> Unit = {},
     placeholder: String = "Message…",
+    editingControls: (@Composable () -> Unit)? = null,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val focusManager = LocalFocusManager.current
@@ -122,16 +125,15 @@ fun MarkdownComposer(
     val markdownVisual = remember(markerColor, codeColor, monoFamily) { MarkdownVisual(markerColor, codeColor, monoFamily) }
     val editing = focused || expanded || formatting || controls
     LaunchedEffect(editing) { onEditingChange(editing) }
-    val shape = LocalCompanionTokens.current.shapes.shape(8.dp)
-    Column(modifier.fillMaxWidth().testTag("$tagPrefix.composer").clip(shape).background(CompanionColor.VoidSurface)
-        .border(if (editing) 2.dp else 1.dp, if (editing) LocalCompanionTokens.current.colors.focus else CompanionColor.Line, shape).padding(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            if (!editing) leadingControls?.invoke()
+    Column(modifier.fillMaxWidth().testTag("$tagPrefix.composer").background(CompanionColor.VoidSurface)) {
+        Hairline()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = if (compactLayout) Alignment.CenterVertically else Alignment.Bottom) {
+            if (compactLayout) leadingControls?.invoke()
             BasicTextField(
                 value = field,
                 onValueChange = { field = it; onValueChange(it.text) },
                 modifier = Modifier.weight(1f)
-                    .heightIn(min = if (expanded) 144.dp else 48.dp, max = if (expanded) 480.dp else if (editing) 144.dp else androidx.compose.ui.unit.Dp.Infinity)
+                    .heightIn(min = if (expanded) 144.dp else 48.dp, max = if (expanded) 480.dp else if (compactLayout) 48.dp else if (editing) 144.dp else androidx.compose.ui.unit.Dp.Infinity)
                     .onFocusChanged { focused = it.isFocused }
                     .onPreviewKeyEvent { ev ->
                         val enter = ev.key == Key.Enter || ev.key == Key.NumPadEnter
@@ -143,33 +145,23 @@ fun MarkdownComposer(
                     .testTag("$tagPrefix.draft"),
                 textStyle = CompanionType.Composer,
                 cursorBrush = SolidColor(CompanionColor.Text),
-                singleLine = !editing,
+                singleLine = !editing || compactLayout,
                 minLines = 1,
-                maxLines = if (expanded) 30 else if (editing) 6 else 1,
+                maxLines = if (expanded) 30 else if (compactLayout) 1 else if (editing) 6 else 1,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
                     keyboardType = KeyboardType.Text, imeAction = ImeAction.Default),
                 visualTransformation = markdownVisual,
                 decorationBox = { inner ->
-                    Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = if (expanded) Alignment.TopStart else Alignment.CenterStart) {
+                    Box(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), contentAlignment = if (expanded) Alignment.TopStart else Alignment.CenterStart) {
                         if (field.text.isEmpty()) Text(placeholder, style = CompanionType.Body.copy(color = CompanionColor.TextMute), maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         inner()
                     }
                 },
             )
-            if (!editing) trailingControls?.invoke()
-        }
-        if (editing) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            leadingControls?.invoke()
-            if (editing && onOpenModelSettings != null) ActionButton("Model ▾", {
-                focusManager.clearFocus(); keyboard?.hide(); onOpenModelSettings()
-            }, enabled = modelSettingsEnabled, modifier = Modifier.testTag("$tagPrefix.model.chip"))
-            if (editing && onOpenReasoningSettings != null) ActionButton("Reasoning ▾", {
-                focusManager.clearFocus(); keyboard?.hide(); onOpenReasoningSettings()
-            }, enabled = modelSettingsEnabled, modifier = Modifier.testTag("$tagPrefix.reasoning.chip"))
-            if (editing) {
-            Row(Modifier.testTag("$tagPrefix.tools"), verticalAlignment = Alignment.CenterVertically) {
+
+            if (compactLayout && editing) {
+                editingControls?.invoke()
                 Box {
                     IconButton(onClick = { formatting = true }, modifier = Modifier.size(48.dp).testTag("$tagPrefix.format")
                         .semantics { contentDescription = "Text formatting" }) {
@@ -205,9 +197,71 @@ fun MarkdownComposer(
                     }
                 }
             }
+            if (compactLayout) trailingControls?.invoke()
+        }
+        // Formatting belongs to the active editor; transport controls stay visible in the default layout.
+        if (editing && !compactLayout) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("$tagPrefix.tools"), verticalAlignment = Alignment.CenterVertically) {
+                editingControls?.invoke()
+                Box {
+                    IconButton(onClick = { formatting = true }, modifier = Modifier.size(48.dp).testTag("$tagPrefix.format")
+                        .semantics { contentDescription = "Text formatting" }) {
+                        ComposerActionIcon(ComposerIcon.CODE, CompanionColor.TextDim)
+                    }
+                    DropdownMenu(formatting, { formatting = false }, containerColor = CompanionColor.VoidElevated) {
+                        listOf("Bold" to "bold", "Italic" to "italic", "Inline code" to "code", "Bullet list" to "list").forEach { (label, key) ->
+                            DropdownMenuItem(text = { Text(label) }, modifier = Modifier.testTag("$tagPrefix.fmt.$key"), onClick = {
+                                formatting = false
+                                format(when (key) { "bold" -> MarkdownWrap::bold; "italic" -> MarkdownWrap::italic; "code" -> MarkdownWrap::code; else -> MarkdownWrap::bullet })
+                            })
+                        }
+                    }
+                }
+                if (onOpenModelSettings != null || onExpand != null) Box {
+                    IconButton(onClick = { controls = true }, modifier = Modifier.size(48.dp).testTag("$tagPrefix.controls")
+                        .semantics { contentDescription = "Conversation controls" }) {
+                        ComposerActionIcon(ComposerIcon.SETTINGS, CompanionColor.TextDim)
+                    }
+                    DropdownMenu(controls, { controls = false }, containerColor = CompanionColor.VoidElevated) {
+                        if (onOpenModelSettings != null) DropdownMenuItem(text = { Text("Model") },
+                            enabled = modelSettingsEnabled, modifier = Modifier.testTag("$tagPrefix.model.settings"), onClick = {
+                                controls = false; focusManager.clearFocus(); keyboard?.hide(); onOpenModelSettings()
+                            })
+                        if (onOpenReasoningSettings != null) DropdownMenuItem(text = { Text("Reasoning") },
+                            enabled = modelSettingsEnabled, modifier = Modifier.testTag("$tagPrefix.reasoning.settings"), onClick = {
+                                controls = false; focusManager.clearFocus(); keyboard?.hide(); onOpenReasoningSettings()
+                            })
+                        if (onExpand != null) DropdownMenuItem(text = { Text("Expand draft") },
+                            modifier = Modifier.testTag("$tagPrefix.expand"), onClick = {
+                                controls = false; focusManager.clearFocus(); keyboard?.hide(); onExpand()
+                            })
+                    }
+                }
             }
+        }
+        if (!compactLayout) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            leadingControls?.invoke()
+            if (onOpenModelSettings != null) ComposerSettingsChip("Model ▾", {
+                focusManager.clearFocus(); keyboard?.hide(); onOpenModelSettings()
+            }, enabled = modelSettingsEnabled, modifier = Modifier.testTag("$tagPrefix.model.chip"))
+            if (onOpenReasoningSettings != null) ComposerSettingsChip("Reasoning ▾", {
+                focusManager.clearFocus(); keyboard?.hide(); onOpenReasoningSettings()
+            }, enabled = modelSettingsEnabled, modifier = Modifier.testTag("$tagPrefix.reasoning.chip"))
+            Spacer(Modifier.weight(1f))
             trailingControls?.invoke()
         }
+    }
+}
+
+/** 32 dp visual pill inside a complete 48 dp control target. */
+@Composable
+private fun ComposerSettingsChip(label: String, onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+    val shape = LocalCompanionTokens.current.shapes.shape(8.dp)
+    Box(modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, style = CompanionType.Meta.copy(fontWeight = FontWeight.Medium), color = if (enabled) CompanionColor.TextDim else CompanionColor.TextMute,
+            modifier = Modifier.border(1.dp, CompanionColor.Line, shape).padding(horizontal = 10.dp, vertical = 7.dp))
     }
 }
 

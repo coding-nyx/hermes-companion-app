@@ -297,18 +297,21 @@ class ChatScreenRenderTest {
         snap("refined-editor-large-active")
     }
 
-    @Test fun inactiveComposerUsesOneLineAndFocusedControlsUseOneToolbar() {
+    @Test fun inactiveComposerShowsTheStudioActionsAndEditingKeepsTheDraftAboveThem() {
         val actions = mutableListOf<String>()
         mount(emptyList(), streaming = false, onSend = { actions += "send" },
             onVoice = { actions += "voice" }, onAttach = { actions += "attach" })
-        rule.onNodeWithTag("chat.composer").assertHeightIsEqualTo(56.dp)
+        rule.onNodeWithTag("chat.composer").assertHeightIsAtLeast(104.dp)
         rule.onNodeWithTag("chat.attach").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("chat.voice").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("chat.send").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("chat.slash").assertDoesNotExist()
         val idleField = rule.onNodeWithTag("chat.draft").fetchSemanticsNode().boundsInRoot
         val idleSend = rule.onNodeWithTag("chat.send").fetchSemanticsNode().boundsInRoot
-        assertTrue(idleField.top == idleSend.top && idleField.right <= idleSend.left)
+        assertTrue(idleField.bottom <= idleSend.top)
+        for (tag in listOf("chat.model.chip", "chat.reasoning.chip")) {
+            rule.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
         rule.onNodeWithTag("chat.draft").performClick(); rule.mainClock.advanceTimeBy(100)
         fun bounds(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
         val attach = bounds("chat.attach")
@@ -316,7 +319,7 @@ class ChatScreenRenderTest {
         val voice = bounds("chat.voice")
         val send = bounds("chat.send")
         val draft = bounds("chat.draft")
-        assertTrue(attach.top == slash.top && attach.right <= slash.left)
+        assertTrue(slash.bottom <= attach.top)
         assertTrue(voice.top == send.top && voice.right <= send.left)
         assertTrue(draft.bottom <= attach.top && draft.width > send.width * 5)
         assertTrue(draft.width > attach.width * 3)
