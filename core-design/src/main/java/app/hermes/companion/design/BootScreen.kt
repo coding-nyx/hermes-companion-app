@@ -2,7 +2,7 @@ package app.hermes.companion.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -29,7 +29,7 @@ fun BootScreen(modifier: Modifier = Modifier) {
             }
             Column(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(Modifier.size(24.dp), color = CompanionColor.TextDim, strokeWidth = 2.dp)
+                LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = CompanionColor.Signal, trackColor = CompanionColor.Line)
                 Text("Connecting to your workspace…", style = CompanionType.Meta)
             }
         }

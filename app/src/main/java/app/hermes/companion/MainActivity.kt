@@ -24,6 +24,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.content.FileProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +62,7 @@ class MainActivity : FragmentActivity() {
     private lateinit var handsConnectLauncher: ActivityResultLauncher<Intent>
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         handsConnectLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK) {
@@ -451,6 +453,7 @@ class MainActivity : FragmentActivity() {
                     onAddGateway = vm::addSavedGateway,
                     onConnectionMode = vm::setConnectionMode,
                     onBackendConnections = vm::showBackendConnections,
+                    onExploreSample = vm.backendWorkspace::sample,
                     onCheckUpdate = vm::checkUpdates,
                     onApplyUpdate = vm::applyUpdate,
                     onReadAloud = vm::readMessageAloud,

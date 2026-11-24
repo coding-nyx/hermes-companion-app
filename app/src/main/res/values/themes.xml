@@ -1,9 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.HermesCompanion" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#07080A</item>
-        <item name="android:navigationBarColor">#07080A</item>
-        <item name="android:windowBackground">#07080A</item>
-        <item name="android:colorPrimary">#00E5C3</item>
+        <item name="android:statusBarColor">@color/studio_background</item>
+        <item name="android:navigationBarColor">@color/studio_background</item>
+        <item name="android:windowBackground">@color/studio_background</item>
+        <item name="android:colorPrimary">@color/studio_ink</item>
+        <item name="android:windowLightStatusBar">@bool/studio_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/studio_light_bars</item>
+    </style>
+    <style name="Theme.HermesCompanion.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/studio_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_placeholder</item>
+        <item name="postSplashScreenTheme">@style/Theme.HermesCompanion</item>
+        <item name="android:statusBarColor">@color/studio_background</item>
+        <item name="android:navigationBarColor">@color/studio_background</item>
+        <item name="android:windowLightStatusBar">@bool/studio_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/studio_light_bars</item>
     </style>
 </resources>
