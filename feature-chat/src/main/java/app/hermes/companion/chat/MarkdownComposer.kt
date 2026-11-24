@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -112,6 +113,9 @@ fun MarkdownComposer(
         if (imeVisible && focused) hadKeyboard = true
         else if (!imeVisible && hadKeyboard && !expanded && !formatting && !controls) { hadKeyboard = false; focusManager.clearFocus() }
     }
+    val markerColor = CompanionColor.TextMute
+    val codeColor = CompanionColor.Signal
+    val markdownVisual = remember(markerColor, codeColor) { MarkdownVisual(markerColor, codeColor) }
     val editing = focused || expanded || formatting || controls
     LaunchedEffect(editing) { onEditingChange(editing) }
     val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 12.dp, bottomStart = 12.dp)
@@ -139,7 +143,7 @@ fun MarkdownComposer(
                 maxLines = if (expanded) 30 else if (editing) 6 else 1,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences,
                     keyboardType = KeyboardType.Text, imeAction = ImeAction.Default),
-                visualTransformation = MarkdownVisual,
+                visualTransformation = markdownVisual,
                 decorationBox = { inner ->
                     Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = if (expanded) Alignment.TopStart else Alignment.CenterStart) {
                         if (field.text.isEmpty()) Text(placeholder, style = CompanionType.Body.copy(color = CompanionColor.TextMute), maxLines = 1,
@@ -196,13 +200,13 @@ fun MarkdownComposer(
     }
 }
 
-private object MarkdownVisual : VisualTransformation {
+private class MarkdownVisual(private val markerColor: Color, private val codeColor: Color) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        return TransformedText(annotateMarkdown(text.text), OffsetMapping.Identity)
+        return TransformedText(annotateMarkdown(text.text, markerColor, codeColor), OffsetMapping.Identity)
     }
 }
 
-internal fun annotateMarkdown(text: String): AnnotatedString {
+internal fun annotateMarkdown(text: String, markerColor: Color, codeColor: Color): AnnotatedString {
     val builder = AnnotatedString.Builder(text)
     val occupied = BooleanArray(text.length)
     fun take(regex: Regex, inner: SpanStyle, marker: Int) {
@@ -213,11 +217,11 @@ internal fun annotateMarkdown(text: String): AnnotatedString {
             val innerStart = range.first + marker
             val innerEnd = range.last + 1 - marker
             if (innerStart < innerEnd) builder.addStyle(inner, innerStart, innerEnd)
-            builder.addStyle(SpanStyle(color = CompanionColor.TextMute), range.first, innerStart)
-            builder.addStyle(SpanStyle(color = CompanionColor.TextMute), innerEnd, range.last + 1)
+            builder.addStyle(SpanStyle(color = markerColor), range.first, innerStart)
+            builder.addStyle(SpanStyle(color = markerColor), innerEnd, range.last + 1)
         }
     }
-    take(Regex("`([^`]+)`"), SpanStyle(fontFamily = FontFamily.Monospace, color = CompanionColor.Signal), 1)
+    take(Regex("`([^`]+)`"), SpanStyle(fontFamily = FontFamily.Monospace, color = codeColor), 1)
     take(Regex("""\*\*(.+?)\*\*"""), SpanStyle(fontWeight = FontWeight.Bold), 2)
     take(
         Regex("""(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)"""),

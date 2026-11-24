@@ -259,22 +259,27 @@ private fun TableBlock(block: MdBlock.Table) {
     }
 }
 
-private fun List<MdSpan>.toAnnotated(links: Boolean): AnnotatedString = buildAnnotatedString {
-    forEach { span ->
-        val href = span.href
-        val style = SpanStyle(
-            fontWeight = if (span.bold) FontWeight.Bold else null,
-            fontStyle = if (span.italic) FontStyle.Italic else null,
-            fontFamily = if (span.code) FontFamily.Monospace else null,
-            background = if (span.code) CompanionColor.SignalDim else Color.Unspecified,
-            color = if (href != null) CompanionColor.Signal else Color.Unspecified,
-        )
-        if (links && href != null) {
-            withLink(LinkAnnotation.Url(href)) {
+@Composable
+private fun List<MdSpan>.toAnnotated(links: Boolean): AnnotatedString {
+    val codeBackground = CompanionColor.SignalDim
+    val linkColor = CompanionColor.Signal
+    return buildAnnotatedString {
+        forEach { span ->
+            val href = span.href
+            val style = SpanStyle(
+                fontWeight = if (span.bold) FontWeight.Bold else null,
+                fontStyle = if (span.italic) FontStyle.Italic else null,
+                fontFamily = if (span.code) FontFamily.Monospace else null,
+                background = if (span.code) codeBackground else Color.Unspecified,
+                color = if (href != null) linkColor else Color.Unspecified,
+            )
+            if (links && href != null) {
+                withLink(LinkAnnotation.Url(href)) {
+                    withStyle(style) { append(span.text) }
+                }
+            } else {
                 withStyle(style) { append(span.text) }
             }
-        } else {
-            withStyle(style) { append(span.text) }
         }
     }
 }

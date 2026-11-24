@@ -147,6 +147,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     debugImplementation(libs.compose.ui.tooling)
+    testImplementation(libs.androidx.datastore.preferences)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.compose.ui.test.junit4)
@@ -164,4 +165,14 @@ dependencies {
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.okhttp.mockwebserver)
+}
+
+// Golden changes invalidate tests; recording is an explicit operation, never a cached result.
+val recordCompanionGoldens = providers.environmentVariable("COMPANION_RECORD_GOLDENS").orElse("0")
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    inputs.dir(layout.projectDirectory.dir("src/testDebug/goldens")).withPropertyName("companionGoldens")
+        .withPathSensitivity(org.gradle.api.tasks.PathSensitivity.RELATIVE)
+    inputs.property("recordCompanionGoldens", recordCompanionGoldens)
+    outputs.upToDateWhen { recordCompanionGoldens.get() != "1" }
+    outputs.cacheIf { recordCompanionGoldens.get() != "1" }
 }

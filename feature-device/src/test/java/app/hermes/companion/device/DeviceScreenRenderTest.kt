@@ -158,6 +158,23 @@ class DeviceScreenRenderTest {
         rule.onNodeWithTag("device.stream.confirm").assertDoesNotExist()
     }
 
+    @Test @Config(qualifiers = "w360dp-h720dp-notnight-xhdpi")
+    fun lightDeviceGolden() = deviceGolden("device-light")
+
+    @Test @Config(qualifiers = "w360dp-h720dp-night-xhdpi")
+    fun darkDeviceGolden() = deviceGolden("device-dark")
+
+    private fun deviceGolden(name: String) {
+        rule.activity.actionBar?.hide()
+        rule.setContent { CompanionTheme {
+            DeviceScreen(PairingPhase.PAIRED, "", "phone", deviceProfileId = "coder", error = null,
+                externalHands = true, externalHandsReachable = true,
+                onPair = {}, onCancel = {}, onRevoke = {})
+        } }
+        rule.onNodeWithTag("device.hands.status").assertTextContains("Connected", substring = true)
+        capture(name)
+    }
+
     private fun capture(name: String) {
         rule.waitForIdle()
         val view = rule.activity.window.decorView
@@ -166,6 +183,7 @@ class DeviceScreenRenderTest {
         val file = java.io.File("build/reports/device-render/$name.png")
         file.parentFile?.mkdirs()
         file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        if (name in setOf("device-light", "device-dark")) assertPixelGolden(name, bitmap)
         bitmap.recycle()
     }
 }

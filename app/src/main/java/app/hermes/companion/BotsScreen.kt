@@ -56,6 +56,7 @@ fun BotsScreen(
     var showHidden by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("All") }
+    val selectionColor = CompanionColor.Signal
     var options by remember { mutableStateOf(false) }
     var newMenu by remember { mutableStateOf(false) }
     var rename by remember(state.selected?.group?.id) { mutableStateOf(false) }
@@ -115,7 +116,7 @@ fun BotsScreen(
                 listOf("All", "Bots", "Groups").forEach { label ->
                     val count = when (label) { "Bots" -> state.bots.count { showHidden || !it.hidden }; "Groups" -> state.groups.size; else -> state.bots.count { showHidden || !it.hidden } + state.groups.size }
                     Column(Modifier.widthIn(min = 64.dp).height(if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) 56.dp else 48.dp).testTag("bots.filter.${label.lowercase()}")
-                        .drawBehind { if (filter == label) drawLine(CompanionColor.Signal, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx()) }
+                        .drawBehind { if (filter == label) drawLine(selectionColor, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx()) }
                         .clickable(role = Role.Tab) { filter = label }.semantics { this.selected = filter == label },
                         verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
@@ -263,7 +264,7 @@ private fun ConversationRow(title: String, preview: String, identity: String, gr
 /** Locally drawn avatars remain visible offline and do not expose a host token to image loaders. */
 @Composable
 internal fun BotAvatar(identity: String, group: Boolean, small: Boolean = false) {
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val dark = app.hermes.companion.design.LocalCompanionTokens.current.dark
     val colors = listOf(CompanionColor.Signal, CompanionColor.Accent,
         if (dark) Color(0xFFE9AC74) else Color(0xFF9A4F12),
         if (dark) Color(0xFF79C6A5) else Color(0xFF247150))

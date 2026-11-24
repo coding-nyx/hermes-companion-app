@@ -39,13 +39,13 @@ fun SettingsBottomSheet(
     onSaveNtfy: () -> Unit,
     onDisconnect: () -> Unit,
     onDismiss: () -> Unit,
+    onAppearance: () -> Unit = {},
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
 ) {
     var page by rememberSaveable(state.origin) { mutableStateOf("Settings") }
     LaunchedEffect(page, state.origin, state.activeProfileId) { if (page == "Speech") onRefreshVoiceSettings() }
     var confirmDisconnect by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    var decorativeMotion by remember { mutableStateOf(CompanionAppearance.motionEnabled(context)) }
     var backgroundPolicy by remember(context) { mutableStateOf(BatteryBackgroundPolicy.status(context)) }
     var backgroundSettingsError by remember { mutableStateOf<String?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -84,7 +84,7 @@ fun SettingsBottomSheet(
                             onClick = { page = "Speech" }, modifier = Modifier.testTag("settings.speech.open"))
                     }
                     GroupedSection("App & privacy") {
-                        PreferenceRow("Appearance & readability", "Device theme, text size and motion", onClick = { page = "Appearance & readability" }, modifier = Modifier.testTag("settings.appearance"))
+                        PreferenceRow("Appearance & readability", "Theme and Android text settings", onClick = { page = "Appearance & readability" }, modifier = Modifier.testTag("settings.appearance"))
                         PreferenceRow("Background connection", if (state.stayConnected) "Enabled" else "Disabled", onClick = { page = "Background connection" }, modifier = Modifier.testTag("settings.background.open"))
                         PreferenceRow("Privacy & device access", "Hands, notifications, protection and app lock", onClick = { onTab(MainTab.DEVICE) })
                     }
@@ -159,11 +159,7 @@ fun SettingsBottomSheet(
                 }
                 "Appearance & readability" -> {
                     GroupedSection("Appearance") {
-                        PreferenceRow("Theme", "Neon / ink · follows device appearance")
-                        PreferenceToggle("Decorative motion", decorativeMotion, {
-                            decorativeMotion = !decorativeMotion
-                            CompanionAppearance.setMotionEnabled(context, decorativeMotion)
-                        }, summary = "Optional signal effects. Off by default; Android Remove animations always overrides this.", modifier = Modifier.testTag("settings.motion"))
+                        PreferenceRow("Theme", "System, light or dark", onClick = onAppearance, modifier = Modifier.testTag("settings.appearance.open"))
                         PreferenceRow("Text size", "Follow Android font size", onClick = {
                             context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS))
                         })

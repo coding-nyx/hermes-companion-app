@@ -43,7 +43,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import app.hermes.companion.device.LiveOverlay
-import app.hermes.companion.design.CompanionTheme
+import app.hermes.companion.settings.CompanionAppTheme
+import app.hermes.companion.settings.CompanionSystemBars
 import app.hermes.companion.domain.DeviceLanePolicy
 import app.hermes.companion.domain.PrivilegePolicy
 import app.hermes.companion.model.DeviceArm
@@ -97,7 +98,8 @@ class MainActivity : FragmentActivity() {
         val originExtra = if (trusted(intent, app)) intent.getStringExtra(EXTRA_ORIGIN) else null
         val autoConnect = intent.getBooleanExtra(EXTRA_AUTOCONNECT, originExtra != null)
         setContent {
-            CompanionTheme {
+            CompanionAppTheme {
+                CompanionSystemBars(window)
                 val vm: CompanionViewModel = viewModel(factory = CompanionViewModel.factory(app))
                 val openHands: () -> Unit = {
                     val launch = packageManager.getLaunchIntentForPackage("app.hermes.hands")

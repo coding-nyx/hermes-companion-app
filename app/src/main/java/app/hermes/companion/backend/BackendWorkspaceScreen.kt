@@ -3,6 +3,7 @@ package app.hermes.companion.backend
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -25,6 +26,8 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     var options by remember { mutableStateOf(false) }
     var notices by remember { mutableStateOf(false) }
     var profiles by remember(state.connection?.owner) { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
+    var showAppearance by remember { mutableStateOf(false) }
     val profileBots = state.bots.filterNot { it.group }
     BackHandler(enabled=state.thread!=null) {coordinator.back()}
     if(state.connection==null) { ConnectionSetup(state,coordinator,onExit); return }
@@ -80,6 +83,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                             }
                         }
                         if(connection.runtime==AgentRuntime.HERMES && !state.sample) ActionButton("Open full Hermes controls",{onHermesTools(connection.endpoint)},modifier=Modifier.fillMaxWidth())
+                        ActionButton("Appearance",{ showAppearance = true },modifier=Modifier.fillMaxWidth().testTag("backend.appearance"))
                         ActionButton("Add or switch connection",coordinator::disconnect,modifier=Modifier.fillMaxWidth().testTag("backend.add"))
                         SavedConnectionRows(state,coordinator)
                         ActionButton("Return to previous workspace",onExit,modifier=Modifier.fillMaxWidth())
@@ -97,7 +101,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
             }
             AppNavigationBar(CompanionState(tab=when(state.section) {"Bots"->MainTab.BOTS;"Chats"->MainTab.THREADS;"Device"->MainTab.DEVICE;else->MainTab.GATEWAY}),false,
                 onTab={coordinator.section(when(it) {MainTab.BOTS->"Bots";MainTab.THREADS->"Chats";MainTab.DEVICE->"Device";else->"Connections"})},
-                onMore={coordinator.section("Connections")},onVoice={coordinator.section("Voice")})
+                onMore={showMore=true},onVoice={coordinator.section("Voice")})
         }
     }
     if (profiles) app.hermes.companion.profiles.ProfileBottomSheet(
@@ -112,6 +116,31 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         hostName = connection.name, switching = state.busy || state.loadingHistory,
         switchingLabel = if (state.busy) "Finish or stop the current turn before switching." else "Loading conversation…",
     )
+    if (showMore) {
+        ModalBottomSheet(onDismissRequest={showMore=false}, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+            containerColor=CompanionColor.VoidElevated, contentColor=CompanionColor.Text,
+            scrimColor=CompanionColor.Void.copy(alpha=0.72f)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(top=12.dp,bottom=16.dp).navigationBarsPadding().testTag("backend.more")) {
+                Text("More", style=CompanionType.Title, modifier=Modifier.padding(bottom=12.dp))
+                ListItem(
+                    headlineContent={ Text("Appearance") },
+                    supportingContent={ Text("System, light or dark") },
+                    modifier=Modifier.heightIn(min=56.dp).testTag("nav.appearance")
+                        .clickable { showMore=false; showAppearance=true },
+                )
+                ListItem(
+                    headlineContent={ Text("Connections") },
+                    supportingContent={ Text("This workspace and saved hosts") },
+                    modifier=Modifier.heightIn(min=56.dp).testTag("backend.more.connections")
+                        .clickable { showMore=false; coordinator.section("Connections") },
+                )
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+    if (showAppearance) {
+        app.hermes.companion.settings.AppearanceDestination { showAppearance = false }
+    }
     if(notices) {
         val context=androidx.compose.ui.platform.LocalContext.current
         val text=remember { context.assets.open("companion-notices.txt").bufferedReader().use { it.readText() } }

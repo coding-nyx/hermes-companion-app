@@ -171,7 +171,7 @@ internal val moreDestinations = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit, onSettings: () -> Unit, onDismiss: () -> Unit) {
+internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit, onSettings: () -> Unit, onDismiss: () -> Unit, onAppearance: () -> Unit = {}) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text,
         scrimColor = CompanionColor.Void.copy(alpha = 0.72f)) {
@@ -187,6 +187,7 @@ internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CompanionColor.LineStrong)
+            MoreRow("Appearance", "System, light or dark", "nav.appearance", false) { onDismiss(); onAppearance() }
             MoreRow("Settings", "App preferences and speech", "nav.settings", false) { onDismiss(); onSettings() }
         }
     }

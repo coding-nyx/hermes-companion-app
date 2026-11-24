@@ -13,6 +13,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import app.hermes.companion.design.*
+import app.hermes.companion.model.InterfaceStyle
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
@@ -30,17 +31,16 @@ import org.robolectric.annotation.GraphicsMode
 class ComponentSpecimenRenderTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun render(name: String) {
+    private fun render(name: String, style: InterfaceStyle = InterfaceStyle.DEFAULT) {
         rule.activity.actionBar?.hide()
         rule.setContent {
-            CompanionTheme {
+            CompanionTheme(interfaceStyle = style) {
                 Column(
                     Modifier.fillMaxSize().background(CompanionColor.Void)
                         .verticalScroll(rememberScrollState()).padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    SignalSignature(label = "HERMES / DESIGN SYSTEM")
-                    Text("Signal Deck", style = CompanionType.Display)
+                    Text("Companion", style = CompanionType.Display)
                     Text("Component preview · sample values, no connected host.",
                         style = CompanionType.Caption)
                     SectionHeader("Context controls")
@@ -56,18 +56,18 @@ class ComponentSpecimenRenderTest {
                         ActionButton("Stop", {}, kind = ActionKind.DANGER)
                     }
                     GroupedSection("Honest status", padded = true) {
-                        ProtocolStatus("Native chat", "Connected · sample", tone = CompanionColor.Signal)
+                        ProtocolStatus("Native chat", "Connected · sample", tone = CompanionColor.Success)
                         ProtocolStatus("Agent profile", "Research selected · sample", tone = CompanionColor.Accent)
                         ProtocolStatus("Permission", "Needs attention · sample", tone = CompanionColor.Warn)
                     }
                     GroupedSection("Access controls") {
                         PreferenceRow("Accessibility", "Screen control only when Hands is armed",
                             value = "Allowed", selected = true, onClick = {})
-                        PreferenceToggle("Decorative motion", false, {},
-                            summary = "Optional effects are off by default")
+                        PreferenceToggle("Sample preference", false, {},
+                            summary = "A synthetic control for visual verification")
                     }
-                    Text("Readable first. Neon second.", style = CompanionType.Body)
-                    Text("48 dp minimum targets · system light/dark · static by default",
+                    Text("Readable component specimens.", style = CompanionType.Body)
+                    Text("48 dp minimum targets · System, Light and Dark · static by default",
                         style = CompanionType.Caption)
                 }
             }
@@ -87,8 +87,15 @@ class ComponentSpecimenRenderTest {
         }
         File("build/reports/cyberpunk-elements/$name.png").apply { parentFile?.mkdirs() }
             .outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertPixelGolden(name, bitmap)
         bitmap.recycle()
     }
+
+    @Test fun classicDarkComponentSpecimen() = render("elements-classic-dark", InterfaceStyle.CLASSIC)
+
+    @Test
+    @Config(qualifiers = "w412dp-h1080dp-notnight-xhdpi")
+    fun classicLightComponentSpecimen() = render("elements-classic-light", InterfaceStyle.CLASSIC)
 
     @Test fun darkComponentSpecimen() = render("elements-dark")
 

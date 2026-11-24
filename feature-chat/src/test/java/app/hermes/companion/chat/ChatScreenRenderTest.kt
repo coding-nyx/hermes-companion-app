@@ -436,13 +436,23 @@ class ChatScreenRenderTest {
             val out = bmp ?: error("decor view not laid out")
             val dir = File("build/reports/chat-render").apply { mkdirs() }
             File(dir, "$name.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            if (name == "01-idle") {
+                val dark = rule.activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+                assertPixelGolden("conversation-${if (dark) "dark" else "light"}", out)
+            }
+            out.recycle()
         }
-        if (includeWindows) capture.getOrThrow()
+        if (includeWindows || name == "01-idle") capture.getOrThrow()
         else capture.onFailure { println("capture skipped for $name: ${it.message}") }
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h720dp-night-xhdpi")
+    fun darkTranscriptGolden() = idleTranscriptSeparatesRoles()
+
+    @Test
     fun idleTranscriptSeparatesRoles() {
+        rule.activity.actionBar?.hide()
         mount(listOf(user, toolDone, agentDone), streaming = false)
         rule.onNodeWithTag("chat.user").assertIsDisplayed()
         rule.onNodeWithTag("chat.assistant").assertIsDisplayed()

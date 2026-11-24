@@ -511,33 +511,41 @@ private fun PaneText(pane: AgentPane, live: Boolean) {
     }
 }
 
-private fun annotate(spans: List<AnsiText.Span>, cursorAt: Int): AnnotatedString = buildAnnotatedString {
-    var col = 0
-    var cursorDrawn = false
-    spans.forEach { sp ->
-        val style = SpanStyle(
-            color = sp.fg?.let { Color(it.toULong().toLong() and 0xFFFFFFFF) }?.let { if (sp.dim) it.copy(alpha = 0.6f) else it }
-                ?: if (sp.dim) CompanionColor.TextDim else CompanionColor.Text,
-            background = sp.bg?.let { Color(it and 0xFFFFFFFF) } ?: if (sp.inverse) CompanionColor.LineStrong else Color.Unspecified,
-            fontWeight = if (sp.bold) FontWeight.Bold else FontWeight.Normal,
-            fontStyle = if (sp.italic) FontStyle.Italic else FontStyle.Normal,
-            textDecoration = if (sp.underline) TextDecoration.Underline else TextDecoration.None,
-        )
-        val end = col + sp.text.length
-        if (cursorAt in col until end) {
-            val i = cursorAt - col
-            withStyle(style) { append(sp.text.substring(0, i)) }
-            withStyle(style.copy(background = CompanionColor.Signal, color = CompanionColor.Void)) { append(sp.text[i].toString()) }
-            withStyle(style) { append(sp.text.substring(i + 1)) }
-            cursorDrawn = true
-        } else {
-            withStyle(style) { append(sp.text) }
+@Composable
+private fun annotate(spans: List<AnsiText.Span>, cursorAt: Int): AnnotatedString {
+    val text = CompanionColor.Text
+    val dim = CompanionColor.TextDim
+    val inverse = CompanionColor.LineStrong
+    val cursor = CompanionColor.Signal
+    val onCursor = CompanionColor.Void
+    return buildAnnotatedString {
+        var col = 0
+        var cursorDrawn = false
+        spans.forEach { sp ->
+            val style = SpanStyle(
+                color = sp.fg?.let { Color(it.toULong().toLong() and 0xFFFFFFFF) }?.let { if (sp.dim) it.copy(alpha = 0.6f) else it }
+                    ?: if (sp.dim) dim else text,
+                background = sp.bg?.let { Color(it and 0xFFFFFFFF) } ?: if (sp.inverse) inverse else Color.Unspecified,
+                fontWeight = if (sp.bold) FontWeight.Bold else FontWeight.Normal,
+                fontStyle = if (sp.italic) FontStyle.Italic else FontStyle.Normal,
+                textDecoration = if (sp.underline) TextDecoration.Underline else TextDecoration.None,
+            )
+            val end = col + sp.text.length
+            if (cursorAt in col until end) {
+                val i = cursorAt - col
+                withStyle(style) { append(sp.text.substring(0, i)) }
+                withStyle(style.copy(background = cursor, color = onCursor)) { append(sp.text[i].toString()) }
+                withStyle(style) { append(sp.text.substring(i + 1)) }
+                cursorDrawn = true
+            } else {
+                withStyle(style) { append(sp.text) }
+            }
+            col = end
         }
-        col = end
-    }
-    if (cursorAt >= 0 && !cursorDrawn) {
-        repeat((cursorAt - col).coerceAtLeast(0)) { append(' ') }
-        withStyle(SpanStyle(background = CompanionColor.Signal, color = CompanionColor.Void)) { append(' ') }
+        if (cursorAt >= 0 && !cursorDrawn) {
+            repeat((cursorAt - col).coerceAtLeast(0)) { append(' ') }
+            withStyle(SpanStyle(background = cursor, color = onCursor)) { append(' ') }
+        }
     }
 }
 
@@ -547,6 +555,7 @@ private fun statusLabel(status: String): String = when (status) {
     else -> status
 }
 
+@Composable
 private fun statusColor(status: String): Color = when (status) {
     "waiting_approval" -> CompanionColor.Warn
     "waiting_input" -> CompanionColor.TextDim

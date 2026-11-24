@@ -302,6 +302,7 @@ fun CompanionShell(
         var showProfileSheet by rememberSaveable { mutableStateOf(false) }
         var showHostSheet by rememberSaveable { mutableStateOf(false) }
         var showModelSheet by rememberSaveable { mutableStateOf(false) }
+        var showAppearance by rememberSaveable { mutableStateOf(false) }
         var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
         var showComposerModels by remember(state.origin, state.activeProfileId, state.openSessionId) { mutableStateOf(false) }
         var composerSection by remember { mutableStateOf(app.hermes.companion.settings.ComposerSettingsSection.MODEL) }
@@ -381,7 +382,7 @@ fun CompanionShell(
         if (showMoreSheet) {
             NavigationMoreSheet(state, { tab ->
                 onTab(tab)
-            }, { showSettingsSheet = true }, { showMoreSheet = false })
+            }, { showSettingsSheet = true }, { showMoreSheet = false }, onAppearance = { showAppearance = true })
         }
         if (showProfileSheet) {
             ProfileBottomSheet(
@@ -423,8 +424,12 @@ fun CompanionShell(
                 hostName = state.hostName,
             )
         }
+        if (showAppearance) {
+            app.hermes.companion.settings.AppearanceDestination { showAppearance = false }
+        }
         if (showSettingsSheet) {
             SettingsBottomSheet(
+                onAppearance = { showSettingsSheet = false; showAppearance = true },
                 state = state,
                 onSelectProfile = onSelectProfile,
                 onSwitchModel = onSwitchModel,

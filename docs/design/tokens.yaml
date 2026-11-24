@@ -1,70 +1,146 @@
-# Hermes Companion design tokens
-# Minimalist cyberpunk: void, signal, type.
-# Dark only. One accent. No elevation.
-
+# Hermes Companion M1. Mirrors core-design Tokens.kt and Type.kt.
+# Classic dark decorative border retains the accepted 1.70:1 contrast debt.
+# Interactive outlines use border-strong or focus in both sets.
 meta:
   name: hermes-companion
-  thesis: "If a mock looks like a cyberpunk poster, it is wrong. If it looks like a calibrated instrument, it is right."
+  default-style: default
+  default-mode: system
 
-color:
-  void: "#07080A"
-  void-elevated: "#0E1014"
-  line: "#1A1E26"
-  line-strong: "#2A3140"
-  text: "#E6EDF3"
-  text-dim: "#8B96A8"
-  text-mute: "#5C6570"
-  signal: "#00E5C3"
-  signal-dim: "#0A3D36"
-  warn: "#F5A524"
-  danger: "#FF4D6A"
-  # ok reuses signal — do not invent a second green
+sets:
+  default:
+    light:
+      background: '#F6F7F9'
+      surface: '#FFFFFF'
+      surface-elevated: '#FFFFFF'
+      surface-muted: '#ECEEF2'
+      text-primary: '#1A1C1E'
+      text-secondary: '#4A515A'
+      text-tertiary: '#5C656F'
+      accent: '#00677D'
+      accent-container: '#E3EFF2'
+      on-accent: '#FFFFFF'
+      success: '#157A43'
+      success-container: '#E3F6EB'
+      warning: '#8A5300'
+      warning-container: '#FFF3D6'
+      danger: '#B42318'
+      danger-container: '#FDECEA'
+      border: '#D8DCE3'
+      border-strong: '#757B85'
+      focus: '#00677D'
+      scrim: {color: '#1A1C1E', alpha: 0.48}
+      ripple: {color: '#00677D', alpha: 0.12}
+      signature-accent: '#00677D'
+      signature-container: '#E3EFF2'
+      elevated-shadow-dp: 2
+    dark:
+      background: '#121417'
+      surface: '#1C1F24'
+      surface-elevated: '#262A31'
+      surface-muted: '#22262C'
+      text-primary: '#F3F5F7'
+      text-secondary: '#B4BBC4'
+      text-tertiary: '#8D95A0'
+      accent: '#77B7C5'
+      accent-container: '#122F36'
+      on-accent: '#072228'
+      success: '#5CC88A'
+      success-container: '#143325'
+      warning: '#F0B54A'
+      warning-container: '#3A2A0A'
+      danger: '#FF8A80'
+      danger-container: '#3A1716'
+      border: '#3A4049'
+      border-strong: '#8A919B'
+      focus: '#77B7C5'
+      scrim: {color: '#000000', alpha: 0.60}
+      ripple: {color: '#77B7C5', alpha: 0.16}
+      signature-accent: '#77B7C5'
+      signature-container: '#122F36'
+      elevated-shadow-dp: 0
+    shapes: {family: rounded, steps-dp: [8, 12, 16, 20, 999]}
+    loading-indicator: standard
+    brand-signature: none
+    decorative-motion: false
+  classic:
+    light:
+      background: '#F3F7FF'
+      surface: '#FFFFFF'
+      surface-elevated: '#FFFFFF'
+      surface-muted: '#E5EEFA'
+      text-primary: '#14253D'
+      text-secondary: '#4B5F7C'
+      text-tertiary: '#556780'
+      accent: '#00677D'
+      accent-container: '#DDF4FA'
+      on-accent: '#F3F7FF'
+      success: '#157A43'
+      success-container: '#E3F6EB'
+      warning: '#8A5300'
+      warning-container: '#FFF3D6'
+      danger: '#B42318'
+      danger-container: '#FDECEA'
+      border: '#CCD4E4'
+      border-strong: '#71839F'
+      focus: '#00677D'
+      scrim: {color: '#1A1C1E', alpha: 0.48}
+      ripple: {color: '#00677D', alpha: 0.12}
+      signature-accent: '#6744B8'
+      signature-container: '#EEE8FF'
+      elevated-shadow-dp: 0
+    dark:
+      background: '#080D17'
+      surface: '#101A2A'
+      surface-elevated: '#101A2A'
+      surface-muted: '#17243A'
+      text-primary: '#EDF6FF'
+      text-secondary: '#A9B8CE'
+      text-tertiary: '#91A2BC'
+      accent: '#5BE7FF'
+      accent-container: '#0C2C3B'
+      on-accent: '#080D17'
+      success: '#5CC88A'
+      success-container: '#143325'
+      warning: '#F0B54A'
+      warning-container: '#3A2A0A'
+      danger: '#FF8A80'
+      danger-container: '#3A1716'
+      border: '#2A3A54'
+      border-strong: '#657D9F'
+      focus: '#5BE7FF'
+      scrim: {color: '#000000', alpha: 0.60}
+      ripple: {color: '#5BE7FF', alpha: 0.16}
+      signature-accent: '#B9A0FF'
+      signature-container: '#29233E'
+      elevated-shadow-dp: 0
+    shapes: {family: cut, steps-dp: [4, 6, 10, 14, 18]}
+    loading-indicator: signal
+    brand-signature: signal
+    decorative-motion: opt-in-system-gated
 
-type:
-  display:
-    family: "IBM Plex Sans"
-    fallback: "sans-serif"
-    size_sp: 22
-    line_sp: 28
-    tracking: 0.5
-  body:
-    family: "IBM Plex Sans"
-    fallback: "sans-serif"
-    size_sp: 15
-    line_sp: 22
-    tracking: 0
-  mono:
-    family: "IBM Plex Mono"
-    fallback: "monospace"
-    size_sp: 12
-    line_sp: 18
-    tracking: 0
-    features: ["tnum"]
-
-space:
-  steps_dp: [4, 8, 12, 16, 24, 40]
-  hairline_px: 1
-  radius_chrome_dp: 0
-  radius_chip_dp: 2
-
+typography:
+  family: platform-sans-serif
+  display: {size-sp: 28, line-sp: 36, weight: 700}
+  title: {size-sp: 22, line-sp: 28, weight: 600}
+  title-small: {size-sp: 18, line-sp: 24, weight: 600}
+  body: {size-sp: 16, line-sp: 24, weight: 400}
+  body-emphasis: {size-sp: 16, line-sp: 24, weight: 500}
+  label: {size-sp: 14, line-sp: 20, weight: 500}
+  caption: {size-sp: 12, line-sp: 16, weight: 400}
+  mono: {family: monospace, size-sp: 13, line-sp: 20, weight: 400, features: [tnum]}
+  navigation-label: {size-sp: 12, line-sp: 16, weight: 500}
+  tracking-sp: 0
+spacing:
+  steps-dp: [4, 8, 12, 16, 20, 24, 32, 40, 48]
+  page-compact-dp: 16
+  page-wide-dp: 24
+  wide-breakpoint-dp: 600
+  touch-dp: 48
 motion:
-  snap_ms: 120
-  snap_easing: [0.2, 0.0, 0.0, 1.0]
-  crossfade_ms: 180
-  bounce: false
-  spring: false
-  stagger_max: 3
-
-elevation: none
-
-voice:
-  chrome_case: lowercase
-  machine_tokens: [GATEWAY, ARMED, DISARMED, DENY, ALLOW, LIVE, HERMES]
-  glyphs: ["●", "○", "◐", "◇", "▸"]
-  emoji_in_chrome: false
-
-hud:
-  dots: [GW, TG, DC, API]
-  on: signal
-  degraded: warn
-  off: text-mute
+  snap-ms: 150
+  standard-ms: 200
+  emphasized-ms: 300
+  snap-easing: [0.2, 0, 0, 1]
+  standard-easing: [0.2, 0, 0, 1]
+  emphasized-easing: [0.05, 0.7, 0.1, 1]
+  system-animator-scale-wins: true

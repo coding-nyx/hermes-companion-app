@@ -34,6 +34,7 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
     val shape = androidx.compose.foundation.shape.CutCornerShape(topEnd = 8.dp, bottomStart = 8.dp)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val searchIconColor = CompanionColor.TextDim
     BasicTextField(value, onValueChange, singleLine = true,
         textStyle = CompanionType.Label.copy(color = CompanionColor.Text, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), cursorBrush = SolidColor(CompanionColor.Signal),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -45,8 +46,8 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Canvas(Modifier.size(18.dp)) {
                     val unit = size.width / 24f
-                    drawCircle(CompanionColor.TextDim, 6.5f * unit, Offset(10f * unit, 10f * unit), style = Stroke(1.8f * unit))
-                    drawLine(CompanionColor.TextDim, Offset(15f * unit, 15f * unit), Offset(21f * unit, 21f * unit), 1.8f * unit, StrokeCap.Round)
+                    drawCircle(searchIconColor, 6.5f * unit, Offset(10f * unit, 10f * unit), style = Stroke(1.8f * unit))
+                    drawLine(searchIconColor, Offset(15f * unit, 15f * unit), Offset(21f * unit, 21f * unit), 1.8f * unit, StrokeCap.Round)
                 }
                 Box(Modifier.weight(1f).padding(vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) Text(placeholder, style = CompanionType.Label.copy(color = CompanionColor.TextMute, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), maxLines = 1,

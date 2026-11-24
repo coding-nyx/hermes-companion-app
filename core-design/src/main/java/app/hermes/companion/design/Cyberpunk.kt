@@ -44,11 +44,11 @@ object CompanionAppearance {
 val LocalCompanionMotion = staticCompositionLocalOf { false }
 
 @Composable
-internal fun rememberCompanionMotion(): Boolean {
+internal fun rememberCompanionMotion(decorativeAllowed: Boolean): Boolean {
     val context = LocalContext.current
-    var enabled by remember { mutableStateOf(CompanionAppearance.motionEnabled(context) && CompanionAppearance.systemMotionEnabled(context)) }
-    DisposableEffect(context) {
-        fun refresh() { enabled = CompanionAppearance.motionEnabled(context) && CompanionAppearance.systemMotionEnabled(context) }
+    var enabled by remember(decorativeAllowed) { mutableStateOf(decorativeAllowed && CompanionAppearance.motionEnabled(context) && CompanionAppearance.systemMotionEnabled(context)) }
+    DisposableEffect(context, decorativeAllowed) {
+        fun refresh() { enabled = decorativeAllowed && CompanionAppearance.motionEnabled(context) && CompanionAppearance.systemMotionEnabled(context) }
         val preferences = CompanionAppearance.preferences(context)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -76,7 +76,7 @@ fun SignalSignature(modifier: Modifier = Modifier, label: String = "HERMES / COM
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val signal = CompanionColor.Signal
-        val violet = CompanionColor.Accent
+        val violet = LocalCompanionTokens.current.colors.signatureAccent
         Canvas(Modifier.size(20.dp, 16.dp).clearAndSetSemantics { }) {
             val offset = phase.value * 2.dp.toPx()
             drawLine(violet, Offset(0f, size.height * .25f), Offset(size.width * .7f + offset, size.height * .25f), 2.dp.toPx())

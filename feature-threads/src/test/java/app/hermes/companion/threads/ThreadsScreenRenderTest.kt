@@ -115,6 +115,7 @@ class ThreadsScreenRenderTest {
         val file = java.io.File("build/reports/threads-render/$name.png")
         file.parentFile?.mkdirs()
         file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        if (name in setOf("chat-list-light", "chat-list-dark")) assertPixelGolden(name, bitmap)
         bitmap.recycle()
     }
     @Test fun recoveringAnUnsentDraftIsSeparateFromCreatingAThread() {
@@ -196,11 +197,22 @@ class ThreadsScreenRenderTest {
     @Test
     @Config(sdk = [31], qualifiers = "w360dp-h720dp-night-xhdpi")
     fun darkConversationListRendersPersistentCreationAndUnreadState() {
+        rule.activity.actionBar?.hide()
         rule.setContent { CompanionTheme { ThreadsScreen(sessions = SessionLists.sort(rows.map { it.copy(unread = it.id == "fresh") }),
             activeProfileId = "research", onRefresh = {}, nowMs = now) } }
         rule.onNodeWithTag("threads.new").assertIsDisplayed()
         rule.onNodeWithTag("threads.unread.fresh", useUnmergedTree = true).assertIsDisplayed()
         capture("chat-list-dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h720dp-notnight-xhdpi")
+    fun lightConversationGolden() {
+        rule.activity.actionBar?.hide()
+        rule.setContent { CompanionTheme { ThreadsScreen(sessions = SessionLists.sort(rows.map { it.copy(unread = it.id == "fresh") }),
+            activeProfileId = "research", onRefresh = {}, nowMs = now) } }
+        rule.onNodeWithTag("threads.new").assertIsDisplayed()
+        capture("chat-list-light")
     }
 
     @get:Rule
