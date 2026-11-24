@@ -158,6 +158,8 @@ class BotsScreenRenderTest {
     }
     @Test fun searchUsesSymmetricMarginsAndOneCenteredTouchSizedField() {
         mount()
+        compose.onNodeWithTag("bots.search").assertDoesNotExist()
+        compose.onNodeWithTag("bots.search.toggle").performClick()
         compose.onNodeWithTag("bots.search").assertHeightIsEqualTo(48.dp).assertWidthIsEqualTo(320.dp)
         val field = compose.onNodeWithTag("bots.search").fetchSemanticsNode().boundsInRoot
         assertEquals(40f, field.left, 0.5f)

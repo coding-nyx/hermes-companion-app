@@ -2,6 +2,7 @@ package app.hermes.companion
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -55,7 +56,9 @@ fun BotsScreen(
     var createGroup by remember(state.owner) { mutableStateOf(false) }
     var showHidden by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var searchVisible by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("All") }
+    var reverseSort by rememberSaveable { mutableStateOf(false) }
     val selectionColor = CompanionColor.Text
     var options by remember { mutableStateOf(false) }
     var newMenu by remember { mutableStateOf(false) }
@@ -70,8 +73,10 @@ fun BotsScreen(
             if (state.selected == null) "$hostName ▾" else if (!state.groupVerified) "Syncing…" else if (state.selected.working) "Working" else if (state.selected.blocked) "Needs attention" else "${state.selected.group.members.size} members · $hostName",
             titleModifier = Modifier.testTag(if (state.selected == null) "context.host" else "bots.group.title"),
             onTitleClick = if (state.selected == null) onHostSwitch else null,
+            titleSuffix = if (state.selected == null) (state.bots.count { showHidden || !it.hidden } + state.groups.size).toString() else "",
             leading = if (state.selected == null) null else ({ IconButton(onClick = onCloseGroup, modifier = Modifier.testTag("bots.group.back").semantics { contentDescription = "All bots" }) { ControlIcon(ControlGlyph.BACK) } }),
             actions = {
+                if (state.selected == null && !state.unsupported) IconButton(onClick = { searchVisible = !searchVisible }, modifier = Modifier.size(48.dp).testTag("bots.search.toggle").semantics { contentDescription = "Search bots and groups" }) { StudioSymbol("search", color = CompanionColor.Text) }
                 onProfiles?.let { ProfileSwitchAction(it, profilesEnabled) }
                 if (state.selected == null && !state.unsupported) Box {
                     IconButton(onClick = { newMenu = true }, modifier = Modifier.testTag("bots.new").semantics { contentDescription = "Create bot or group" }) { ControlIcon(ControlGlyph.PLUS) }
@@ -111,8 +116,8 @@ fun BotsScreen(
                 }
             }
         } else if (state.selected == null) {
-            SearchField(query, { query = it }, placeholder = "Search bots and groups", modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = 4.dp).testTag("bots.search"))
-            Row(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page).horizontalScroll(rememberScrollState())) {
+            if (searchVisible) SearchField(query, { query = it }, placeholder = "Search bots and groups", modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = 4.dp).testTag("bots.search"))
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page)) {
                 listOf("All", "Bots", "Groups").forEach { label ->
                     val count = when (label) { "Bots" -> state.bots.count { showHidden || !it.hidden }; "Groups" -> state.groups.size; else -> state.bots.count { showHidden || !it.hidden } + state.groups.size }
                     Column(Modifier.widthIn(min = 64.dp).heightIn(min = 48.dp).testTag("bots.filter.${label.lowercase()}")
@@ -124,6 +129,8 @@ fun BotsScreen(
                         }
                     }
                 }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { reverseSort = !reverseSort }, modifier = Modifier.size(48.dp).testTag("bots.sort").semantics { contentDescription = "Reverse conversation order" }) { StudioSymbol("tune", color = CompanionColor.TextDim) }
             }
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("bots.loading"))
             HorizontalDivider(color = CompanionColor.Line)
@@ -136,12 +143,11 @@ fun BotsScreen(
                         TextButton(onClick = { onRecover(op) }, enabled = !busy) { Text("Check / recover") }
                     }
                 }
-                val groups = state.groups.filter { "${it.name} ${it.members.joinToString { m -> m.name }}".contains(query, true) }.sortedByDescending { it.updatedAt }
+                val groups = state.groups.filter { "${it.name} ${it.members.joinToString { m -> m.name }}".contains(query, true) }.sortedByDescending { it.updatedAt }.let { if (reverseSort) it.reversed() else it }
                 if (filter != "Bots") {
-                    if (groups.isNotEmpty() || filter == "Groups") item { BotSectionLabel("Group chats", groups.size) }
                     items(groups, key = { "group:${it.id}" }) { group ->
                         ConversationRow(group.name, group.members.joinToString { it.name }, group.id, true,
-                            Modifier.testTag("bots.group.${group.id}"), meta = "Group · ${group.members.size}", enabled = !busy, onClick = { onOpenGroup(group) })
+                            Modifier.testTag("bots.group.${group.id}"), meta = "Group · ${group.members.size}", stamp = rosterTime(group.updatedAt), enabled = !busy, onClick = { onOpenGroup(group) })
                     }
                     if (filter == "Groups" && groups.isEmpty()) item {
                         Text(if (query.isBlank()) "Create a group to bring 2–6 bots into one conversation." else "No matching groups", style = CompanionType.Caption, modifier = Modifier.padding(CompanionSpace.Page))
@@ -149,13 +155,12 @@ fun BotsScreen(
                 }
                 if (filter != "Groups") {
                     val bots = state.bots.filter { (showHidden || !it.hidden) && "${it.title} ${it.owner.profile} ${it.description} ${it.section}".contains(query, true) }
-                        .sortedWith(compareByDescending<NativeBot> { it.pinned }.thenBy { it.section }.thenByDescending { it.updatedAt })
-                    if (filter == "All" && groups.isNotEmpty()) item { BotSectionLabel("Bots", bots.size) }
+                        .sortedWith(compareByDescending<NativeBot> { it.pinned }.thenBy { it.section }.thenByDescending { it.updatedAt }).let { if (reverseSort) it.reversed() else it }
                     items(bots, key = { "bot:${it.owner.profile}" }) { bot ->
                         var editMenu by remember { mutableStateOf(false) }
                         ConversationRow(bot.title, bot.preview.ifBlank { bot.description }.ifBlank { "@${if (bot.owner.profile == "default") "hermes" else bot.owner.profile} · ${bot.model.ifBlank { "Profile model" }}" },
                             bot.owner.profile, false, Modifier.testTag("bots.open.${bot.owner.profile}"),
-                            meta = hostName, enabled = !busy, onClick = { onOpenBot(bot) }, trailing = {
+                            meta = "Hermes · $hostName", stamp = rosterTime(bot.updatedAt), enabled = !busy, onClick = { onOpenBot(bot) }, trailing = {
                                 Box {
                                     IconButton(onClick = { editMenu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "Options for ${bot.title}" }) { ControlIcon(ControlGlyph.MORE) }
                                     DropdownMenu(editMenu, { editMenu = false }, containerColor = CompanionColor.VoidElevated) {
@@ -246,7 +251,7 @@ private fun BotSectionLabel(label: String, count: Int) {
 
 @Composable
 private fun ConversationRow(title: String, preview: String, identity: String, group: Boolean,
-    modifier: Modifier = Modifier, enabled: Boolean = true, meta: String = "", onClick: () -> Unit,
+    modifier: Modifier = Modifier, enabled: Boolean = true, meta: String = "", stamp: String = "", onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null) {
     val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     Row(modifier.fillMaxWidth().heightIn(min = 66.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -256,23 +261,41 @@ private fun ConversationRow(title: String, preview: String, identity: String, gr
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (largeText) {
                 Text(title, style = CompanionType.RowTitle)
-                if (meta.isNotBlank()) Text(meta, style = CompanionType.Caption)
+                if (meta.isNotBlank()) Text(meta, style = CompanionType.Meta)
             } else Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(title, style = CompanionType.RowTitle, modifier = Modifier.weight(1f))
-                if (meta.isNotBlank()) Text(meta, style = CompanionType.Caption)
+                if (meta.isNotBlank()) Text(meta, style = CompanionType.Meta)
             }
-            Text(preview, style = CompanionType.Secondary, color = CompanionColor.TextDim)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(preview, style = CompanionType.Secondary, color = CompanionColor.TextDim, modifier = Modifier.weight(1f))
+                if (!largeText && stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta, color = CompanionColor.TextDim)
+            }
+            if (largeText && stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta, color = CompanionColor.TextDim)
         }
         trailing?.invoke()
     }
     HorizontalDivider(color = CompanionColor.Line)
 }
 
+/** Display host timestamps without manufacturing activity for undated rows. */
+private fun rosterTime(value: Long): String {
+    if (value <= 0) return ""
+    val epoch = if (value < 100_000_000_000L) value * 1000 else value
+    val zone = java.time.ZoneId.systemDefault()
+    val time = java.time.Instant.ofEpochMilli(epoch).atZone(zone)
+    val today = java.time.LocalDate.now(zone)
+    return when (java.time.temporal.ChronoUnit.DAYS.between(time.toLocalDate(), today)) {
+        0L -> time.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        1L -> "Yesterday"
+        else -> time.format(java.time.format.DateTimeFormatter.ofPattern("MMM d"))
+    }
+}
+
 /** Offline avatars use neutral initials and the shared group symbol. */
 @Composable
 internal fun BotAvatar(identity: String, group: Boolean, small: Boolean = false) {
     val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small)
-    Box(Modifier.size(if (small) 28.dp else 36.dp).clip(shape).background(CompanionColor.VoidSurface),
+    Box(Modifier.size(if (small) 28.dp else 32.dp).clip(shape).background(CompanionColor.VoidSurface).border(1.dp, CompanionColor.Line, shape),
         contentAlignment = Alignment.Center) {
         if (group) MaterialSymbol("groups", CompanionColor.Text)
         else Text(identity.firstOrNull()?.uppercase() ?: "?", style = CompanionType.RowTitle, color = CompanionColor.Text)

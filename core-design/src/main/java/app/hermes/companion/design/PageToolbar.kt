@@ -17,14 +17,17 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun PageToolbar(title: String, subtitle: String, modifier: Modifier = Modifier,
     titleModifier: Modifier = Modifier, onTitleClick: (() -> Unit)? = null,
-    leading: (@Composable () -> Unit)? = null, compactTitle: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) {
+    leading: (@Composable () -> Unit)? = null, compactTitle: Boolean = false, titleSuffix: String = "", actions: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = CompanionSpace.Page, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         leading?.invoke()
         Column(titleModifier.weight(1f).heightIn(min = 48.dp)
             .then(if (onTitleClick != null) Modifier.clickable(role = Role.Button, onClick = onTitleClick) else Modifier),
             verticalArrangement = Arrangement.Center) {
-            Text(title, style = if (compactTitle) CompanionType.BarTitle else CompanionType.Title)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, style = if (compactTitle) CompanionType.BarTitle else CompanionType.Title)
+                if (titleSuffix.isNotBlank()) Text(titleSuffix, style = CompanionType.Meta)
+            }
             if (subtitle.isNotBlank()) {
                 if (leading == null && LocalCompanionTokens.current.brandSignature == BrandSignature.SIGNAL) SignalSignature(label = subtitle, modifier = Modifier.fillMaxWidth().testTag("toolbar.signature"))
                 else Text(subtitle, style = CompanionType.Meta, modifier = Modifier.testTag("toolbar.signature"))
