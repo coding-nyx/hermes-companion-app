@@ -45,6 +45,7 @@ class AppNavigationRenderTest {
             compose.onNodeWithTag("nav.$it").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         }
         compose.onNodeWithTag("nav.voice").assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        compose.onNodeWithTag("nav.voice.surface", useUnmergedTree = true).assertWidthIsEqualTo(52.dp).assertHeightIsEqualTo(32.dp)
         compose.onNodeWithTag("nav.threads").assertIsSelected()
         capture("navigation-standard")
     }

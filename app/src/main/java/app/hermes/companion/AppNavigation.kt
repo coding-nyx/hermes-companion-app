@@ -51,7 +51,7 @@ internal fun AppNavigationBar(state: CompanionState, inChat: Boolean, onTab: (Ma
     if (inChat) return
     val selected = navigationDestination(state.tab, false)
     val tokens = LocalCompanionTokens.current
-    if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.75f) {
+    if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) {
         Column(Modifier.fillMaxWidth().background(CompanionColor.Void).navigationBarsPadding()
             .selectableGroup().testTag("navigation.bar")) {
             HorizontalDivider(color = CompanionColor.Line)
@@ -112,7 +112,7 @@ private fun NavigationItem(state: CompanionState, destination: NavigationDestina
 
 @Composable
 private fun NavigationIconSlot(active: Boolean, dot: Boolean = false, dotColor: Color = CompanionColor.Signal, content: @Composable () -> Unit) {
-    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.width(52.dp).height(32.dp), contentAlignment = Alignment.Center) {
         content()
         if (dot) Box(Modifier.align(Alignment.TopEnd).padding(top = 1.dp).size(4.dp).background(dotColor, CircleShape))
     }
@@ -129,14 +129,27 @@ private fun NavigationLabel(label: String, color: Color, visible: Boolean) {
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun VoiceNavigationAction(active: Boolean, onClick: () -> Unit, modifier: Modifier, showLabel: Boolean = true, onDictate: () -> Unit = {}, resume: Boolean = false) {
-    val color = if (active) CompanionColor.Signal else CompanionColor.TextDim
+    val color = CompanionColor.TextDim
     Column(modifier.fillMaxHeight().heightIn(min = 64.dp).clip(LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small))
         .background(Color.Transparent)
         .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onDictate, onLongClickLabel = "Dictate message")
         .testTag("nav.voice").semantics { contentDescription = if (active) "Open voice controls" else if (resume) "Resume voice conversation" else "Start voice conversation" },
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        NavigationIconSlot(active, dot = active) { VoiceControlIcon(VoiceControlGlyph.WAVE, color) }
+        VoiceNavigationGlyph(active)
         NavigationLabel(if (resume) "Resume" else "Voice", color, showLabel)
+    }
+}
+
+
+/** A centre action with ink fill, while its label and touch slot align with every destination. */
+@Composable
+private fun VoiceNavigationGlyph(active: Boolean) {
+    val tokens = LocalCompanionTokens.current
+    Box(Modifier.width(52.dp).height(32.dp)
+        .clip(tokens.shapes.shape(tokens.shapes.small))
+        .background(if (active) tokens.colors.accent else tokens.colors.ink)
+        .testTag("nav.voice.surface"), contentAlignment = Alignment.Center) {
+        VoiceControlIcon(VoiceControlGlyph.WAVE, if (active) tokens.colors.onAccent else tokens.colors.onInk)
     }
 }
 
@@ -192,7 +205,7 @@ internal fun AppNavigationRail(state: CompanionState, onTab: (MainTab) -> Unit, 
         Column(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClick = onVoice)
             .testTag("nav.voice").semantics { contentDescription = "Open voice controls" }
             .padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            VoiceControlIcon(VoiceControlGlyph.WAVE, if (state.isVoiceStreamActive) CompanionColor.Signal else CompanionColor.TextDim)
+            VoiceNavigationGlyph(state.isVoiceStreamActive)
             NavigationLabel("Voice", CompanionColor.TextDim, true)
         }
         NavigationDestination.entries.drop(2).forEach { RailDestination(state, it, onTab, onMore) }
@@ -215,7 +228,7 @@ private fun RailDestination(state: CompanionState, destination: NavigationDestin
             }
         }
         .padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        NavigationIcon(destination, color)
+        NavigationIconSlot(active) { NavigationIcon(destination, color) }
         NavigationLabel(destination.label, color, true)
     }
 }
@@ -231,15 +244,18 @@ internal val moreDestinations = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit, onSettings: () -> Unit, onDismiss: () -> Unit, onAppearance: () -> Unit = {}, onConnections: () -> Unit = {}) {
+internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit, onSettings: () -> Unit, onDismiss: () -> Unit, onAppearance: () -> Unit = {}, onConnections: () -> Unit = {},
+    modifier: Modifier = Modifier, connectionsModifier: Modifier = Modifier) {
     ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = null, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text,
-        scrimColor = CompanionColor.Void.copy(alpha = 0.72f)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp)
+        shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.large).copy(
+            bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
+        scrimColor = LocalCompanionTokens.current.colors.scrim) {
+        Box(modifier) { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp)
             .padding(bottom = 24.dp).testTag("navigation.more")) {
             app.hermes.companion.design.SheetHeading("More", onDismiss, modifier = Modifier.padding(horizontal = 16.dp))
             MoreRow("Appearance", "System, light or dark", "nav.appearance", false) { onDismiss(); onAppearance() }
-            MoreRow("Connections", "This workspace and saved hosts", "nav.connections", false) { onDismiss(); onConnections() }
+            Box(connectionsModifier.clickable(role = Role.Button) { onDismiss(); onConnections() }) { MoreRow("Connections", "This workspace and saved hosts", "nav.connections", false) { onDismiss(); onConnections() } }
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = CompanionColor.Line)
             moreDestinations.forEach { destination ->
                 val selected = state.tab == destination.tab && state.openSessionId == null && !state.inRoom
@@ -247,9 +263,8 @@ internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit
                     onDismiss(); onTab(destination.tab)
                 }
             }
-            HorizontalDivider(Modifier.padding(vertical = 12.dp), color = CompanionColor.LineStrong)
             MoreRow("Settings", "App preferences and speech", "nav.settings", false) { onDismiss(); onSettings() }
-        }
+        } }
     }
 }
 
