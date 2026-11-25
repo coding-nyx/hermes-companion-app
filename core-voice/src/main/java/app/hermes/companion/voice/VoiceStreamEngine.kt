@@ -20,7 +20,7 @@ class VoiceStreamEngine(
     private val onInterrupt: () -> Unit,
     private val onStateChange: (VoiceStreamState) -> Unit,
     private val onError: (String) -> Unit = {},
-    private val inactivityTimeoutMs: Long = 15_000L,
+    private val inactivityTimeoutMs: Long = 60_000L,
     private val voiceInput: SpeechInput = VoiceInputManager(context),
     private val outputFactory: (SpeechCallbacks) -> SpeechOutput = { cb ->
         TextToSpeechEngine(context, cb.onStart, cb.onCompleted, cb.onError, VoiceAudioSession.attributes)
@@ -39,6 +39,7 @@ class VoiceStreamEngine(
     private var streamState = VoiceStreamState.IDLE
     private var inactivityJob: Job? = null
     private var lastSpeechAt = 0L
+    private var silentRestarts = 0
     private var waitingForReply = false
     private var speaker = true
     private var tts: SpeechOutput? = null
@@ -183,8 +184,9 @@ class VoiceStreamEngine(
                     if (streamState != VoiceStreamState.LISTENING && streamState != VoiceStreamState.TRANSCRIBING) return@onMain
                     stopInput()
                     val clean = text.trim()
-                    if (clean.isBlank()) pauseForSilence()
+                    if (clean.isBlank()) listenAgainOrPause()
                     else {
+                        silentRestarts = 0
                         inactivityJob?.cancel()
                         waitingForReply = true
                         updateState(VoiceStreamState.THINKING)
@@ -228,7 +230,7 @@ class VoiceStreamEngine(
     private fun recognitionError(code: Int) {
         if (streamState != VoiceStreamState.LISTENING && streamState != VoiceStreamState.TRANSCRIBING) return
         if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-            pauseForSilence(); return
+            listenAgainOrPause(); return
         }
         fail(when (code) {
             -1 -> "Speech recognition is unavailable"
@@ -240,7 +242,16 @@ class VoiceStreamEngine(
         })
     }
 
+    /** A mumble or a quiet moment is normal in conversation; only sustained silence pauses the mic. */
+    private fun listenAgainOrPause() {
+        if (silentRestarts < MAX_SILENT_RESTARTS && nowMs() - lastSpeechAt < inactivityTimeoutMs) {
+            silentRestarts++
+            startListeningLoop()
+        } else pauseForSilence()
+    }
+
     private fun pauseForSilence() {
+        silentRestarts = 0
         stopInput()
         inactivityJob?.cancel(); inactivityJob = null
         microphoneMuted = true; onMutedChange(true)
@@ -292,4 +303,6 @@ class VoiceStreamEngine(
         releaseResources()
         updateState(VoiceStreamState.IDLE)
     }
+
+    private companion object { const val MAX_SILENT_RESTARTS = 4 }
 }

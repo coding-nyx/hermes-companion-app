@@ -25,6 +25,8 @@ interface SpeechOutput {
     fun finishFeed()
     fun stop()
     fun shutdown()
+    /** Lowers audible speech while the caller may be talking; restoring it resumes normal volume. */
+    fun duck(enabled: Boolean) = Unit
 }
 
 data class SpeechCallbacks(

@@ -9,6 +9,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,12 +69,16 @@ internal fun VoiceControlIcon(glyph: VoiceControlGlyph, color: Color, modifier: 
 
 internal fun voiceStageLabel(state: CompanionState): String = if (state.isVoiceStreamActive && state.voiceCallPhase == app.hermes.companion.model.NativeCallPhase.CONNECTING) "Connecting voice…" else if (state.approval != null) "Approval needed" else when (state.voiceStreamState) {
     VoiceStreamState.IDLE -> "Voice ended"
-    VoiceStreamState.LISTENING -> if(state.voiceMicrophoneReady)"Listening" else "Preparing microphone…"
+    VoiceStreamState.LISTENING -> if (!state.voiceMicrophoneReady) "Preparing microphone…" else if (state.voiceHearing) "Hearing you…" else "Listening"
     VoiceStreamState.TRANSCRIBING -> "Understanding…"
     VoiceStreamState.THINKING -> "Waiting for Hermes"
     VoiceStreamState.SPEAKING -> "Speaking"
     VoiceStreamState.MUTED -> "Microphone muted"
 }.let { if (state.voiceMicrophoneMuted && state.voiceStreamState != VoiceStreamState.MUTED) "$it · Mic muted" else it }
+
+/** A failed turn is shown where the caller is already looking, until they speak again. */
+internal fun voiceDockNotice(state: CompanionState): String? =
+    state.voiceTurnNotice.takeIf { it.isNotBlank() && state.voiceStreamState == VoiceStreamState.LISTENING && !state.voiceHearing }
 
 internal fun voiceEmptyTranscriptPrompt(state: CompanionState): String = when {
     state.voiceMicrophoneMuted -> "Your mic is muted."
@@ -83,8 +89,9 @@ internal fun voiceEmptyTranscriptPrompt(state: CompanionState): String = when {
 @Composable
 internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> Unit, onStop: () -> Unit, compact: Boolean = false) {
     val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.medium)
+    val notice = voiceDockNotice(state)
     val stageColor = when {
-        state.approval != null -> CompanionColor.Warn
+        state.approval != null || notice != null -> CompanionColor.Warn
         state.voiceMicrophoneMuted -> CompanionColor.TextDim
         else -> CompanionColor.Signal
     }
@@ -101,7 +108,7 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
             Column(Modifier.weight(1f).padding(vertical = if (compact) 0.dp else 6.dp)) {
                 if (!compact) Text(state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "Voice conversation" },
                     style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(voiceStageLabel(state).replace("Preparing microphone…", "Preparing mic…")
+                Text(notice ?: voiceStageLabel(state).replace("Preparing microphone…", "Preparing mic…")
                     .replace("Microphone muted", "Mic muted"), color = stageColor, style = CompanionType.Label,
                     maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
             }
@@ -165,15 +172,11 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                             color = if (caption.role == "user") CompanionColor.TextDim else CompanionColor.Text)
                     }
                 }
-                // Static waveform has no decorative loop, including at animator scale zero.
-                val waveformColor = CompanionColor.TextDim
-                Canvas(Modifier.width(140.dp).height(36.dp)) {
-                    val heights = listOf(5f, 11f, 21f, 29f, 14f, 23f, 10f, 7f, 17f, 27f, 18f, 9f, 5f, 3f, 3f, 3f, 3f)
-                    heights.forEachIndexed { i, h -> drawLine(waveformColor, Offset(i * size.width / 18, size.height / 2 - h / 2),
-                        Offset(i * size.width / 18, size.height / 2 + h / 2), 3.dp.toPx(), StrokeCap.Round) }
-                }
+                VoiceLevelMeter(state)
                 Text(when {
                     state.voicePauseReason.isNotBlank() -> state.voicePauseReason
+                    state.voiceTurnNotice.isNotBlank() && !state.voiceHearing -> state.voiceTurnNotice
+                    state.voiceHearing -> "Keep talking. Hermes answers when you pause."
                     muted -> "Listening resumes only when you unmute."
                     state.approval != null -> "Open the conversation to review the exact pending request."
                     state.voiceStreamState == VoiceStreamState.LISTENING && !state.voiceMicrophoneReady -> "Wait until Listening appears before speaking."
@@ -181,7 +184,9 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                         "Turning your speech into text. The microphone is paused." else "Turning your speech into text. Listening continues."
                     state.voiceStreamState == VoiceStreamState.SPEAKING && state.speechBackend == app.hermes.companion.model.SpeechBackend.SYSTEM -> "Android compatibility speech pauses listening during playback."
                     else -> "Speak to interrupt. Listening continues during playback."
-                }, style = CompanionType.Secondary, color = CompanionColor.TextDim)
+                }, style = CompanionType.Secondary, color = if (state.voicePauseReason.isBlank() && state.voiceTurnNotice.isNotBlank() &&
+                    !state.voiceHearing && !muted) CompanionColor.Warn else CompanionColor.TextDim,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 if (state.voiceStreamState == VoiceStreamState.SPEAKING) ActionButton("Stop speaking", onInterrupt,
                     modifier = Modifier.testTag("voice.controls.interrupt"))
                 if (state.approval != null) ActionButton("Review pending approval", onConversation)
@@ -200,6 +205,25 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                 VoiceToggle("End voice", "Ends session", VoiceControlGlyph.END, false, onStop,
                     Modifier.weight(1f).testTag("voice.controls.stop"), danger = true)
             }
+        }
+    }
+}
+
+/** Live microphone level, driven by real input rather than a decorative loop. Flat while muted or not listening. */
+@Composable
+private fun VoiceLevelMeter(state: CompanionState) {
+    val live by app.hermes.companion.voice.VoiceInputLevel.value.collectAsState()
+    val listening = !state.voiceMicrophoneMuted && state.voiceMicrophoneReady &&
+        state.voiceStreamState in setOf(VoiceStreamState.LISTENING, VoiceStreamState.SPEAKING, VoiceStreamState.THINKING)
+    val level = if (listening) live else 0f
+    val color = if (state.voiceHearing) CompanionColor.Signal else CompanionColor.TextDim
+    val profile = listOf(.35f, .55f, .8f, 1f, .7f, .9f, .6f, .45f, .75f, 1f, .8f, .5f, .65f, .4f, .3f, .25f, .2f)
+    Canvas(Modifier.width(140.dp).height(36.dp).testTag("voice.level")
+        .semantics { contentDescription = if (state.voiceHearing) "Hearing your voice" else if (listening) "Microphone level" else "Microphone idle" }) {
+        profile.forEachIndexed { i, shape ->
+            val h = (3.dp.toPx() + (size.height - 3.dp.toPx()) * shape * level).coerceAtMost(size.height)
+            drawLine(color, Offset(i * size.width / 18 + 2.dp.toPx(), size.height / 2 - h / 2),
+                Offset(i * size.width / 18 + 2.dp.toPx(), size.height / 2 + h / 2), 3.dp.toPx(), StrokeCap.Round)
         }
     }
 }

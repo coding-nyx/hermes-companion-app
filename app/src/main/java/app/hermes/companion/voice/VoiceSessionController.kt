@@ -7,6 +7,7 @@ import app.hermes.companion.data.local.VoiceCallRecord
 import app.hermes.companion.domain.VoiceTextFilter
 import app.hermes.companion.model.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
@@ -23,6 +24,7 @@ class VoiceSessionController(
 ) {
     private val scope = app.appScope
     private data class Request(val text: String, val turn: String, val context: String, val inputEpoch: Long)
+    private class Utterance(val inputEpoch: Long, val wav: ByteArray, val overAudio: Boolean)
     private var requests: Channel<Request>? = null
     private var generation = 0L
     private var callJob: Job? = null
@@ -44,6 +46,14 @@ class VoiceSessionController(
     private var callSettings: HostVoiceSettings? = null
     private val liveText = StreamingSpeechText()
     private val timings = VoiceTimings()
+    /** Hermes speech is reaching the speaker right now. */
+    private var audible = false
+    private var utteranceOverAudio = false
+    private var feedFinished = false
+    private var segmentId: String? = null
+    /** Recently spoken reply text; a transcript that repeats it while audible is echo, not the caller. */
+    private val recentSpeech = StringBuilder()
+    private val level = VoiceInputLevel.level
     var callId: String = ""; private set
     val isActive: Boolean get() = callJob != null
     val isMicrophoneMuted: Boolean get() = state.value.voiceMicrophoneMuted
@@ -54,12 +64,12 @@ class VoiceSessionController(
         chat.onAssistantDelta = ::onAssistantDelta
         chat.onTurnCompleted = {
             if (isActive && ownerEpoch == chat.conversationEpoch) {
-                val text = state.value.messages.lastOrNull { it.role == MessageRole.ASSISTANT && !it.reasoning }?.text.orEmpty()
-                onAssistantFinal(text); onAssistantTurnCompleted()
+                onAssistantFinal(turnText(state.value.messages)); onAssistantTurnCompleted()
             }
         }
         chat.onTurnInterrupted = ::onAssistantTurnInterrupted
-        chat.onTurnFailed = { if (isActive) fail("Hermes could not complete this voice turn. Check its delivery in chat.") }
+        // One failed turn is not a failed call: say so and keep listening.
+        chat.onTurnFailed = { if (isActive) turnFailed("Hermes couldn't finish that reply. Check the chat for details.") }
     }
 
     fun start() {
@@ -70,7 +80,8 @@ class VoiceSessionController(
         if (state.value.openSession == null) chat.newThread()
         ownerEpoch = chat.conversationEpoch
         update { it.copy(voiceCallPhase = NativeCallPhase.CONNECTING, voiceStreamState = VoiceStreamState.LISTENING,
-            voiceMicrophoneReady = false, voiceMicrophoneMuted = false, voiceTranscript = emptyList(), voicePauseReason = "", error = null) }
+            voiceMicrophoneReady = false, voiceMicrophoneMuted = false, voiceTranscript = emptyList(), voicePauseReason = "",
+            voiceHearing = false, voiceTurnNotice = "", error = null) }
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 coroutineScope {
@@ -78,7 +89,13 @@ class VoiceSessionController(
                     callScope = this
                     val inputs = Channel<Request>(8)
                     requests = inputs
-                    launch { for (request in inputs) accept(request, epoch) }
+                    launch {
+                        for (request in inputs) {
+                            try { accept(request, epoch) }
+                            catch (e: CancellationException) { if (e is TimeoutCancellationException) turnFailed(SEND_STALLED) else throw e }
+                            catch (e: Exception) { turnFailed("That request couldn't be sent. Check the chat and try again.") }
+                        }
+                    }
                     val before = state.value
                     require(!before.inRoom && before.origin != null && before.activeProfileId != null) { "Select a connected individual conversation" }
                     val session = chat.ensureVoiceSession()
@@ -87,11 +104,15 @@ class VoiceSessionController(
                     val selected = state.value
                     snapshot = selected
                     launch {
+                        var busy = false
                         state.collect { current ->
                             if (chat.conversationEpoch != ownerEpoch || current.origin != selected.origin ||
                                 current.activeProfileId != selected.activeProfileId || current.openSessionId != session.id) {
                                 fail("Voice conversation changed. Start voice again in the selected conversation.")
                             }
+                            val nowBusy = current.streaming || current.submitting
+                            if (busy && !nowBusy) watchTurnEnd(epoch)
+                            busy = nowBusy
                         }
                     }
                     update { it.copy(voiceSessionTitle = session.title.ifBlank { "Voice conversation" }) }
@@ -150,30 +171,51 @@ class VoiceSessionController(
         if (token.isNotBlank()) speechLease = Triple(origin, profile, token)
         val transport = NativeSpeechTransport(app.clientFor(origin), origin, profile, token)
         audio = audioFactory().also { session ->
-            check(session.acquire { scope.launch { if (generation == epoch) fail("Voice ended because another audio session needs the device") } }) { "Another call owns audio" }
+            check(session.acquire { scope.launch { if (generation == epoch) fail("Voice ended because another app needs the microphone or speaker") } }) { "Another call owns audio" }
             check(session.useSpeaker(selected.voiceSpeaker)) { "The selected audio route is unavailable" }
         }
         val callbacks = SpeechCallbacks(
-            { if (generation == epoch && !suppressed) { timings.audio(); update { it.copy(voiceStreamState = VoiceStreamState.SPEAKING) } } },
-            { if (generation == epoch) { waiting = false; suppressed = false; update { it.copy(voiceStreamState = if (isMicrophoneMuted) VoiceStreamState.MUTED else VoiceStreamState.LISTENING) } } },
-            { error -> if (generation == epoch) fail(error) })
+            { if (generation == epoch && !suppressed) {
+                timings.audio(); setAudible(true)
+                update { if (it.voiceStreamState == VoiceStreamState.TRANSCRIBING) it else it.copy(voiceStreamState = VoiceStreamState.SPEAKING) }
+            } },
+            { if (generation == epoch) { waiting = false; suppressed = false; setAudible(false); settle() } },
+            { error -> if (generation == epoch) {
+                android.util.Log.w("VoiceCall", "Reply playback failed: $error")
+                output?.stop(); setAudible(false); waiting = false; suppressed = false
+                turnFailed("Couldn't play the reply aloud. It's in the chat.")
+            } })
         output = speechOutputFactory?.invoke(call, transport, callbacks, settings.streaming) ?: if (settings.streaming) StreamingHostSpeechOutput(call, transport, AndroidPcmSpeechPlayer(call), AndroidSpeechPlayer(), callbacks)
             else HostSpeechOutput(call, transport, AndroidSpeechPlayer(), callbacks)
-        val utterances = Channel<Pair<Long, ByteArray>>(2, onUndeliveredElement = { it.second.fill(0) })
+        // Slow transcription drops the oldest waiting utterance rather than ending the call.
+        val utterances = Channel<Utterance>(2, BufferOverflow.DROP_OLDEST, onUndeliveredElement = { it.wav.fill(0) })
         call.launch {
             try {
-                for ((inputEpoch, wav) in utterances) {
-                    if (inputEpoch != inputGeneration || isMicrophoneMuted) { wav.fill(0); continue }
+                for (utterance in utterances) {
+                    val wav = utterance.wav
+                    if (utterance.inputEpoch != inputGeneration || isMicrophoneMuted) { wav.fill(0); continue }
                     try {
                         timings.utterance()
-                        update { it.copy(voiceStreamState = VoiceStreamState.TRANSCRIBING) }
-                        val text = withTimeout(65000) { transport.transcribe(wav) }.trim()
+                        update { it.copy(voiceStreamState = VoiceStreamState.TRANSCRIBING, voiceHearing = false) }
+                        val text = transcribe(transport, wav)
                         timings.transcribed()
-                        if (generation == epoch && inputEpoch == inputGeneration && !isMicrophoneMuted && text.isNotBlank()) submit(text)
+                        if (generation != epoch || utterance.inputEpoch != inputGeneration || isMicrophoneMuted) continue
+                        when {
+                            text == null -> { output?.duck(false); update { it.copy(voiceTurnNotice = "Couldn't reach the host's speech service. Say that again.") } }
+                            text.isBlank() -> output?.duck(false)
+                            utterance.overAudio && isEcho(text) -> {
+                                android.util.Log.i("VoiceCall", "Ignored speaker echo transcript")
+                                output?.duck(false)
+                            }
+                            else -> {
+                                // Barge-in commits only once real words arrive; a cough no longer drops the reply.
+                                if (waiting || audible) stopPlayback()
+                                submit(text)
+                            }
+                        }
                     } finally {
                         wav.fill(0)
-                        if (generation == epoch && state.value.voiceStreamState == VoiceStreamState.TRANSCRIBING)
-                            update { it.copy(voiceStreamState = if (isMicrophoneMuted) VoiceStreamState.MUTED else VoiceStreamState.LISTENING) }
+                        if (generation == epoch && state.value.voiceStreamState == VoiceStreamState.TRANSCRIBING) settle()
                     }
                 }
             } finally { utterances.cancel() }
@@ -182,9 +224,80 @@ class VoiceSessionController(
             mic.muted = isMicrophoneMuted
             mic.start(call,
             { ready -> if (generation == epoch) { if (ready) timings.ready(); update { it.copy(voiceMicrophoneReady = ready, voiceCallPhase = NativeCallPhase.CONNECTED) } } },
-            { if (generation == epoch) stopPlayback() },
-            { wav -> if (utterances.trySend(inputGeneration to wav).isFailure) { wav.fill(0); fail("Speech is arriving faster than transcription. End voice and check the host connection.") } },
-            { error -> if (generation == epoch) fail(error) }) }
+            { if (generation == epoch) {
+                utteranceOverAudio = audible
+                if (audible) output?.duck(true)
+                update { it.copy(voiceHearing = true, voiceTurnNotice = "") }
+            } },
+            { wav -> if (generation == epoch) {
+                update { it.copy(voiceHearing = false) }
+                utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio))
+            } else wav.fill(0) },
+            { error -> if (generation == epoch) fail(error) },
+            onNoise = { if (generation == epoch) { output?.duck(false); update { it.copy(voiceHearing = false) } } },
+            onLevel = { value -> if (generation == epoch) level.value = value }) }
+    }
+
+    /** Host STT with one retry for transient failures. Null means the host could not transcribe. */
+    private suspend fun transcribe(transport: StreamingSpeechTransport, wav: ByteArray): String? {
+        repeat(2) { attempt ->
+            try { return withTimeout(45_000) { transport.transcribe(wav) }.trim() }
+            catch (e: TimeoutCancellationException) { android.util.Log.w("VoiceCall", "Transcription timed out") }
+            catch (e: CancellationException) { throw e }
+            catch (e: DashboardException) {
+                android.util.Log.w("VoiceCall", "Transcription failed: ${e.code}")
+                val permanent = e.code.startsWith("http_4") && e.code !in setOf("http_408", "http_429")
+                if (permanent) return null
+            }
+            catch (e: Exception) { android.util.Log.w("VoiceCall", "Transcription failed: ${e.javaClass.simpleName}") }
+            if (attempt == 0) delay(400)
+        }
+        return null
+    }
+
+    private fun isEcho(transcript: String): Boolean {
+        val heard = words(transcript)
+        if (heard.isEmpty()) return false
+        val spoken = words(recentSpeech.toString()).toSet()
+        return heard.count { it in spoken } >= maxOf(1, (heard.size * 0.7).toInt())
+    }
+    private fun words(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.length > 1 }
+
+    private fun setAudible(value: Boolean) {
+        audible = value
+        capture?.outputAudible = value
+    }
+
+    /** Back to the state that matches what the call is doing now. */
+    private fun settle() = update {
+        it.copy(voiceStreamState = when {
+            isMicrophoneMuted -> VoiceStreamState.MUTED
+            audible -> VoiceStreamState.SPEAKING
+            waiting -> VoiceStreamState.THINKING
+            else -> VoiceStreamState.LISTENING
+        })
+    }
+
+    private fun turnFailed(message: String) {
+        if (!isActive) return
+        if (waiting || audible) { output?.stop(); system?.bargeIn() }
+        waiting = false; suppressed = false; awaitingSteerFinal = false; setAudible(false)
+        update { it.copy(voiceTurnNotice = message, voiceHearing = false) }
+        settle()
+    }
+
+    /** Some streams end without a completion event; never leave the caller waiting on a finished turn. */
+    private fun watchTurnEnd(epoch: Long) {
+        val call = callScope ?: return
+        if (!waiting || feedFinished) return
+        call.launch {
+            delay(4000)
+            val now = state.value
+            if (generation == epoch && waiting && !feedFinished && !now.streaming && !now.submitting) {
+                android.util.Log.w("VoiceCall", "Turn ended without a completion event")
+                onAssistantFinal(turnText(now.messages)); onAssistantTurnCompleted()
+            }
+        }
     }
 
     private suspend fun runRealtime(selected: CompanionState, session: SessionRef, epoch: Long) {
@@ -257,7 +370,7 @@ class VoiceSessionController(
 
     private fun submit(text: String, turn: String = UUID.randomUUID().toString(), context: String = "") {
         val accepted = requests?.trySend(Request(text, turn, context, inputGeneration))?.isSuccess == true
-        if (!accepted && isActive) fail("Too many voice requests are waiting. Check the current turn in chat.")
+        if (!accepted && isActive) update { it.copy(voiceTurnNotice = "Too many requests are waiting. Let Hermes finish, then try again.") }
     }
     private suspend fun accept(request: Request, epoch: Long) {
         withTimeout(180000) { while (state.value.submitting) delay(50) }
@@ -267,8 +380,10 @@ class VoiceSessionController(
         if (control in setOf("cancel that task", "cancel the task", "cancel current task", "cancel this task")) {
             stopPlayback(); chat.interrupt(); waiting = false; return
         }
-        waiting = true; suppressed = false; liveText.clear()
-        update { it.copy(voiceStreamState = VoiceStreamState.THINKING) }
+        waiting = true; suppressed = false; feedFinished = false; segmentId = null; liveText.clear()
+        update { current -> current.copy(voiceStreamState = VoiceStreamState.THINKING, voiceTurnNotice = "",
+            voiceTranscript = if (peer != null) current.voiceTranscript
+                else (current.voiceTranscript + VoiceCaption("user", request.text)).takeLast(200)) }
         val metadata = VoiceTurnMetadata(callId, request.turn, context = request.context)
         if (peer != null) delegation = request.turn
         if (state.value.streaming) {
@@ -279,19 +394,29 @@ class VoiceSessionController(
     fun onAssistantDelta(text: String) {
         if (!isActive || !waiting || suppressed) return
         timings.text()
-        system?.onAssistantDelta(text)
-        output?.feedToken(text)
+        // Text after a tool call is a new transcript segment; keep a sentence break between them.
+        val segment = state.value.messages.lastOrNull { it.role == MessageRole.ASSISTANT && !it.reasoning }?.id
+        val spoken = if (segmentId != null && segment != segmentId) "\n$text" else text
+        segmentId = segment
+        remember(spoken)
+        system?.onAssistantDelta(spoken)
+        output?.feedToken(spoken)
         if (peer != null) { liveText.append(text); flushLive(final = false) }
     }
     fun onAssistantFinal(text: String) {
         if (!isActive || !waiting || (suppressed && !awaitingSteerFinal)) return
+        if (peer == null && text.isNotBlank()) update { current ->
+            if (current.voiceTranscript.lastOrNull()?.let { it.role == "assistant" && it.text == text.take(800) } == true) current
+            else current.copy(voiceTranscript = (current.voiceTranscript + VoiceCaption("assistant", text.take(800))).takeLast(200))
+        }
         system?.onAssistantFinal(text)
         output?.reconcileFinal(text)
         if (suppressed) { suppressed = false; awaitingSteerFinal = false; system?.onAssistantDelta(text); liveText.clear(); liveText.append(text) }
         else if (peer != null && !liveText.reconcile(text)) liveText.clear()
     }
     fun onAssistantTurnCompleted() {
-        if (!isActive || !waiting) return
+        if (!isActive || !waiting || feedFinished) return
+        feedFinished = true
         system?.onAssistantTurnCompleted()
         if (suppressed) {
             waiting = false; awaitingSteerFinal = false
@@ -316,7 +441,7 @@ class VoiceSessionController(
         if (!isActive) return
         val stopAt = timings.stopping()
         suppressed = waiting; awaitingSteerFinal = false
-        output?.stop()
+        output?.stop(); setAudible(false)
         timings.stopped(stopAt)
         system?.bargeIn()
         val live = peer
@@ -356,16 +481,40 @@ class VoiceSessionController(
         val previousRelease = releaseJob
         releaseJob = scope.launch { previousRelease?.join(); stoppedInput?.join(); oldPeer?.close(); oldAudio?.release() }
         waiting = false; suppressed = false; awaitingSteerFinal = false; delegation = null; snapshot = null; callSettings = null
+        audible = false; utteranceOverAudio = false; feedFinished = false; segmentId = null
+        recentSpeech.clear(); level.value = 0f
         liveText.clear()
         update { it.copy(voiceStreamState = VoiceStreamState.IDLE, voiceCallPhase = NativeCallPhase.ENDED,
-            voiceMicrophoneReady = false, voiceMicrophoneMuted = false) }
+            voiceMicrophoneReady = false, voiceMicrophoneMuted = false, voiceHearing = false) }
     }
     /** Main-thread callers can wait for capture, peer and the exclusive audio lease to close. */
     suspend fun awaitReleased() { releaseJob?.join() }
 
     fun shutdown() = stopStream()
+    private fun remember(spoken: String) {
+        recentSpeech.append(spoken)
+        if (recentSpeech.length > 4000) recentSpeech.delete(0, recentSpeech.length - 4000)
+    }
+
     private fun fail(message: String) {
         stopStream()
         update { it.copy(error = message, voicePauseReason = message, voiceCallPhase = NativeCallPhase.FAILED) }
     }
+
+    private companion object {
+        const val SEND_STALLED = "The previous message is still sending. Try again in a moment."
+        /** Every non-reasoning assistant segment after the caller's latest message, joined as spoken. */
+        fun turnText(messages: List<ChatMessage>): String {
+            val lastUser = messages.indexOfLast { it.role == MessageRole.USER }
+            return messages.drop(lastUser + 1).filter { it.role == MessageRole.ASSISTANT && !it.reasoning }
+                .joinToString("\n") { it.text }
+        }
+    }
+}
+
+/** Microphone level, 0..1, about ten times a second while a call listens. Kept out of
+ *  [CompanionState] so a 10 Hz meter does not recompose every screen observing it. */
+object VoiceInputLevel {
+    internal val level = MutableStateFlow(0f)
+    val value: StateFlow<Float> = level.asStateFlow()
 }

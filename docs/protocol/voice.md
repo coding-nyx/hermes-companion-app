@@ -50,21 +50,55 @@ credential-bearing voice-config response.
 ## Hermes speech
 
 One `AudioRecord` uses `VOICE_COMMUNICATION`, platform AEC/noise suppression when
-available, adaptive local energy detection, 300 ms pre-roll and 600/900/1400 ms
+available, a one-second record buffer, 300 ms pre-roll and 600/900/1400 ms
 endpointing (default 900). Capture continues through silence, transcription, agent
 work and playback. Explicit mute stops recording; it fences queued/in-flight STT.
 Audio is bounded to two minutes per utterance and cleared after transcription.
-Empty transcripts are ignored. Host STT is followed by the ordinary Hermes agent
-and full streaming TTS, with the existing explicit same-provider HTTP compatibility
-fallback. Failure never switches to Android speech or replays received audio.
+Capture callbacks are posted to the main thread, never awaited, so a busy UI cannot
+overrun the recorder. A dead recorder after a route change is rebuilt up to three
+times before the call fails.
 
-Credible near-end speech stops queued/audible output before STT completes. The
-utterance retains its onset. Platform echo cancellation still requires physical
-speaker/headset acceptance; synthetic tests cannot prove zero echo submissions.
-Speaking over work steers through Hermes's existing path. Exact spoken stop-speech
-controls stop output; explicit task-cancellation controls call native cancellation.
-Conversational voice metadata replaces the preview wrapper. Chat retains the
-authoritative answer while spoken text removes code/formatting.
+Speech detection (`ContinuousUtteranceDetector`):
+
+- The room floor is the minimum frame energy over the last 1.5 s of non-speech. Steady
+  noise is learned within that window; speech, which always dips between words, never
+  raises it. The floor freezes during an utterance and while Hermes is audible.
+- Onset needs 120 ms of frames above `max(300, 2.8 × floor)` within a 240 ms window.
+  While Hermes is audible the onset bar doubles against echo residual.
+- An utterance continues while frames stay above `max(180, 1.8 × floor)`, so soft
+  passages do not split a sentence. It ends after the pacing silence, or after four
+  seconds with no dip (noise that arrived mid-utterance, which then seeds the floor).
+- An onset with under 200 ms of voiced frames is discarded as noise and not uploaded.
+
+Barge-in: an onset only ducks audible playback. It commits (stops the reply and
+supersedes or steers the turn) once STT returns real words. A discarded onset, an
+empty transcript, or a transcript that repeats the reply just spoken (speaker echo)
+restores playback and keeps the reply. Exact spoken stop-speech controls stop output;
+explicit task-cancellation controls call native cancellation.
+
+Turn failures do not end the call. STT is retried once for transient failures;
+a failed transcription, a playback failure, a failed agent turn, a stalled send or
+too many queued requests each show a turn notice in the dock and voice sheet and
+return to listening. Slow transcription drops the oldest waiting utterance. A turn
+whose stream ends without a completion event is finished by a 4 s watchdog. Audio
+focus loss that allows ducking, and headset unplugging, keep the call; permanent or
+exclusive focus loss, microphone errors and process death end it.
+
+Spoken text is built from every non-reasoning assistant segment of the turn, with a
+line break between segments separated by tool calls. A final that revises
+already-sent speech keeps the streamed text instead of cutting off audio that is
+still playing. The voice sheet shows what was heard and the reply as captions, a live
+microphone level, and "Hearing you…" while the caller speaks. Host STT is followed by
+the ordinary Hermes agent and full streaming TTS, with the existing explicit
+same-provider HTTP compatibility fallback. Failure never switches to Android speech
+or replays received audio. Chat retains the authoritative answer while spoken text
+removes code/formatting.
+
+The Android speech backend restarts recognition after a missed phrase up to four
+times within the 60 s inactivity window before pausing the microphone.
+
+Platform echo cancellation still requires physical speaker/headset acceptance;
+synthetic tests cannot prove zero echo submissions.
 
 ## Realtime delegation
 

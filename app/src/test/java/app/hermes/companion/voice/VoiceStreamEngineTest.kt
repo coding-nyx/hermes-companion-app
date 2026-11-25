@@ -153,15 +153,20 @@ class VoiceStreamEngineTest {
         }
     }
 
-    @Test fun silencePausesOnceWithoutARepeatingRecognitionBeepLoop() = runTest {
+    @Test fun aMissedPhraseListensAgainButSilenceRestartsAreBounded() = runTest {
         Fixture(this).use { f ->
             f.engine.startStream();runCurrent()
             f.input.error(SpeechRecognizer.ERROR_NO_MATCH);runCurrent()
-            advanceTimeBy(5_000);runCurrent()
-            assertEquals(VoiceStreamState.MUTED,f.engine.state)
-            assertEquals(1,f.input.starts);assertTrue(f.prompts.isEmpty())
-            f.engine.setMicrophoneMuted(false);runCurrent()
+            // One mumble keeps the conversation going instead of pausing the mic.
+            assertEquals(VoiceStreamState.LISTENING,f.engine.state)
             assertEquals(2,f.input.starts)
+            repeat(10) { f.input.error(SpeechRecognizer.ERROR_NO_MATCH);runCurrent() }
+            assertEquals(VoiceStreamState.MUTED,f.engine.state)
+            assertEquals(5,f.input.starts);assertTrue(f.prompts.isEmpty())
+            advanceTimeBy(5_000);runCurrent()
+            assertEquals(5,f.input.starts)
+            f.engine.setMicrophoneMuted(false);runCurrent()
+            assertEquals(6,f.input.starts)
         }
     }
 

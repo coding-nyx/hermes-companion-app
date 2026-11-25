@@ -2,6 +2,8 @@ package app.hermes.companion.voice
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.sin
 
 class ContinuousUtteranceDetectorTest {
     @Test fun aMinuteOfSilenceNeverEndsListeningOrCreatesAnUtterance() {
@@ -13,7 +15,7 @@ class ContinuousUtteranceDetectorTest {
         var starts = 0
         repeat(20) { if (detector.feed(ShortArray(320) { 3000 }).started) starts++ }
         var pcm: ByteArray? = null
-        repeat(45) { detector.feed(ShortArray(320)).pcm?.let { pcm = it } }
+        repeat(60) { detector.feed(ShortArray(320)).pcm?.let { pcm = it } }
         assertEquals(1, starts)
         val result = requireNotNull(pcm)
         val voiced = result.asList().chunked(2).count { it[0] != 0.toByte() || it[1] != 0.toByte() }
@@ -27,8 +29,89 @@ class ContinuousUtteranceDetectorTest {
         repeat(20) { detector.feed(ShortArray(320) { 3000 }) }
         detector.reset()
         repeat(100) { assertNull(detector.feed(ShortArray(320)).pcm) }
-        repeat(10) { detector.feed(ShortArray(320) { 5000 }) }
+        repeat(15) { detector.feed(ShortArray(320) { 5000 }) }
         repeat(69) { assertNull(detector.feed(ShortArray(320)).pcm) }
         assertNotNull(detector.feed(ShortArray(320)).pcm)
     }
+
+    @Test fun syllableDipsDoNotPreventOnset() {
+        val detector = ContinuousUtteranceDetector()
+        repeat(100) { detector.feed(noise(60)) }
+        // Real speech alternates loud and soft frames; strictly consecutive counting never started.
+        var started = false
+        repeat(20) { i -> if (detector.feed(if (i % 3 == 2) noise(80) else tone(1500)).started) started = true }
+        assertTrue(started)
+    }
+
+    @Test fun softSpeechInAQuietRoomStillStartsAndTheFloorDoesNotLearnIt() {
+        val detector = ContinuousUtteranceDetector()
+        repeat(150) { detector.feed(noise(40)) }
+        var started = false
+        // Below the old fixed 600 RMS gate.
+        repeat(30) { i -> if (detector.feed(if (i % 4 == 3) noise(40) else tone(420)).started) started = true }
+        assertTrue(started)
+    }
+
+    @Test fun steadyFanNoiseAboveTheOldGateIsLearnedAsTheRoomFloor() {
+        val detector = ContinuousUtteranceDetector()
+        var starts = 0
+        var utterances = 0
+        // 30 s of a constant 900 RMS fan: at most one false start, which then ends.
+        repeat(1500) { val f = detector.feed(noise(900)); if (f.started) starts++; if (f.pcm != null || f.discarded) utterances++ }
+        assertTrue("starts=$starts", starts <= 1)
+        assertEquals(starts, utterances)
+        // Speech over the fan is still heard.
+        var started = false
+        repeat(25) { if (detector.feed(tone(6000)).started) started = true }
+        assertTrue(started)
+    }
+
+    @Test fun aSoftPassageMidSentenceDoesNotSplitTheUtterance() {
+        val detector = ContinuousUtteranceDetector(600)
+        repeat(100) { detector.feed(noise(50)) }
+        repeat(20) { detector.feed(tone(3000)) }
+        // 800 ms of soft continuation: above the continue threshold, below the start threshold.
+        repeat(40) { assertNull(detector.feed(tone(260)).pcm) }
+        repeat(20) { assertNull(detector.feed(tone(3000)).pcm) }
+        var pcm: ByteArray? = null
+        repeat(40) { detector.feed(noise(50)).pcm?.let { pcm = it } }
+        assertNotNull(pcm)
+    }
+
+    @Test fun aShortClickIsDiscardedInsteadOfTranscribed() {
+        val detector = ContinuousUtteranceDetector(600)
+        repeat(100) { detector.feed(noise(50)) }
+        var started = false
+        repeat(7) { if (detector.feed(tone(5000)).started) started = true }
+        assertTrue(started)
+        var discarded = false
+        var pcm: ByteArray? = null
+        repeat(40) { val f = detector.feed(noise(50)); if (f.discarded) discarded = true; f.pcm?.let { pcm = it } }
+        assertTrue(discarded)
+        assertNull(pcm)
+    }
+
+    @Test fun playbackRaisesTheOnsetBarSoEchoResidualDoesNotBargeIn() {
+        val detector = ContinuousUtteranceDetector()
+        repeat(100) { detector.feed(noise(50)) }
+        detector.outputAudible = true
+        repeat(50) { assertFalse(detector.feed(tone(500)).started) }
+        var started = false
+        repeat(20) { if (detector.feed(tone(4000)).started) started = true }
+        assertTrue(started)
+    }
+
+    @Test fun levelIsNormalisedAgainstTheStartThreshold() {
+        val detector = ContinuousUtteranceDetector()
+        repeat(100) { detector.feed(noise(50)) }
+        assertTrue(detector.feed(noise(50)).level < 0.3f)
+        assertTrue(detector.feed(tone(5000)).level > 0.9f)
+    }
+
+    private fun tone(rms: Int): ShortArray {
+        val amplitude = rms * 1.4142
+        return ShortArray(320) { (amplitude * sin(2 * PI * 200 * it / 16000)).toInt().toShort() }
+    }
+    private val random = java.util.Random(7)
+    private fun noise(rms: Int): ShortArray = ShortArray(320) { (random.nextGaussian() * rms).toInt().coerceIn(-32768, 32767).toShort() }
 }

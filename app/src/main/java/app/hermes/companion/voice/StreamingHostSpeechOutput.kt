@@ -42,10 +42,9 @@ class StreamingHostSpeechOutput(
     override fun reconcileFinal(text: String) {
         if (closed) return
         try {
-            if (!this.text.reconcile(text)) {
-                // The displayed authoritative transcript wins; never synthesize a revised prefix twice.
-                stop(); callbacks.onCompleted(); return
-            }
+            // A final that revises already-sent speech (tool segments, stripped markup) keeps the
+            // streamed text. Cutting off audio that is still playing loses the end of the answer.
+            if (!this.text.reconcile(text)) return
         } catch (_: IllegalArgumentException) { stop(); callbacks.onError("Reply is too long to read aloud"); return }
         updates.trySend(Unit)
     }
@@ -200,7 +199,7 @@ class StreamingHostSpeechOutput(
         generation.incrementAndGet()
         job?.cancel(); job = null
         stream?.stop(); stream = null
-        pcm.stop()
+        pcm.stop(); pcm.setVolume(1f)
         fallbackOutput?.shutdown(); fallbackOutput = null
         finishing = false
         finishedText.cancel(); finishedText = CompletableDeferred()
@@ -208,4 +207,8 @@ class StreamingHostSpeechOutput(
     }
 
     override fun shutdown() { closed = true; stop(); updates.close() }
+
+    override fun duck(enabled: Boolean) { pcm.setVolume(if (enabled) DUCKED_VOLUME else 1f) }
+
+    private companion object { const val DUCKED_VOLUME = 0.2f }
 }

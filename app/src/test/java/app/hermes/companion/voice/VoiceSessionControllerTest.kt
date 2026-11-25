@@ -137,7 +137,128 @@ class VoiceSessionControllerTest {
         }
     }
 
-    private class Fixture(transcriptionDelay: Long = 0, settingsDelay: Long = 0) : AutoCloseable {
+    @Test fun aCoughDuringThinkingNoLongerDropsTheReply() = runBlocking {
+        Fixture(transcript = "").use { f ->
+            f.start()
+            f.submitTurn("What's the weather?")
+            f.mic.utterance(byteArrayOf(9, 9)) // noise; the host returns an empty transcript
+            withTimeout(10000) { while (f.state.value.voiceStreamState == VoiceStreamState.TRANSCRIBING) delay(10) }
+            delay(100)
+            f.voice.onAssistantDelta("Sunny all day.")
+            f.voice.onAssistantFinal("Sunny all day.")
+            f.voice.onAssistantTurnCompleted()
+            assertEquals(listOf("Sunny all day."), f.outputs.single().tokens)
+            assertEquals(1, f.outputs.single().finishes)
+            assertTrue(f.voice.isActive)
+        }
+    }
+
+    @Test fun aClickThatNeverBecomesSpeechRestoresDuckedPlayback() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.submitTurn("Tell me a story")
+            f.voice.onAssistantDelta("Once upon a time. ")
+            assertEquals(VoiceStreamState.SPEAKING, f.state.value.voiceStreamState)
+            f.mic.onset()
+            assertTrue(f.state.value.voiceHearing)
+            assertEquals(listOf(true), f.outputs.single().ducks)
+            f.mic.noise()
+            assertFalse(f.state.value.voiceHearing)
+            assertEquals(listOf(true, false), f.outputs.single().ducks)
+            assertEquals(0, f.outputs.single().stops)
+        }
+    }
+
+    @Test fun realSpeechOverPlaybackBargesInAndSubmitsTheNewRequest() = runBlocking {
+        Fixture(transcript = "actually make it short").use { f ->
+            f.start()
+            f.submitTurn("Tell me a story")
+            f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (f.chat.sent.size != 2) delay(10) }
+            assertEquals(1, f.outputs.single().stops)
+            assertEquals("actually make it short", f.chat.texts.last())
+        }
+    }
+
+    @Test fun theAssistantsOwnWordsPickedUpBySpeakerEchoAreIgnored() = runBlocking {
+        Fixture(transcript = "once upon a time there was a dragon").use { f ->
+            f.start()
+            f.submitTurn("Tell me a story")
+            f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (f.state.value.voiceStreamState == VoiceStreamState.TRANSCRIBING) delay(10) }
+            delay(100)
+            assertEquals(1, f.chat.sent.size)
+            assertEquals(0, f.outputs.single().stops)
+            assertEquals(VoiceStreamState.SPEAKING, f.state.value.voiceStreamState)
+        }
+    }
+
+    @Test fun transcriptionFailureKeepsTheCallAndSaysWhatHappened() = runBlocking {
+        Fixture(transcriptionStatus = 503).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (f.state.value.voiceTurnNotice.isBlank()) { delay(10); f.main.scheduler.advanceTimeBy(100) } }
+            assertTrue(f.voice.isActive)
+            assertNull(f.state.value.error)
+            assertEquals(VoiceStreamState.LISTENING, f.state.value.voiceStreamState)
+            assertTrue(f.chat.sent.isEmpty())
+        }
+    }
+
+    @Test fun playbackAndTurnFailuresEndOnlyTheTurnNotTheCall() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.submitTurn("First")
+            f.voice.onAssistantDelta("Partial. ")
+            f.outputs.single().callbacks.onError("Host streaming speech failed")
+            assertTrue(f.voice.isActive)
+            assertEquals(VoiceStreamState.LISTENING, f.state.value.voiceStreamState)
+            assertEquals("Couldn't play the reply aloud. It's in the chat.", f.state.value.voiceTurnNotice)
+
+            f.submitTurn("Second")
+            assertEquals("", f.state.value.voiceTurnNotice)
+            f.chat.onTurnFailed?.invoke()
+            assertTrue(f.voice.isActive)
+            assertEquals(VoiceStreamState.LISTENING, f.state.value.voiceStreamState)
+            assertNull(f.state.value.error)
+        }
+    }
+
+    @Test fun aReplyWithAToolCallSpeaksEverySegmentAndIsNotCutOff() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.submitTurn("Check the logs")
+            f.state.update { it.copy(messages = listOf(ChatMessage("u", MessageRole.USER, "Check the logs"),
+                ChatMessage("a", MessageRole.ASSISTANT, "Looking now."))) }
+            f.voice.onAssistantDelta("Looking now.")
+            f.state.update { it.copy(messages = it.messages + ChatMessage("t", MessageRole.TOOL, "journalctl") +
+                ChatMessage("a.3", MessageRole.ASSISTANT, "All clear.")) }
+            f.voice.onAssistantDelta("All clear.")
+            f.chat.onTurnCompleted?.invoke()
+            assertEquals(listOf("Looking now.", "\nAll clear."), f.outputs.single().tokens)
+            assertEquals(listOf("Looking now.\nAll clear."), f.outputs.single().finals)
+            assertEquals(1, f.outputs.single().finishes)
+            assertEquals(listOf("user", "assistant"), f.state.value.voiceTranscript.map { it.role })
+        }
+    }
+
+    @Test fun aTurnThatEndsWithoutACompletionEventStillFinishes() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.submitTurn("Hi")
+            f.state.update { it.copy(streaming = true, messages = listOf(ChatMessage("u", MessageRole.USER, "Hi"),
+                ChatMessage("a", MessageRole.ASSISTANT, "Hello there."))) }
+            f.voice.onAssistantDelta("Hello there.")
+            f.state.update { it.copy(streaming = false) }
+            withTimeout(10000) { while (f.outputs.single().finishes == 0) { delay(10); f.main.scheduler.advanceTimeBy(500) } }
+            assertEquals(listOf("Hello there."), f.outputs.single().finals)
+        }
+    }
+
+    private class Fixture(transcriptionDelay: Long = 0, settingsDelay: Long = 0, transcript: String = "hello",
+        transcriptionStatus: Int = 200) : AutoCloseable {
         val server = MockWebServer()
         val app: CompanionApp
         val state: MutableStateFlow<CompanionState>
@@ -145,14 +266,17 @@ class VoiceSessionControllerTest {
         val mic = Capture()
         val audio = Audio()
         val outputs = mutableListOf<Output>()
+        val queued = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val voice: VoiceSessionController
+        val main = UnconfinedTestDispatcher()
         init {
-            Dispatchers.setMain(UnconfinedTestDispatcher())
+            Dispatchers.setMain(main)
             app = CompanionApp()
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
                     if (request.requestUrl?.encodedPath == "/api/audio/settings") MockResponse().setBody("""{"ok":true,"version":1,"fields":[],"live":{"mode":"chained","available":false},"streaming":true}""").setBodyDelay(settingsDelay, java.util.concurrent.TimeUnit.MILLISECONDS)
-                    else MockResponse().setBody("""{"ok":true,"transcript":"hello","provider":"fixture"}""").setBodyDelay(transcriptionDelay, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    else if (transcriptionStatus != 200 && queued.isEmpty()) MockResponse().setResponseCode(transcriptionStatus).setBody("""{"ok":false,"error":"unavailable"}""")
+                    else MockResponse().setBody("""{"ok":true,"transcript":"${queued.poll() ?: transcript}","provider":"fixture"}""").setBodyDelay(transcriptionDelay, java.util.concurrent.TimeUnit.MILLISECONDS)
             }
             server.start()
             state = MutableStateFlow(CompanionState(origin = server.url("/").toString().trimEnd('/'), activeProfileId = "fixture",
@@ -161,6 +285,13 @@ class VoiceSessionControllerTest {
                 speechOutputFactory = { _, _, cb, _ -> Output(cb).also(outputs::add) })
         }
         suspend fun start() { voice.start(); withTimeout(10000) { state.first { it.voiceMicrophoneReady } } }
+        /** A spoken request reaching Hermes, without going through transcription. */
+        suspend fun submitTurn(text: String) {
+            val before = chat.sent.size
+            queued += text
+            mic.utterance(byteArrayOf(7))
+            withTimeout(10000) { while (chat.sent.size == before) delay(10) }
+        }
         override fun close() { voice.stopStream(); app.appScope.cancel(); server.close(); Dispatchers.resetMain() }
     }
     private class Conversation : VoiceConversation {
@@ -170,19 +301,26 @@ class VoiceSessionControllerTest {
         override var onTurnInterrupted: (() -> Unit)? = null
         override var onTurnFailed: (() -> Unit)? = null
         val sent = java.util.concurrent.CopyOnWriteArrayList<VoiceTurnMetadata>()
+        val texts = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun newThread() = Unit
         override suspend fun ensureVoiceSession() = SessionRef("s", "fixture", "Voice", 0)
-        override fun sendPrompt(text: String, displayText: String, voice: VoiceTurnMetadata?) { sent += requireNotNull(voice) }
-        override fun steerVoice(text: String, voice: VoiceTurnMetadata) = Unit
+        override fun sendPrompt(text: String, displayText: String, voice: VoiceTurnMetadata?) { sent += requireNotNull(voice); texts += text }
+        override fun steerVoice(text: String, voice: VoiceTurnMetadata) { sent += voice; texts += text }
         override fun interrupt() = Unit
     }
     private class Capture : CallSpeechCapture {
         override var muted = false
+        override var outputAudible = false
         @Volatile var starts = 0
         var utterance: (ByteArray) -> Unit = {}
+        var onset: () -> Unit = {}
+        var noise: () -> Unit = {}
+        var error: (String) -> Unit = {}
         var stoppedInput: Job? = null
-        override fun start(scope: CoroutineScope, onReady: (Boolean) -> Unit, onSpeech: () -> Unit, onUtterance: (ByteArray) -> Unit, onError: (String) -> Unit) {
-            utterance = { onSpeech(); onUtterance(it) }; onReady(!muted); starts++
+        override fun start(scope: CoroutineScope, onReady: (Boolean) -> Unit, onSpeech: () -> Unit, onUtterance: (ByteArray) -> Unit,
+            onError: (String) -> Unit, onNoise: () -> Unit, onLevel: (Float) -> Unit) {
+            utterance = { onSpeech(); onUtterance(it) }; onset = onSpeech; noise = onNoise; error = onError
+            onReady(!muted); starts++
         }
         override fun stop(): Job? = stoppedInput
     }
@@ -194,10 +332,12 @@ class VoiceSessionControllerTest {
     }
     private class Output(val callbacks: SpeechCallbacks) : SpeechOutput {
         val tokens = mutableListOf<String>(); val finals = mutableListOf<String>(); var finishes = 0
+        val ducks = mutableListOf<Boolean>(); var stops = 0
         override fun feedToken(delta: String) { tokens += delta; callbacks.onStart() }
         override fun reconcileFinal(text: String) { finals += text }
         override fun finishFeed() { finishes++; callbacks.onCompleted() }
-        override fun stop() = Unit
+        override fun stop() { stops++ }
         override fun shutdown() = Unit
+        override fun duck(enabled: Boolean) { ducks += enabled }
     }
 }

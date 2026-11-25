@@ -197,6 +197,10 @@ data class CompanionState(
     val voiceMicrophoneMuted: Boolean = false,
     val voiceMicrophoneReady: Boolean = false,
     val voicePauseReason: String = "",
+    /** The caller is speaking right now (onset heard, utterance not yet ended). */
+    val voiceHearing: Boolean = false,
+    /** One turn went wrong but the call continues, e.g. "Didn't catch that". Cleared by the next turn. */
+    val voiceTurnNotice: String = "",
     val voiceSessionTitle: String = "",
     val voiceSpeaker: Boolean = true,
     val speechBackend: app.hermes.companion.model.SpeechBackend = app.hermes.companion.model.SpeechBackend.HOST,

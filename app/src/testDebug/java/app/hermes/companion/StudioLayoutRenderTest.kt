@@ -31,7 +31,7 @@ class StudioLayoutRenderTest {
 
     @org.junit.After fun restoreScale() { org.robolectric.RuntimeEnvironment.setFontScale(1f) }
 
-    private fun voice(dark: Boolean, scale: Float, muted: Boolean) {
+    private fun voice(dark: Boolean, scale: Float, muted: Boolean, hearing: Boolean = false, notice: String = "") {
         val session = SessionRef("fixture", "coder", "Coder", 0)
         var mute = 0; var speaker = 0; var end = 0
         val state = CompanionState(origin = "https://fixture.invalid", hostName = "Hermes · Lab",
@@ -39,10 +39,12 @@ class StudioLayoutRenderTest {
             openSessionId = session.id, openSessionRef = session,
             voiceStreamState = if (muted) VoiceStreamState.MUTED else VoiceStreamState.LISTENING,
             voiceMicrophoneReady = true, voiceMicrophoneMuted = muted, voiceSpeaker = !muted,
+            voiceHearing = hearing, voiceTurnNotice = notice,
             voiceTranscript = listOf(VoiceCaption("user", "Check the Companion prototype."),
                 VoiceCaption("assistant", "Ready to review: a compact bot roster, correct speaker names and explicit connection setup.")))
         org.robolectric.RuntimeEnvironment.setFontScale(scale)
         rule.activity.actionBar?.hide()
+        app.hermes.companion.voice.VoiceInputLevel.level.value = if (hearing) 0.8f else 0.1f
         rule.setContent { CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
             CompositionLocalProvider(LocalDensity provides Density(2f, scale)) {
                 VoiceControlsSheet(state, {}, { mute++ }, { speaker++ }, { end++ }, {})
@@ -52,7 +54,8 @@ class StudioLayoutRenderTest {
         rule.onNodeWithTag("voice.stage.speaker").assertHeightIsAtLeast(48.dp).performClick()
         rule.onNodeWithTag("voice.controls.stop").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals(listOf(1, 1, 1), listOf(mute, speaker, end))
-        capture("voice-${if (dark) "dark" else "light"}-${if (muted) "muted" else "on"}-fs${(scale * 100).toInt()}")
+        capture("voice-${if (dark) "dark" else "light"}-${if (muted) "muted" else if (hearing) "hearing" else if (notice.isNotBlank()) "notice" else "on"}-fs${(scale * 100).toInt()}")
+        app.hermes.companion.voice.VoiceInputLevel.level.value = 0f
         assertWrappingText()
     }
     @Test fun voiceLight() = voice(false, 1f, false)
@@ -61,6 +64,10 @@ class StudioLayoutRenderTest {
     @Test fun voiceMutedDark() = voice(true, 1f, true)
     @Test fun voiceLargeLight() = voice(false, 1.5f, false)
     @Test fun voiceLargeDark() = voice(true, 1.5f, true)
+    @Test fun voiceHearingLight() = voice(false, 1f, false, hearing = true)
+    @Test fun voiceHearingDark() = voice(true, 1f, false, hearing = true)
+    @Test fun voiceNoticeLight() = voice(false, 1f, false, notice = "Couldn't play the reply aloud. It's in the chat.")
+    @Test fun voiceNoticeLargeDark() = voice(true, 1.5f, false, notice = "Couldn't reach the host's speech service. Say that again.")
 
     @Test fun chatControlsLight() = chatControls(false, 1f)
     @Test fun chatControlsDark() = chatControls(true, 1f)

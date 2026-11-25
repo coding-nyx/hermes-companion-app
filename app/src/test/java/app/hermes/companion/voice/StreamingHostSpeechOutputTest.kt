@@ -104,13 +104,15 @@ class StreamingHostSpeechOutputTest {
         }
     }
 
-    @Test fun revisingASentPrefixStopsPlaybackWithoutSpeakingTheFinalAgain() = runTest {
+    @Test fun revisingASentPrefixKeepsPlayingTheStreamedTextWithoutSpeakingTheFinalAgain() = runTest {
         val f = Fixture(this)
         try {
             f.output.feedToken("Old sentence. more"); runCurrent()
             f.output.reconcileFinal("Corrected sentence. more"); runCurrent()
-            assertTrue(f.stream.stopped); assertEquals(1, f.completed)
-            assertEquals(listOf("Old sentence. "), f.stream.sent); assertTrue(f.transport.synthesized.isEmpty())
+            // Audio already playing is never cut off; the rest of the streamed text still speaks.
+            assertFalse(f.stream.stopped); assertEquals(0, f.completed)
+            f.output.finishFeed(); runCurrent()
+            assertEquals(listOf("Old sentence. ", "more "), f.stream.sent); assertTrue(f.transport.synthesized.isEmpty())
         } finally { f.close() }
     }
 

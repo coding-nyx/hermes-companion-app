@@ -15,6 +15,7 @@ interface PcmSpeechPlayer {
     suspend fun enqueue(bytes: ByteArray)
     suspend fun finishAndDrain()
     fun stop()
+    fun setVolume(volume: Float) = Unit
 }
 
 internal interface PcmAudioSink {
@@ -22,6 +23,7 @@ internal interface PcmAudioSink {
     fun write(bytes: ByteArray, offset: Int, length: Int): Int
     fun playedFrames(): Long
     fun release()
+    fun setVolume(volume: Float) = Unit
 }
 
 /** One writer, 100 × 20ms slots. Cancellation clears both queued PCM and the hardware buffer. */
@@ -32,6 +34,12 @@ internal class AndroidPcmSpeechPlayer(
 ) : PcmSpeechPlayer {
     private val generation = AtomicLong()
     private val current = AtomicReference<Playback?>()
+    @Volatile private var volume = 1f
+
+    override fun setVolume(volume: Float) {
+        this.volume = volume
+        current.get()?.let { runCatching { it.sink.setVolume(volume) } }
+    }
 
     override suspend fun begin(format: SpeechPcmFormat, onStart: () -> Unit) {
         stop()
@@ -45,6 +53,7 @@ internal class AndroidPcmSpeechPlayer(
         current.set(playback)
         val worker = scope.launch(dispatcher, start = CoroutineStart.LAZY) {
             try {
+                runCatching { sink.setVolume(volume) }
                 sink.play()
                 var written = 0L
                 var started = false
@@ -159,6 +168,7 @@ internal class AndroidPcmSpeechPlayer(
         override fun write(bytes: ByteArray, offset: Int, length: Int) =
             track.write(bytes, offset, length, AudioTrack.WRITE_BLOCKING)
         override fun playedFrames() = track.playbackHeadPosition.toLong() and 0xffff_ffffL
+        override fun setVolume(volume: Float) { track.setVolume(volume) }
         override fun release() {
             runCatching { track.pause() }; runCatching { track.flush() }; track.release()
         }

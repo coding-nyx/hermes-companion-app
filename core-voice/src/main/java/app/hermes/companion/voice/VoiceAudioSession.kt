@@ -26,9 +26,10 @@ class VoiceAudioSession(private val context: Context) : VoiceAudioSessionControl
         if (manager.mode != AudioManager.MODE_NORMAL) return false
         val next = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(attributes)
-            .setWillPauseWhenDucked(true)
+            // Let Android duck us for notifications and navigation prompts instead of ending the call.
+            .setWillPauseWhenDucked(false)
             .setOnAudioFocusChangeListener({ change ->
-                if (request != null && change < 0) onLost()
+                if (request != null && change < 0 && change != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) onLost()
             }, Handler(Looper.getMainLooper()))
             .build()
         if (manager.requestAudioFocus(next) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return false
@@ -36,9 +37,11 @@ class VoiceAudioSession(private val context: Context) : VoiceAudioSessionControl
         try {
             manager.mode = AudioManager.MODE_IN_COMMUNICATION
             ownsMode = true
+            // Unplugging a headset reroutes a call; it does not end it.
             val noisy = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
-                    if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && request != null) onLost()
+                    if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && request != null)
+                        android.util.Log.i("VoiceAudio", "Audio route changed during voice")
                 }
             }
             ContextCompat.registerReceiver(context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
