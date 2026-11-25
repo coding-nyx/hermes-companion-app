@@ -286,7 +286,8 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 val withStudioMicrophonePermission: (() -> Unit) -> Unit = { action ->
-                    val target = runCatching { studioVoiceTarget(vm.backendWorkspace.state.value) }.getOrNull()
+                    val target = runCatching { studioVoiceTarget(vm.backendWorkspace.state.value) }
+                        .onFailure { vm.noteError(it.message) }.getOrNull()
                     if (target != null) withMicrophonePermission {
                         if (target.stillSelected(vm.backendWorkspace.state.value)) action()
                     }

@@ -208,7 +208,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     }
     if (profiles) app.hermes.companion.profiles.ProfileBottomSheet(
         profiles = profileBots.map { ProfileRef(it.id, it.name, it.name.take(3).uppercase(), model = it.model) },
-        activeProfileId = state.thread?.takeUnless { it.group }?.botId,
+        activeProfileId = state.thread?.takeUnless { it.group }?.botId ?: state.selectedBotId,
         onSelect = { id ->
             if (!state.busy && !state.loadingHistory && id != state.thread?.botId)
                 profileBots.find { it.id == id }?.let { bot -> changeConversation { coordinator.open(bot) } }

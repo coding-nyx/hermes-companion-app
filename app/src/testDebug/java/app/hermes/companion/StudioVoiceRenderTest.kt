@@ -163,6 +163,18 @@ class StudioVoiceRenderTest {
         assertTrue(coordinator.state.value.visible)
     }
 
+    @Test fun agentSwitcherShowsTheRetainedVoiceBotAfterReturningToTheRoster() {
+        mount()
+        rule.onNodeWithTag("backend.bot.knight").performClick()
+        rule.waitUntil(5_000) { coordinator.state.value.thread != null && !coordinator.state.value.loadingHistory }
+        rule.onNodeWithTag("backend.chat.back").performClick()
+        rule.onNodeWithTag("context.agent").performClick()
+        rule.onNodeWithTag("nav.profile.sheet.knight").assertIsSelected()
+        rule.onNodeWithTag("nav.profile.sheet.coder").assertIsNotSelected()
+        assertEquals(knight.id, studioVoiceTarget(coordinator.state.value).profile)
+        assertEquals(0, starts)
+    }
+
     @Test fun switchingAgentFromChatKeepsCallUntilConfirmed() {
         mount()
         rule.onNodeWithTag("backend.bot.knight").performClick()

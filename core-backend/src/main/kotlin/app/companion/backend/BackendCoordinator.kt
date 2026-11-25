@@ -14,7 +14,8 @@ data class BackendWorkspaceState(val visible: Boolean=false,val runtime: AgentRu
     val capabilities: AgentCapabilities=AgentCapabilities(chat=false),val bots: List<AgentBot> = emptyList(),
     val thread: AgentThread?=null,val threads: List<AgentThread> = emptyList(),val messages: List<ChatMessage> = emptyList(),val draft: String="",val busy: Boolean=false,
     val approval: ApprovalPrompt?=null,val approvalBusy: Boolean=false,val error: String?=null,val sample: Boolean=false,
-    val loadingHistory: Boolean=false,val uncertain: Boolean=false,val creationUncertain: Boolean=false,val section: String="Bots") {
+    val loadingHistory: Boolean=false,val uncertain: Boolean=false,val creationUncertain: Boolean=false,val section: String="Bots",
+    val selectedBotId: String?=null) {
     override fun toString() = "BackendWorkspaceState(runtime=$runtime, connecting=$connecting, visible=$visible)"
 }
 
@@ -74,7 +75,7 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
     }
     private fun connectBackend(next: AgentBackend,sample: Boolean) {
         retire(); backend=next; val epoch=connectionEpoch
-        mutable.update { it.copy(visible=true,connecting=true,error=null,connection=null,bots=emptyList(),thread=null,messages=emptyList(),draft="",sample=sample,busy=false,approval=null) }
+        mutable.update { it.copy(visible=true,connecting=true,error=null,connection=null,bots=emptyList(),thread=null,selectedBotId=null,messages=emptyList(),draft="",sample=sample,busy=false,approval=null) }
         work=scope.launch {
             try {
                 val hello=next.connect(); val bots=next.bots()
@@ -91,12 +92,12 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
         val api=backend ?: return; val connection=state.value.connection ?: return
         selectionEpoch++; val selection=selectionEpoch; val epoch=connectionEpoch
         turn?.cancel(); work?.cancel()
-        mutable.update { it.copy(busy=false,approval=null,error=null,loadingHistory=true) }
+        mutable.update { it.copy(selectedBotId=bot.id.takeUnless { bot.group },busy=false,approval=null,error=null,loadingHistory=true) }
         work=scope.launch {
             try {
                 val thread=api.open(bot)
                 if(epoch!=connectionEpoch || selection!=selectionEpoch) return@launch
-                mutable.update { it.copy(thread=thread,messages=store.history(connection.owner,thread.id),draft=store.draft(connection.owner,thread.id),uncertain=store.pending(connection.owner,thread.id)!=null) }
+                mutable.update { it.copy(thread=thread,selectedBotId=thread.botId.takeUnless { thread.group },messages=store.history(connection.owner,thread.id),draft=store.draft(connection.owner,thread.id),uncertain=store.pending(connection.owner,thread.id)!=null) }
                 val fresh=api.history(thread)
                 val pending=store.pending(connection.owner,thread.id)
                 val history=fresh+store.history(connection.owner,thread.id).filter { it.id==pending && fresh.none { row->row.id==it.id } }
@@ -112,7 +113,7 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
         val api=backend ?: return; val connection=state.value.connection ?: return
         selectionEpoch++; val selection=selectionEpoch; val epoch=connectionEpoch
         turn?.cancel(); work?.cancel()
-        mutable.update { it.copy(thread=thread,messages=store.history(connection.owner,thread.id),draft=store.draft(connection.owner,thread.id),
+        mutable.update { it.copy(thread=thread,selectedBotId=thread.botId.takeUnless { thread.group },messages=store.history(connection.owner,thread.id),draft=store.draft(connection.owner,thread.id),
             busy=false,approval=null,error=null,loadingHistory=true,uncertain=store.pending(connection.owner,thread.id)!=null) }
         work=scope.launch { try {
             val fresh=api.history(thread)

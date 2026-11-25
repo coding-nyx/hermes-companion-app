@@ -1,6 +1,7 @@
 package app.hermes.companion
 
 import app.companion.backend.*
+import app.hermes.companion.domain.DraftThread
 import app.hermes.companion.model.ProfileRef
 import app.hermes.companion.model.SessionRef
 import kotlinx.coroutines.CompletableDeferred
@@ -36,6 +37,7 @@ class StudioVoicePreparationTest {
         assertEquals(connection.endpoint, target.origin)
         assertEquals("knight", target.profile)
         assertEquals(SessionRef(thread.id, "knight", "Knight", 0), target.session)
+        assertFalse(target.newThread)
         assertTrue(target.stillSelected(base))
     }
 
@@ -60,7 +62,7 @@ class StudioVoicePreparationTest {
                     events += "session:${session.id}"
                     current = current.copy(openSessionId = session.id, openSessionRef = session)
                 },
-                closeConversation = { error("No room is open") })
+                closeConversation = { error("No room is open") }, newThread = { error("Use the visible Studio thread") })
             if (ready) { starts++; events += "start" }
         }
         runCurrent()
@@ -83,7 +85,7 @@ class StudioVoicePreparationTest {
             connect = { error("The matching connected host must be reused") },
             selectProfile = { error("The selected profile must be reused") },
             openSession = { error("The attached session must be reused") },
-            closeConversation = { error("No room is open") })
+            closeConversation = { error("No room is open") }, newThread = { error("Use the visible Studio thread") })
         assertTrue(ready)
     }
 
@@ -94,7 +96,8 @@ class StudioVoicePreparationTest {
         var connects = 0
         assertTrue(prepareStudioVoiceContext(target, { current }, { true },
             connect = { connects++; current = connected("knight") }, selectProfile = { error("Already selected") },
-            openSession = { current = current.copy(openSessionId = it.id) }, closeConversation = {}))
+            openSession = { current = current.copy(openSessionId = it.id) }, closeConversation = {},
+            newThread = { error("Use the visible Studio thread") }))
         assertEquals(1, connects)
     }
 
@@ -119,7 +122,8 @@ class StudioVoicePreparationTest {
                         connect = { ready.await(); current = connected("knight") },
                         selectProfile = { error("A retired selection must not change agent") },
                         openSession = { error("A retired selection must not open a conversation") },
-                        closeConversation = { error("A retired selection must not navigate") })) starts++
+                        closeConversation = { error("A retired selection must not navigate") },
+                        newThread = { error("A retired selection must not create a thread") })) starts++
             }
             runCurrent()
             selected = changed
@@ -136,7 +140,7 @@ class StudioVoicePreparationTest {
             prepareStudioVoiceContext(target, { current }, { true },
                 connect = { current = current.copy(origin = null, error = "Login expired") },
                 selectProfile = { error("Connection did not succeed") },
-                openSession = { error("Connection did not succeed") }, closeConversation = {})
+                openSession = { error("Connection did not succeed") }, closeConversation = {}, newThread = {})
             fail("Failed connection must not report a voice-ready context")
         } catch (failure: IllegalStateException) {
             assertEquals("Login expired", failure.message)
@@ -149,7 +153,7 @@ class StudioVoicePreparationTest {
         try {
             prepareStudioVoiceContext(target, { current }, { true },
                 connect = { error("Already connected") }, selectProfile = { error("Missing profile must not be selected") },
-                openSession = { error("Missing profile must not open its session") }, closeConversation = {})
+                openSession = { error("Missing profile must not open its session") }, closeConversation = {}, newThread = {})
             fail("Unavailable agents must not borrow the active profile")
         } catch (failure: IllegalArgumentException) {
             assertEquals("This agent is not available on the voice host.", failure.message)
@@ -163,7 +167,68 @@ class StudioVoicePreparationTest {
         assertTrue(prepareStudioVoiceContext(target, { current }, { true },
             connect = { error("Already connected") }, selectProfile = { error("Already selected") },
             closeConversation = { events += "close-room"; current = current.copy(openRoomId = null) },
-            openSession = { events += "open-session"; current = current.copy(openSessionId = it.id) }))
+            openSession = { events += "open-session"; current = current.copy(openSessionId = it.id) },
+            newThread = { error("Use the visible Studio thread") }))
         assertEquals(listOf("close-room", "open-session"), events)
+    }
+
+    @Test fun noStudioThreadReplacesAHiddenClassicConversationForTheSelectedBot() = runTest {
+        val workspace = workspace().copy(thread = null, selectedBotId = "knight", bots = listOf(AgentBot("knight", "Knight")))
+        val target = studioVoiceTarget(workspace)
+        val hidden = SessionRef("hidden-classic", "default", "Unrelated conversation", 0)
+        var current = connected().copy(openSessionId = hidden.id, openSessionRef = hidden)
+        val events = mutableListOf<String>()
+        assertTrue(target.newThread)
+        assertEquals("knight", target.profile)
+        assertNull(target.session)
+        assertTrue(prepareStudioVoiceContext(target, { current }, { target.stillSelected(workspace) },
+            connect = { error("Already connected") },
+            selectProfile = { id -> events += "profile:$id"; current = current.copy(activeProfileId = id) },
+            openSession = { error("A hidden classic session must not be opened") }, closeConversation = {},
+            newThread = {
+                assertEquals("knight", current.activeProfileId)
+                events += "new-thread"
+                val draft = DraftThread.placeholder(current.activeProfileId!!)
+                current = current.copy(openSessionId = draft.id, openSessionRef = draft)
+            }))
+        assertEquals(listOf("profile:knight", "new-thread"), events)
+        assertNotEquals(hidden.id, current.openSessionId)
+        assertEquals(DraftThread.placeholder("knight"), current.openSession)
+    }
+
+    @Test fun newThreadIsRequiredEvenWhenTheClassicProfileAlreadyMatches() = runTest {
+        val workspace = workspace().copy(thread = null, selectedBotId = "knight", bots = listOf(AgentBot("knight", "Knight")))
+        val target = studioVoiceTarget(workspace)
+        val hidden = SessionRef("hidden-knight", "knight", "Unrelated Knight conversation", 0)
+        val current = connected("knight").copy(openSessionId = hidden.id, openSessionRef = hidden)
+        try {
+            prepareStudioVoiceContext(target, { current }, { true },
+                connect = { error("Already connected") }, selectProfile = { error("Already selected") },
+                openSession = { error("No Studio session") }, closeConversation = {}, newThread = {})
+            fail("An unchanged hidden classic session must never be voice-ready")
+        } catch (failure: IllegalStateException) {
+            assertEquals("Could not prepare a new voice conversation.", failure.message)
+        }
+    }
+
+    @Test fun noSelectedBotCannotBorrowTheClassicActiveProfile() {
+        val workspace = workspace().copy(thread = null)
+        val failure = assertThrows(IllegalArgumentException::class.java) { studioVoiceTarget(workspace) }
+        assertEquals("Choose a bot before starting voice.", failure.message)
+    }
+
+    @Test fun newThreadTargetRequiresTheSameBotAndNoOpenStudioThread() {
+        val workspace = workspace().copy(thread = null, selectedBotId = "knight",
+            bots = listOf(AgentBot("knight", "Knight"), AgentBot("default", "Default")))
+        val target = studioVoiceTarget(workspace)
+        assertTrue(target.stillSelected(workspace.copy(section = "Voice")))
+        listOf(
+            workspace.copy(selectedBotId = "default"),
+            workspace.copy(thread = thread),
+            workspace.copy(bots = emptyList()),
+            workspace.copy(visible = false),
+            workspace.copy(sample = true),
+            workspace.copy(connection = connection.copy(id = "another-host")),
+        ).forEach { assertFalse(target.stillSelected(it)) }
     }
 }

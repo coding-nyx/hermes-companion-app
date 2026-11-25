@@ -294,22 +294,15 @@ class CompanionViewModel(
     }
 
     private fun prepareStudioAudio(start: (StudioVoiceTarget) -> Unit) {
-        val target = try { studioVoiceTarget(backendWorkspace.state.value) }
-        catch (e: IllegalArgumentException) { noteError(e.message); return }
-        studioAudioJob = viewModelScope.launch {
-            try {
-                val ready = prepareStudioVoiceContext(target, { _state.value },
-                    { target.stillSelected(backendWorkspace.state.value) },
-                    connect = { origin -> connect(origin, reuseAuthenticatedSession = true); connectJob?.join() },
-                    selectProfile = ::selectProfile, openSession = ::openSession,
-                    closeConversation = { if (_state.value.inRoom) rooms.closeRoom() })
-                if (ready) {
-                    _state.update { it.copy(tab = MainTab.THREADS) }
-                    start(target)
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { noteError(e.message ?: "Voice could not start") }
-        }
+        studioAudioJob = launchStudioAudio(viewModelScope, { backendWorkspace.state.value }, { _state.value },
+            connect = { origin -> connect(origin, reuseAuthenticatedSession = true); connectJob?.join() },
+            selectProfile = ::selectProfile, openSession = ::openSession,
+            closeConversation = { if (_state.value.inRoom) rooms.closeRoom() },
+            newThread = chat::newThread, reportError = ::noteError,
+            start = { target ->
+                _state.update { it.copy(tab = MainTab.THREADS) }
+                start(target)
+            })
     }
 
     fun returnToStudioVoiceConversation() {

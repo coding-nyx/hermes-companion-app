@@ -11,6 +11,62 @@ import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackendCoordinatorTest {
+    @Test fun individualBotRemainsSelectedAcrossWorkspaceSections() = runTest {
+        val fake=FakeBackend()
+        val c=BackendCoordinator(backgroundScope,MemoryStore(),BackendFactory {_,_,_->fake})
+        c.openConnection(fake.connection);runCurrent()
+        assertNull(c.state.value.selectedBotId)
+        val bot=fake.bots().single()
+        c.open(bot);runCurrent();c.back();runCurrent()
+        assertNull(c.state.value.thread);assertEquals(bot.id,c.state.value.selectedBotId)
+        for(section in listOf("Bots","Chats","Voice")) {
+            c.open(bot);runCurrent();c.section(section);runCurrent()
+            assertEquals(section,c.state.value.section)
+            assertNull(c.state.value.thread);assertEquals(bot.id,c.state.value.selectedBotId)
+        }
+        c.close()
+    }
+    @Test fun openingIndividualThreadSelectsItsExactBot() = runTest {
+        val fake=FakeBackend()
+        val c=BackendCoordinator(backgroundScope,MemoryStore(),BackendFactory {_,_,_->fake})
+        c.openConnection(fake.connection);runCurrent();c.open(fake.bots().single());runCurrent()
+        val thread=AgentThread("another-session","another-profile","Another conversation")
+        c.openThread(thread);runCurrent()
+        assertEquals(thread,c.state.value.thread);assertEquals(thread.botId,c.state.value.selectedBotId)
+        c.back();runCurrent()
+        assertNull(c.state.value.thread);assertEquals(thread.botId,c.state.value.selectedBotId)
+        c.close()
+    }
+    @Test fun selectingGroupClearsThePreviouslySelectedIndividualBot() = runTest {
+        for(openThread in listOf(false,true)) {
+            val c=BackendCoordinator(backgroundScope,MemoryStore(),BackendFactory {_,_,_->error("Sample never connects to a live host")})
+            c.sample();runCurrent()
+            val bot=c.state.value.bots.first { !it.group }
+            c.open(bot);runCurrent();assertEquals(bot.id,c.state.value.selectedBotId)
+            val group=c.state.value.bots.first { it.group }
+            if(openThread) c.openThread(AgentThread(group.id,group.id,group.name,group=true)) else c.open(group)
+            assertNull(c.state.value.selectedBotId)
+            runCurrent();assertTrue(requireNotNull(c.state.value.thread).group)
+            c.back();runCurrent();assertNull(c.state.value.selectedBotId)
+            c.close()
+        }
+    }
+    @Test fun changingConnectionClearsSelectedBotBeforeHandshakeCompletes() = runTest {
+        val ready=CompletableDeferred<Unit>()
+        val a=FakeBackend("a")
+        val b=object:FakeBackend("b") {
+            override suspend fun connect():AgentHandshake { ready.await();return super.connect() }
+        }
+        val c=BackendCoordinator(backgroundScope,MemoryStore(),BackendFactory {connection,_,_->if(connection.id=="a") a else b})
+        c.openConnection(a.connection);runCurrent();c.open(a.bots().single());runCurrent()
+        assertEquals("a",c.state.value.selectedBotId)
+        c.openConnection(b.connection)
+        assertNull(c.state.value.selectedBotId);assertNull(c.state.value.connection)
+        runCurrent();assertTrue(c.state.value.connecting);assertNull(c.state.value.selectedBotId)
+        ready.complete(Unit);runCurrent()
+        assertEquals("b",c.state.value.connection?.id);assertNull(c.state.value.selectedBotId)
+        c.close()
+    }
     @Test fun unknownDeliveryIsDurableAndNeverReplayedOnReconnect() = runTest {
         val store=MemoryStore();var sends=0
         val fake=object: FakeBackend() { override fun send(thread:AgentThread,text:String,operation:String)=flow<AgentEvent> { sends++;throw IOException("Connection lost") } }
