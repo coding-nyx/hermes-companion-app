@@ -70,8 +70,8 @@ class ContinuousUtteranceDetectorTest {
         val detector = ContinuousUtteranceDetector(600)
         repeat(100) { detector.feed(noise(50)) }
         repeat(20) { detector.feed(tone(3000)) }
-        // 800 ms of soft continuation: above the continue threshold, below the start threshold.
-        repeat(40) { assertNull(detector.feed(tone(260)).pcm) }
+        // 800 ms of soft continuation (about 15 dB down): kept, though below the start threshold.
+        repeat(40) { assertNull(detector.feed(tone(500)).pcm) }
         repeat(20) { assertNull(detector.feed(tone(3000)).pcm) }
         var pcm: ByteArray? = null
         repeat(40) { detector.feed(noise(50)).pcm?.let { pcm = it } }
@@ -106,6 +106,38 @@ class ContinuousUtteranceDetectorTest {
         repeat(100) { detector.feed(noise(50)) }
         assertTrue(detector.feed(noise(50)).level < 0.3f)
         assertTrue(detector.feed(tone(5000)).level > 0.9f)
+    }
+
+    @Test fun aReverbTailAfterLoudSpeechCountsAsTheEndOfTheTurn() {
+        val detector = ContinuousUtteranceDetector(600)
+        repeat(100) { detector.feed(noise(50)) }
+        repeat(50) { detector.feed(tone(4000)) }
+        // A tail 25 dB under the speech is not more speech, even though it is above the room floor.
+        var pcm: ByteArray? = null
+        repeat(40) { detector.feed(tone(220)).pcm?.let { pcm = it } }
+        assertNotNull(pcm)
+    }
+
+    @Test fun babbleThatHoversAboveTheFloorStillEndsTheTurn() {
+        val detector = ContinuousUtteranceDetector(600)
+        // Café noise: dips to about 300, averages about 700.
+        repeat(150) { i -> detector.feed(if (i % 5 == 0) noise(300) else noise(700)) }
+        var started = false
+        repeat(40) { if (detector.feed(tone(5000)).started) started = true }
+        assertTrue(started)
+        var pcm: ByteArray? = null
+        repeat(60) { i -> detector.feed(if (i % 5 == 0) noise(300) else noise(700)).pcm?.let { pcm = it } }
+        assertNotNull(pcm)
+    }
+
+    @Test fun aMonologueIsSplitAtThirtySeconds() {
+        val detector = ContinuousUtteranceDetector()
+        repeat(100) { detector.feed(noise(50)) }
+        var pcm: ByteArray? = null
+        var frames = 0
+        while (pcm == null && frames < 2000) { frames++; detector.feed(if (frames % 10 == 0) noise(50) else tone(3000)).pcm?.let { pcm = it } }
+        assertNotNull(pcm)
+        assertTrue("frames=$frames", frames in 1400..1600)
     }
 
     private fun tone(rms: Int): ShortArray {

@@ -50,6 +50,9 @@ class VoiceSessionController(
     private var audible = false
     private var utteranceOverAudio = false
     private var feedFinished = false
+    private var hearing = false
+    /** Increments per accepted request so a late watchdog can never finish a newer turn. */
+    private var turnSerial = 0L
     private var segmentId: String? = null
     /** Recently spoken reply text; a transcript that repeats it while audible is echo, not the caller. */
     private val recentSpeech = StringBuilder()
@@ -110,7 +113,8 @@ class VoiceSessionController(
                                 current.activeProfileId != selected.activeProfileId || current.openSessionId != session.id) {
                                 fail("Voice conversation changed. Start voice again in the selected conversation.")
                             }
-                            val nowBusy = current.streaming || current.submitting
+                            // A turn paused on an approval is still in progress, however long the caller takes.
+                            val nowBusy = current.streaming || current.submitting || current.approval != null
                             if (busy && !nowBusy) watchTurnEnd(epoch)
                             busy = nowBusy
                         }
@@ -177,6 +181,7 @@ class VoiceSessionController(
         val callbacks = SpeechCallbacks(
             { if (generation == epoch && !suppressed) {
                 timings.audio(); setAudible(true)
+                if (hearing) { utteranceOverAudio = true; output?.duck(true) }
                 update { if (it.voiceStreamState == VoiceStreamState.TRANSCRIBING) it else it.copy(voiceStreamState = VoiceStreamState.SPEAKING) }
             } },
             { if (generation == epoch) { waiting = false; suppressed = false; setAudible(false); settle() } },
@@ -188,7 +193,7 @@ class VoiceSessionController(
         output = speechOutputFactory?.invoke(call, transport, callbacks, settings.streaming) ?: if (settings.streaming) StreamingHostSpeechOutput(call, transport, AndroidPcmSpeechPlayer(call), AndroidSpeechPlayer(), callbacks)
             else HostSpeechOutput(call, transport, AndroidSpeechPlayer(), callbacks)
         // Slow transcription drops the oldest waiting utterance rather than ending the call.
-        val utterances = Channel<Utterance>(2, BufferOverflow.DROP_OLDEST, onUndeliveredElement = { it.wav.fill(0) })
+        val utterances = Channel<Utterance>(2, BufferOverflow.DROP_OLDEST, onUndeliveredElement = { it.wav.fill(0); if (!hearing) output?.duck(false) })
         call.launch {
             try {
                 for (utterance in utterances) {
@@ -215,6 +220,8 @@ class VoiceSessionController(
                         }
                     } finally {
                         wav.fill(0)
+                        // Whatever the outcome, a reply that keeps playing must return to full volume.
+                        if (generation == epoch && !hearing) output?.duck(false)
                         if (generation == epoch && state.value.voiceStreamState == VoiceStreamState.TRANSCRIBING) settle()
                     }
                 }
@@ -225,16 +232,18 @@ class VoiceSessionController(
             mic.start(call,
             { ready -> if (generation == epoch) { if (ready) timings.ready(); update { it.copy(voiceMicrophoneReady = ready, voiceCallPhase = NativeCallPhase.CONNECTED) } } },
             { if (generation == epoch) {
+                hearing = true
                 utteranceOverAudio = audible
                 if (audible) output?.duck(true)
                 update { it.copy(voiceHearing = true, voiceTurnNotice = "") }
             } },
             { wav -> if (generation == epoch) {
+                hearing = false
                 update { it.copy(voiceHearing = false) }
                 utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio))
             } else wav.fill(0) },
             { error -> if (generation == epoch) fail(error) },
-            onNoise = { if (generation == epoch) { output?.duck(false); update { it.copy(voiceHearing = false) } } },
+            onNoise = { if (generation == epoch) { hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } } },
             onLevel = { value -> if (generation == epoch) level.value = value }) }
     }
 
@@ -255,11 +264,17 @@ class VoiceSessionController(
         return null
     }
 
+    /**
+     * Speaker echo repeats the reply in order. Short transcripts ("no, stop") are always the
+     * caller; longer ones are echo only when most of their word pairs appear in this reply.
+     */
     private fun isEcho(transcript: String): Boolean {
         val heard = words(transcript)
-        if (heard.isEmpty()) return false
-        val spoken = words(recentSpeech.toString()).toSet()
-        return heard.count { it in spoken } >= maxOf(1, (heard.size * 0.7).toInt())
+        if (heard.size < 3) return false
+        val spoken = words(recentSpeech.toString())
+        val pairs = spoken.zipWithNext().toSet()
+        val heardPairs = heard.zipWithNext()
+        return heardPairs.count { it in pairs } >= (heardPairs.size * 0.6).coerceAtLeast(2.0)
     }
     private fun words(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.length > 1 }
 
@@ -289,11 +304,13 @@ class VoiceSessionController(
     /** Some streams end without a completion event; never leave the caller waiting on a finished turn. */
     private fun watchTurnEnd(epoch: Long) {
         val call = callScope ?: return
-        if (!waiting || feedFinished) return
+        if (!waiting || feedFinished || suppressed) return
+        val serial = turnSerial
         call.launch {
             delay(4000)
             val now = state.value
-            if (generation == epoch && waiting && !feedFinished && !now.streaming && !now.submitting) {
+            if (generation == epoch && serial == turnSerial && waiting && !feedFinished && !suppressed &&
+                !now.streaming && !now.submitting && now.approval == null) {
                 android.util.Log.w("VoiceCall", "Turn ended without a completion event")
                 onAssistantFinal(turnText(now.messages)); onAssistantTurnCompleted()
             }
@@ -381,6 +398,7 @@ class VoiceSessionController(
             stopPlayback(); chat.interrupt(); waiting = false; return
         }
         waiting = true; suppressed = false; feedFinished = false; segmentId = null; liveText.clear()
+        turnSerial++; recentSpeech.clear()
         update { current -> current.copy(voiceStreamState = VoiceStreamState.THINKING, voiceTurnNotice = "",
             voiceTranscript = if (peer != null) current.voiceTranscript
                 else (current.voiceTranscript + VoiceCaption("user", request.text)).takeLast(200)) }
@@ -440,8 +458,10 @@ class VoiceSessionController(
     fun stopPlayback() {
         if (!isActive) return
         val stopAt = timings.stopping()
+        // Once the whole reply was handed to playback there is nothing left to wait for.
+        if (feedFinished) waiting = false
         suppressed = waiting; awaitingSteerFinal = false
-        output?.stop(); setAudible(false)
+        output?.stop(); output?.duck(false); setAudible(false)
         timings.stopped(stopAt)
         system?.bargeIn()
         val live = peer
@@ -455,6 +475,7 @@ class VoiceSessionController(
         inputGeneration++
         update { it.copy(voiceMicrophoneMuted = muted, voiceStreamState = if (muted) VoiceStreamState.MUTED else VoiceStreamState.LISTENING) }
         capture?.muted = muted
+        if (muted) { hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } }
         system?.setMicrophoneMuted(muted)
         peer?.let { live -> callScope?.launch { live.mute(muted) } }
     }
@@ -481,7 +502,7 @@ class VoiceSessionController(
         val previousRelease = releaseJob
         releaseJob = scope.launch { previousRelease?.join(); stoppedInput?.join(); oldPeer?.close(); oldAudio?.release() }
         waiting = false; suppressed = false; awaitingSteerFinal = false; delegation = null; snapshot = null; callSettings = null
-        audible = false; utteranceOverAudio = false; feedFinished = false; segmentId = null
+        audible = false; utteranceOverAudio = false; feedFinished = false; segmentId = null; hearing = false
         recentSpeech.clear(); level.value = 0f
         liveText.clear()
         update { it.copy(voiceStreamState = VoiceStreamState.IDLE, voiceCallPhase = NativeCallPhase.ENDED,

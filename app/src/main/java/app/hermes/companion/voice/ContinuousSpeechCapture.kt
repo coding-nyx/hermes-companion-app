@@ -46,10 +46,21 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
                 val next = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum * 2, 32000))
                 if (next.state != AudioRecord.STATE_INITIALIZED) { next.release(); error("Microphone unavailable") }
+                try {
+                    if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(next.audioSessionId)?.also { it.enabled = true }
+                    if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(next.audioSessionId)?.also { it.enabled = true }
+                } catch (e: RuntimeException) { aec?.release(); ns?.release(); aec = null; ns = null; next.release(); throw e }
                 recorder = next
-                if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(next.audioSessionId)?.also { it.enabled = true }
-                if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(next.audioSessionId)?.also { it.enabled = true }
                 return next
+            }
+            /** An audioserver restart takes a second or two; keep trying for about 2.5 s. */
+            suspend fun reopen(): AudioRecord {
+                var last: Exception? = null
+                repeat(5) {
+                    delay(500)
+                    try { return open() } catch (e: CancellationException) { throw e } catch (e: Exception) { last = e }
+                }
+                throw last ?: IllegalStateException("Microphone unavailable")
             }
             fun close() {
                 aec?.release(); ns?.release(); aec = null; ns = null
@@ -78,13 +89,14 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
                         // Route changes and audioserver restarts invalidate the recorder; rebuild it.
                         recoveries++
                         android.util.Log.w("VoiceCapture", "Microphone restarted after a route change")
-                        close(); detector.reset(); delay(100)
-                        audio = open(); audio!!.startRecording(); recording = true
+                        close(); detector.reset()
+                        audio = reopen(); audio!!.startRecording(); recording = true
                         if (inUtterance) { inUtterance = false; post { onNoise() } }
                         continue
                     }
                     check(n > 0) { "Microphone recording failed" }
-                    if (++frames % 25 == 0) {
+                    if (++frames % 1500 == 0) recoveries = 0 // 30 s of good audio forgives earlier route changes.
+                    if (frames % 25 == 0) {
                         check(mic.activeRecordingConfiguration?.isClientSilenced != true) { "Another app is using the microphone" }
                     }
                     if (muted) { detector.reset(); continue }
@@ -131,7 +143,7 @@ internal data class CaptureFrame(
 )
 
 /**
- * 20 ms PCM frames, 300 ms pre-roll and bounded two-minute utterances.
+ * 20 ms PCM frames, 300 ms pre-roll and utterances bounded at 30 s.
  *
  * The room floor is the minimum frame energy over the last 1.5 s of non-speech, so steady noise
  * (fans, cars) is learned quickly while speech, which always has dips, never raises it. Onset
@@ -147,6 +159,9 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
     private var historyCount = 0
     private var historyHead = 0
     private var floor = 0.0
+    /** Median non-speech energy: babble hovers well above its minimum, so endings use this too. */
+    private var ambient = 0.0
+    private val sorted = DoubleArray(FLOOR_FRAMES)
     private val onset = BooleanArray(ONSET_WINDOW)
     private var onsetHead = 0
     private var onsetLoud = 0
@@ -154,6 +169,9 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
     private var quiet = 0
     private var sinceDip = 0
     private var minSinceDip = Double.MAX_VALUE
+    /** Smoothed level of this utterance's loud frames; reverb tails well below it count as silence. */
+    private var speechLevel = 0.0
+    private val buffer = ClearedPcmBuffer()
     private var current: ClearedPcmBuffer? = null
     /** While Hermes is audible, echo residual must not count as the caller barging in. */
     @Volatile var outputAudible = false
@@ -164,7 +182,8 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
         val audible = outputAudible
         if (current == null && !audible) learnFloor(rms)
         val start = maxOf(MIN_START, floor * START_RATIO) * (if (audible) AUDIBLE_RATIO else 1.0)
-        val keep = maxOf(MIN_CONTINUE, floor * CONTINUE_RATIO)
+        val keep = maxOf(MIN_CONTINUE, floor * CONTINUE_RATIO, ambient * AMBIENT_RATIO, speechLevel * SPEECH_TAIL_RATIO) *
+            (if (audible) AUDIBLE_CONTINUE_RATIO else 1.0)
         val level = (rms / start).coerceIn(0.0, 1.0).toFloat()
         val bytes = ByteArray(count * 2)
         for (i in 0 until count) { bytes[2*i] = samples[i].toByte(); bytes[2*i+1] = (samples[i].toInt() shr 8).toByte() }
@@ -176,23 +195,26 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
             if (onset[onsetHead]) onsetLoud++
             onsetHead = (onsetHead + 1) % onset.size
             if (onsetLoud >= ONSET_FRAMES) {
-                current = ClearedPcmBuffer().apply {
+                current = buffer.apply {
+                    clear()
                     val begin = (preHead - preCount + preRoll.size) % preRoll.size
                     repeat(preCount) { write(preRoll[(begin + it) % preRoll.size]) }
                 }
                 voicedFrames = onsetLoud; quiet = 0; sinceDip = 0; minSinceDip = Double.MAX_VALUE; started = true
+                speechLevel = rms
                 onset.fill(false); onsetLoud = 0
             }
         } else {
             current!!.write(bytes)
             if (rms >= keep) { quiet = 0; voicedFrames++ } else quiet += count
+            if (rms >= start) speechLevel = speechLevel * 0.9 + rms * 0.1
             if (rms < keep) { sinceDip = 0; minSinceDip = Double.MAX_VALUE } else { sinceDip += count; minSinceDip = minOf(minSinceDip, rms) }
         }
         bytes.fill(0)
         val output = current ?: return CaptureFrame(started, level = level)
         // Speech always dips between words; four seconds without one is noise that arrived mid-utterance.
         val stationary = sinceDip >= 16000 * 4
-        if (quiet >= quietLimit || stationary || output.size >= 16000 * 2 * 120) {
+        if (quiet >= quietLimit || stationary || output.size >= MAX_UTTERANCE_BYTES) {
             val endpointSilenceMs = quiet / 16
             val speech = voicedFrames >= MIN_VOICED_FRAMES
             val pcm = if (speech) output.toByteArray() else null
@@ -207,13 +229,14 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
         history[historyHead] = rms
         historyHead = (historyHead + 1) % history.size
         historyCount = minOf(history.size, historyCount + 1)
-        var min = Double.MAX_VALUE
-        for (i in 0 until historyCount) min = minOf(min, history[i])
-        floor = min
+        history.copyInto(sorted, 0, 0, historyCount)
+        sorted.sort(0, historyCount)
+        floor = sorted[0]
+        ambient = sorted[historyCount / 2]
     }
 
     private fun seedFloor(rms: Double) {
-        history.fill(rms); historyCount = history.size; historyHead = 0; floor = rms
+        history.fill(rms); historyCount = history.size; historyHead = 0; floor = rms; ambient = rms
     }
 
     /** Clears any utterance in progress; the learned room floor survives. */
@@ -221,7 +244,7 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
         current?.clear(); current = null
         preRoll.fill(0); preCount = 0; preHead = 0
         onset.fill(false); onsetHead = 0; onsetLoud = 0
-        voicedFrames = 0; quiet = 0; sinceDip = 0; minSinceDip = Double.MAX_VALUE
+        voicedFrames = 0; quiet = 0; sinceDip = 0; minSinceDip = Double.MAX_VALUE; speechLevel = 0.0
     }
 
     private companion object {
@@ -232,8 +255,13 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
         const val MIN_START = 300.0
         const val MIN_CONTINUE = 180.0
         const val START_RATIO = 2.8
-        const val CONTINUE_RATIO = 1.8
+        const val CONTINUE_RATIO = 2.3
+        const val SPEECH_TAIL_RATIO = 0.12
+        const val AMBIENT_RATIO = 1.4
         const val AUDIBLE_RATIO = 2.0
+        const val AUDIBLE_CONTINUE_RATIO = 1.5
+        /** One spoken turn; longer monologues are split rather than uploaded as minutes of audio. */
+        const val MAX_UTTERANCE_BYTES = 16000 * 2 * 30
     }
 }
 
@@ -244,9 +272,9 @@ internal fun wavPcm16(pcm: ByteArray): ByteArray = java.nio.ByteBuffer.allocate(
         put("data".toByteArray()); putInt(pcm.size); put(pcm)
     }.array()
 
-/** Fixed capacity avoids uncleared copies from a growable output stream. */
+/** Fixed capacity avoids uncleared copies from a growable output stream; one per detector, reused. */
 private class ClearedPcmBuffer {
-    private val bytes = ByteArray(16000 * 2 * 120 + 640)
+    private val bytes = ByteArray(16000 * 2 * 30 + 640)
     var size = 0; private set
     fun write(byte: Byte) { check(size < bytes.size); bytes[size++] = byte }
     fun write(value: ByteArray) { check(size + value.size <= bytes.size); value.copyInto(bytes, size); size += value.size }

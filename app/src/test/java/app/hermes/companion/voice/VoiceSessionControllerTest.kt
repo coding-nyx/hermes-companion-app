@@ -159,6 +159,7 @@ class VoiceSessionControllerTest {
             f.submitTurn("Tell me a story")
             f.voice.onAssistantDelta("Once upon a time. ")
             assertEquals(VoiceStreamState.SPEAKING, f.state.value.voiceStreamState)
+            f.outputs.single().ducks.clear()
             f.mic.onset()
             assertTrue(f.state.value.voiceHearing)
             assertEquals(listOf(true), f.outputs.single().ducks)
@@ -254,6 +255,44 @@ class VoiceSessionControllerTest {
             f.state.update { it.copy(streaming = false) }
             withTimeout(10000) { while (f.outputs.single().finishes == 0) { delay(10); f.main.scheduler.advanceTimeBy(500) } }
             assertEquals(listOf("Hello there."), f.outputs.single().finals)
+        }
+    }
+
+    @Test fun aShortInterruptionIsNeverMistakenForEcho() = runBlocking {
+        Fixture(transcript = "no stop").use { f ->
+            f.start()
+            f.submitTurn("Tell me a story")
+            f.voice.onAssistantDelta("No, I will not stop until the dragon is found. ")
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (f.chat.sent.size != 2) delay(10) }
+            assertEquals("no stop", f.chat.texts.last())
+        }
+    }
+
+    @Test fun playbackReturnsToFullVolumeWhenTheReplyEndedBeforeTheTranscript() = runBlocking {
+        Fixture(transcript = "yes please go on").use { f ->
+            f.start()
+            f.submitTurn("Anything else?")
+            f.voice.onAssistantDelta("Anything else? ")
+            f.mic.onset()
+            f.voice.onAssistantFinal("Anything else? ")
+            f.voice.onAssistantTurnCompleted() // the fake drains at once: the reply is over
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (f.chat.sent.size != 2) delay(10) }
+            assertFalse(f.outputs.single().ducks.last())
+        }
+    }
+
+    @Test fun aTurnPausedOnAnApprovalIsNotFinishedByTheWatchdog() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.submitTurn("Restart the gateway")
+            f.state.update { it.copy(streaming = true) }
+            f.voice.onAssistantDelta("I need approval first. ")
+            f.state.update { it.copy(streaming = false, approval = ApprovalPrompt("r1", command = "systemctl restart hermes")) }
+            repeat(20) { delay(5); f.main.scheduler.advanceTimeBy(1000) }
+            assertEquals(0, f.outputs.single().finishes)
+            assertTrue(f.outputs.single().finals.isEmpty())
         }
     }
 

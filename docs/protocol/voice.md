@@ -53,7 +53,8 @@ One `AudioRecord` uses `VOICE_COMMUNICATION`, platform AEC/noise suppression whe
 available, a one-second record buffer, 300 ms pre-roll and 600/900/1400 ms
 endpointing (default 900). Capture continues through silence, transcription, agent
 work and playback. Explicit mute stops recording; it fences queued/in-flight STT.
-Audio is bounded to two minutes per utterance and cleared after transcription.
+Audio is bounded to 30 s per utterance (longer monologues are split) and cleared
+after transcription.
 Capture callbacks are posted to the main thread, never awaited, so a busy UI cannot
 overrun the recorder. A dead recorder after a route change is rebuilt up to three
 times before the call fails.
@@ -65,15 +66,19 @@ Speech detection (`ContinuousUtteranceDetector`):
   raises it. The floor freezes during an utterance and while Hermes is audible.
 - Onset needs 120 ms of frames above `max(300, 2.8 × floor)` within a 240 ms window.
   While Hermes is audible the onset bar doubles against echo residual.
-- An utterance continues while frames stay above `max(180, 1.8 × floor)`, so soft
-  passages do not split a sentence. It ends after the pacing silence, or after four
+- An utterance continues while frames stay above the largest of 180, 2.3 × floor,
+  1.4 × the median room level (babble) and 0.12 × the utterance's own speech level
+  (so reverb tails end the turn), raised 1.5× while Hermes is audible. Soft passages
+  about 15 dB under the speech do not split a sentence. It ends after the pacing silence, or after four
   seconds with no dip (noise that arrived mid-utterance, which then seeds the floor).
 - An onset with under 200 ms of voiced frames is discarded as noise and not uploaded.
 
 Barge-in: an onset only ducks audible playback. It commits (stops the reply and
 supersedes or steers the turn) once STT returns real words. A discarded onset, an
-empty transcript, or a transcript that repeats the reply just spoken (speaker echo)
-restores playback and keeps the reply. Exact spoken stop-speech controls stop output;
+empty transcript, or a transcript of three or more words whose word pairs mostly
+repeat the current reply (speaker echo) restores full volume and keeps the reply.
+Shorter transcripts are always treated as the caller. A turn paused on an approval
+is never finished by the watchdog, and the watchdog is fenced to its own turn. Exact spoken stop-speech controls stop output;
 explicit task-cancellation controls call native cancellation.
 
 Turn failures do not end the call. STT is retried once for transient failures;
