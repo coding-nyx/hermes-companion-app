@@ -33,6 +33,10 @@ Plain-language, sentence-case copy across Device, Hosts, Settings, Rooms, Coding
 - Emulator: install, launch, roster, voice call start/listen/end, microphone release. No crashes.
 - **Not yet done — S22 acceptance (required before release):** the emulator has no usable microphone, so spoken detection, barge-in and echo have not been exercised on hardware.
 
+## S22 design review (2026-11-25, live host)
+
+Installed on the S22 (SM-S901E) and walked Bots, Chats, a conversation, Device, More, Appearance and the voice dock in dark, light and 1.3× text. Fixed in `0d6a524`: scheduled runs hidden by default in Chats, Bots on the shared header without repeated host labels, one-line chat titles, an Agent icon instead of a text button, the model name on the composer chip, a muted Send when empty, a regrouped More sheet, aligned group rows, plain Hands wording, a status-bar band on full-screen dialogs, and "New chat" for untitled sessions. A short voice call on the S22 started in 1.1 s, detected two ambient sounds, transcribed them as empty in under 0.2 s, sent nothing, and released the microphone on End.
+
 ## S22 acceptance checklist
 
 - [ ] Quiet room: normal and soft speech start a turn; a 900 ms pause ends it; no split sentences.
