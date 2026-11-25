@@ -90,38 +90,52 @@ private fun NavigationItem(state: CompanionState, destination: NavigationDestina
     onTab: (MainTab) -> Unit, onMore: () -> Unit, modifier: Modifier, showLabel: Boolean = true) {
     val active = destination == selected
     val color = if (active) CompanionColor.Text else CompanionColor.TextDim
-    val status = when (destination) {
-        NavigationDestination.CHATS -> if (state.visibleSessions.any { it.unread } || state.unreadRooms.isNotEmpty()) "Unread conversations" else null
-        NavigationDestination.DEVICE -> when {
-            state.externalHands && !state.externalHandsReachable -> "Hands unavailable"
-            state.externalHandsArmed || state.arm != DeviceArm.DISARMED -> "Hands armed"
-            else -> null
-        }
-        else -> null
-    }
+    val status = navigationStatus(state, destination)
     Column(modifier.fillMaxHeight().heightIn(min = 64.dp).clip(LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small))
         .background(Color.Transparent)
         .testTag(destination.tab?.let { "nav.${it.name.lowercase()}" } ?: "nav.more")
         .selectable(active, role = Role.Tab, onClick = { destination.tab?.let(onTab) ?: onMore() })
-        .semantics { contentDescription = if (destination == NavigationDestination.BOTS) "Bots, Companion icon, placeholder" else destination.label; if (status != null) stateDescription = status },
+        .semantics { contentDescription = destination.label; if (status != null) stateDescription = status },
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         NavigationIconSlot(active, status != null, if (destination == NavigationDestination.CHATS) CompanionColor.Signal else CompanionColor.Warn) { NavigationIcon(destination, color) }
-        NavigationLabel(destination.label, color, showLabel)
+        NavigationLabel(destination.label, color, showLabel, active)
     }
 }
 
+/** Unread or armed state for a destination. Announced as state, drawn as a ringed badge, never colour alone. */
+internal fun navigationStatus(state: CompanionState, destination: NavigationDestination): String? = when (destination) {
+    NavigationDestination.CHATS -> if (state.visibleSessions.any { it.unread } || state.unreadRooms.isNotEmpty()) "Unread conversations" else null
+    NavigationDestination.DEVICE -> when {
+        state.externalHands && !state.externalHandsReachable -> "Hands unavailable"
+        state.externalHandsArmed || state.arm != DeviceArm.DISARMED -> "Hands control on"
+        else -> null
+    }
+    else -> null
+}
+
+/** The selected destination sits on an accent wash pill; colour is never the only selection cue. */
 @Composable
 private fun NavigationIconSlot(active: Boolean, dot: Boolean = false, dotColor: Color = CompanionColor.Signal, content: @Composable () -> Unit) {
-    Box(Modifier.width(52.dp).height(32.dp), contentAlignment = Alignment.Center) {
-        content()
-        if (dot) Box(Modifier.align(Alignment.TopEnd).padding(top = 1.dp).size(4.dp).background(dotColor, CircleShape))
+    val tokens = LocalCompanionTokens.current
+    Box(Modifier.width(52.dp).height(32.dp)) {
+        Box(Modifier.matchParentSize()
+            .clip(tokens.shapes.shape(tokens.shapes.pill))
+            .background(if (active) tokens.colors.accentContainer else Color.Transparent)
+            .testTag(if (active) "nav.indicator" else "nav.slot"), contentAlignment = Alignment.Center) {
+            content()
+        }
+        // A 10dp badge with a background-coloured ring stays distinct from the icon in every theme.
+        if (dot) Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 10.dp).size(10.dp)
+            .background(CompanionColor.Void, CircleShape).padding(2.dp).background(dotColor, CircleShape)
+            .testTag("nav.badge"))
     }
 }
 
 @Composable
-private fun NavigationLabel(label: String, color: Color, visible: Boolean) {
+private fun NavigationLabel(label: String, color: Color, visible: Boolean, active: Boolean = false) {
     if (visible) Text(label, style = MaterialTheme.typography.labelMedium.copy(
-        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp), color = color,
+        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp,
+        fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium), color = color,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
 }
@@ -155,8 +169,9 @@ private fun VoiceNavigationGlyph(active: Boolean) {
 
 @Composable
 private fun NavigationIcon(destination: NavigationDestination, color: Color) {
-    if (destination != NavigationDestination.BOTS && LocalCompanionTokens.current.brandSignature != BrandSignature.SIGNAL) {
+    if (destination == NavigationDestination.BOTS || LocalCompanionTokens.current.brandSignature != BrandSignature.SIGNAL) {
         MaterialSymbol(when (destination) {
+            NavigationDestination.BOTS -> "smart_toy"
             NavigationDestination.CHATS -> "chat_bubble"
             NavigationDestination.DEVICE -> "smartphone"
             else -> "more_horiz"
@@ -179,13 +194,7 @@ private fun NavigationIcon(destination: NavigationDestination, color: Color) {
                     drawLine(color, Offset(7f, 8f), Offset(17f, 8f), 1.8f, StrokeCap.Round)
                     drawLine(color, Offset(7f, 13f), Offset(14f, 13f), 1.8f, StrokeCap.Round)
                 }
-                NavigationDestination.BOTS -> {
-                    drawRoundRect(color, Offset(4f, 7f), Size(16f, 13f), CornerRadius(4f), style = stroke)
-                    drawLine(color, Offset(12f, 3f), Offset(12f, 7f), 1.8f, StrokeCap.Round)
-                    drawCircle(color, 1.4f, Offset(12f, 3f))
-                    drawCircle(color, 1.4f, Offset(8.5f, 12f)); drawCircle(color, 1.4f, Offset(15.5f, 12f))
-                    drawLine(color, Offset(9f, 16f), Offset(15f, 16f), 1.8f, StrokeCap.Round)
-                }
+                NavigationDestination.BOTS -> Unit
                 NavigationDestination.DEVICE -> {
                     drawRoundRect(color, Offset(6f, 2f), Size(12f, 20f), CornerRadius(3f), style = stroke)
                     drawLine(color, Offset(10f, 18f), Offset(14f, 18f), 1.8f, StrokeCap.Round)
@@ -219,23 +228,19 @@ private fun RailDestination(state: CompanionState, destination: NavigationDestin
     Column(Modifier.fillMaxWidth().heightIn(min = 72.dp)
         .testTag(destination.tab?.let { "nav.${it.name.lowercase()}" } ?: "nav.more")
         .selectable(active, role = Role.Tab, onClick = { destination.tab?.let(onTab) ?: onMore() })
-        .semantics { contentDescription = if (destination == NavigationDestination.BOTS) "Bots, Companion icon, placeholder" else destination.label
-            when (destination) {
-                NavigationDestination.CHATS -> if (state.visibleSessions.any { it.unread } || state.unreadRooms.isNotEmpty()) stateDescription = "Unread conversations"
-                NavigationDestination.DEVICE -> if (state.externalHandsArmed || state.arm != DeviceArm.DISARMED) stateDescription = "Hands armed"
-                    else if (state.externalHands && !state.externalHandsReachable) stateDescription = "Hands unavailable"
-                else -> Unit
-            }
+        .semantics { contentDescription = destination.label
+            navigationStatus(state, destination)?.let { stateDescription = it }
         }
         .padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        NavigationIconSlot(active) { NavigationIcon(destination, color) }
-        NavigationLabel(destination.label, color, true)
+        val status = navigationStatus(state, destination)
+        NavigationIconSlot(active, status != null, if (destination == NavigationDestination.CHATS) CompanionColor.Signal else CompanionColor.Warn) { NavigationIcon(destination, color) }
+        NavigationLabel(destination.label, color, true, active)
     }
 }
 
 internal data class MoreDestination(val tab: MainTab, val label: String, val description: String)
 internal val moreDestinations = listOf(
-    MoreDestination(MainTab.GATEWAY, "Gateways", "Connections, models and host services"),
+    MoreDestination(MainTab.GATEWAY, "Hosts", "Connection status, alerts and saved hosts"),
     MoreDestination(MainTab.REVIEW, "Code review", "Changes, files and commits"),
     MoreDestination(MainTab.REMINDERS, "Schedules", "Scheduled jobs and reminders"),
     MoreDestination(MainTab.CONSOLE, "Coding agents", "Agent terminals and coding sessions"),
