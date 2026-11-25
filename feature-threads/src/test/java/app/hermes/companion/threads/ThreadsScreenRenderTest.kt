@@ -264,7 +264,7 @@ class ThreadsScreenRenderTest {
             CompanionTheme { ThreadsScreen(sessions = sorted, sort = ThreadSort.CREATED, nowMs = now) }
         }
         assertEquals(listOf("fresh", "busy", "old"), tagsWithPrefix("threads.row."))
-        assertEquals(listOf("TODAY", "YESTERDAY", "THIS WEEK"), tagsWithPrefix("threads.group."))
+        assertEquals(listOf("Today", "Yesterday", "This week"), tagsWithPrefix("threads.group."))
         rule.onNodeWithTag("threads.time.fresh", useUnmergedTree = true).assertTextEquals("1h")
         rule.onNodeWithTag("threads.time.busy", useUnmergedTree = true).assertTextEquals("1d")
         rule.onNodeWithTag("threads.meta.old", useUnmergedTree = true).assertTextEquals("3 msgs · telegram")
@@ -281,7 +281,7 @@ class ThreadsScreenRenderTest {
         }
         assertEquals(listOf("busy", "fresh", "old"), tagsWithPrefix("threads.row."))
         rule.onNodeWithTag("threads.time.busy", useUnmergedTree = true).assertTextEquals("1m")
-        assertEquals(listOf("TODAY", "THIS WEEK"), tagsWithPrefix("threads.group."))
+        assertEquals(listOf("Today", "This week"), tagsWithPrefix("threads.group."))
     }
 
     @Test

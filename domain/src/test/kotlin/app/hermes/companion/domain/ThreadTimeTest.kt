@@ -26,12 +26,12 @@ class ThreadTimeTest {
 
     @Test
     fun dayGroups() {
-        assertEquals("UNDATED", ThreadTime.dayGroup(0L, now, zone))
-        assertEquals("TODAY", ThreadTime.dayGroup(now - hour, now, zone))
-        assertEquals("TODAY", ThreadTime.dayGroup(now + hour, now, zone))
-        assertEquals("YESTERDAY", ThreadTime.dayGroup(now - day, now, zone))
-        assertEquals("THIS WEEK", ThreadTime.dayGroup(now - 5 * day, now, zone))
-        assertEquals("AUG 2026", ThreadTime.dayGroup(now - 14 * day, now, zone))
+        assertEquals("No date", ThreadTime.dayGroup(0L, now, zone))
+        assertEquals("Today", ThreadTime.dayGroup(now - hour, now, zone))
+        assertEquals("Today", ThreadTime.dayGroup(now + hour, now, zone))
+        assertEquals("Yesterday", ThreadTime.dayGroup(now - day, now, zone))
+        assertEquals("This week", ThreadTime.dayGroup(now - 5 * day, now, zone))
+        assertEquals("Aug 2026", ThreadTime.dayGroup(now - 14 * day, now, zone))
         assertEquals("2025", ThreadTime.dayGroup(now - 400 * day, now, zone))
     }
 }
