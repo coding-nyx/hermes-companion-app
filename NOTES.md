@@ -2,7 +2,7 @@
 
 ## Empty built-in denylist (`fix/empty-builtin-denylist`)
 - `DeviceLanePolicy.PROTECTED_PACKAGES` and `hermes-plugin/broker.py` `PROTECTED_PACKAGES` are empty; `isProtected` / `is_protected` still merge custom extras.
-- Device tab copy: `BLOCKLIST empty · add packages to protect` / `BLOCKLIST  N custom` (no "N built-in").
+- Device tab no longer shows a package blocklist editor (the unused `ProtectedPackages` composable was removed in the Studio copy pass); protect apps with custom rules in Hands. No "N built-in" count is shown anywhere.
 - Stream filter: self-package + FGS channels still suppressed; do not rely on built-in package list.
 
 
@@ -10,7 +10,7 @@
 - Built-in `NotificationStreamPolicy.STREAM_SUPPRESS_PACKAGES`: `org.telegram.messenger`, `.web`, `.beta`, `org.thunderdog.challegram`.
 - Filters NLS forward path only; `DeviceLanePolicy.PROTECTED_PACKAGES` / broker `PROTECTED_PACKAGES` stay empty (Hands can control Telegram).
 - Wake skip default aligned via `agent_wake.STREAM_SUPPRESS_PACKAGES` (dual list — keep in sync).
-- Device tab: `STREAM MUTE  N built-in (Telegram)` near STREAM; BLOCKLIST remains Hands custom-only.
+- Device tab does not surface the stream mute list; the Telegram suppress list is built in and silent. App protection remains Hands custom-only.
 
 
 ## Landed

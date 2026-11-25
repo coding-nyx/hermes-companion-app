@@ -37,35 +37,38 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
             }
             if (!compactHeader) {
                 Spacer(Modifier.height(if (largeText) 12.dp else 24.dp))
-                Text("Connect an agent host", style = CompanionType.Display)
+                Text(setupHeadline(state.runtime), style = CompanionType.Display, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(8.dp))
-                Text("Your agents. Your hosts.", style = CompanionType.Body, color = CompanionColor.TextDim)
+                Text("Chat with your agents from this phone.", style = CompanionType.Body, color = CompanionColor.TextDim)
                 Spacer(Modifier.height(if (largeText) 12.dp else 20.dp))
             } else Spacer(Modifier.height(12.dp))
             RuntimePicker(state.runtime, !state.connecting, coordinator::select)
-            Spacer(Modifier.height(6.dp))
-            Text(state.runtime.setup, style = CompanionType.Meta)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = CompanionSpace.Page).padding(top = 8.dp, bottom = if (largeText) 12.dp else 24.dp)
             .testTag("backend.setup.form"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (compactHeader) {
-                Text("Connect an agent host", style = CompanionType.Display)
-                Text("Your agents. Your hosts.", style = CompanionType.Body, color = CompanionColor.TextDim)
+                Text(setupHeadline(state.runtime), style = CompanionType.Display, modifier = Modifier.semantics { heading() })
+                Text("Chat with your agents from this phone.", style = CompanionType.Body, color = CompanionColor.TextDim)
             }
             if (state.runtime != AgentRuntime.CODYNC) SetupField("Connection name (optional)", state.name,
                 coordinator::name, "backend.name")
             SetupField(when (state.runtime) {
-                AgentRuntime.HERMES -> "Dashboard or relay address"
-                AgentRuntime.OPENCLAW -> "Gateway address"
-                AgentRuntime.CODYNC -> "Paste Codync pairing link"
-            }, state.endpoint, coordinator::endpoint, "backend.endpoint", placeholder = "https://")
+                AgentRuntime.HERMES -> "Hermes address"
+                AgentRuntime.OPENCLAW -> "OpenClaw address"
+                AgentRuntime.CODYNC -> "Codync pairing link"
+            }, state.endpoint, coordinator::endpoint, "backend.endpoint", placeholder = when (state.runtime) {
+                AgentRuntime.HERMES -> "https://hermes.local:9119"
+                AgentRuntime.OPENCLAW -> "https://openclaw.local"
+                AgentRuntime.CODYNC -> "Paste the link here"
+            })
             when (state.runtime) {
                 AgentRuntime.HERMES -> {
-                    Text("Use your native dashboard or Companion relay. Existing Hermes connections stay available.", style = CompanionType.Meta)
+                    Text(app.hermes.companion.connect.ConnectHelperText, style = CompanionType.Meta,
+                        modifier = Modifier.testTag("backend.setup.helper"))
                     TextButton(onClick = { signIn = !signIn }, contentPadding = PaddingValues(0.dp),
                         modifier = Modifier.heightIn(min = 48.dp).testTag("backend.sign_in")) {
-                        Text(if (signIn) "Hide sign-in fields" else "Sign in with a password",
+                        Text(if (signIn) "Hide password sign-in" else "Sign in with a password",
                             style = CompanionType.Body.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
                     }
                     if (signIn) {
@@ -79,30 +82,29 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
                     TextButton(onClick = { signIn = !signIn }, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                         Text(if (signIn) "Use a gateway token" else "Use a gateway password", style = CompanionType.Body)
                     }
-                    Text("Approve Companion on the gateway if asked. Your device identity is saved securely for this connection.", style = CompanionType.Meta)
+                    Text("If OpenClaw asks, approve Companion there. This phone is remembered securely for next time.", style = CompanionType.Meta,
+                        modifier = Modifier.testTag("backend.setup.helper"))
                 }
-                AgentRuntime.CODYNC -> Text("Show a fresh pairing link on your computer and paste it here. Companion verifies the computer and opens an encrypted connection.", style = CompanionType.Meta)
+                AgentRuntime.CODYNC -> Text("Show a new pairing link on your computer and paste it here. Companion checks it's your computer and connects securely.", style = CompanionType.Meta,
+                    modifier = Modifier.testTag("backend.setup.helper"))
             }
             state.error?.let { StatusStrip(it, modifier = Modifier.testTag("backend.error")) }
             if (state.connections.isNotEmpty()) {
                 Text("Saved connections", style = CompanionType.Label)
                 SavedConnectionRows(state, coordinator)
             }
-            Text("Companion prototype · live connections and sample data are kept separate.",
-                style = CompanionType.Caption, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().testTag("backend.setup.helper"))
         }
         Column(Modifier.fillMaxWidth().background(CompanionColor.Void).testTag("backend.setup.actions")) {
             Hairline()
             Column(Modifier.padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton(if (state.connecting) "Connecting…" else "Connect ${state.runtime.label}", coordinator::connect,
+                ActionButton(if (state.connecting) "Connecting…" else "Connect", coordinator::connect,
                     kind = ActionKind.PRIMARY, enabled = !state.connecting, modifier = Modifier.fillMaxWidth().testTag("backend.connect"))
                 OutlinedButton(onClick = coordinator::sample, enabled = !state.connecting,
                     shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text),
                     border = androidx.compose.foundation.BorderStroke(1.dp, CompanionColor.Line),
                     contentPadding = PaddingValues(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("backend.sample")) {
-                    Text("Explore sample workspace", style = CompanionType.Button)
+                    Text("Try the sample workspace", style = CompanionType.Button)
                 }
             }
         }
@@ -172,4 +174,10 @@ fun SavedConnectionRows(state: BackendWorkspaceState,coordinator: BackendCoordin
         title={Text("Forget ${connection.name}?")},text={Text("Remove this connection’s saved credentials, cached messages and drafts from this app.")},
         confirmButton={TextButton(onClick={onChangeConnection { coordinator.forget(connection) };forget=null}) {Text("Forget",color=CompanionColor.Danger)}},
         dismissButton={TextButton(onClick={forget=null}) {Text("Cancel")}}) }
+}
+
+private fun setupHeadline(runtime: AgentRuntime): String = when (runtime) {
+    AgentRuntime.HERMES -> "Connect to your Hermes"
+    AgentRuntime.OPENCLAW -> "Connect to OpenClaw"
+    AgentRuntime.CODYNC -> "Connect to Codync"
 }

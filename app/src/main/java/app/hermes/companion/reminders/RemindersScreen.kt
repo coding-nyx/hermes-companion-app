@@ -19,6 +19,7 @@ fun RemindersScreen(
     jobs: List<CronJob>, isLoading: Boolean, onRefresh: () -> Unit,
     onTriggerJob: (String) -> Unit, onToggleJob: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onStartChat: (() -> Unit)? = null,
 ) {
     var selectedId by remember { mutableStateOf<String?>(null) }
     var runRequest by remember { mutableStateOf<CronJob?>(null) }
@@ -29,7 +30,9 @@ fun RemindersScreen(
             ActionButton(if (isLoading) "Refreshing…" else "Refresh", onRefresh, enabled = !isLoading, modifier = Modifier.testTag("reminders.refresh"))
         }
         if (jobs.isEmpty()) FetchPane(if (isLoading) "Loading schedules…" else "No schedules yet",
-            hint = if (isLoading) "Reading scheduled work from this host." else "Schedules created in Hermes will appear here.",
+            hint = if (isLoading) "Reading scheduled work from this host."
+                else "To create one, ask an agent in a chat, for example “Every morning at 8, summarise my inbox.” It will show up here.",
+            actionLabel = if (isLoading) null else onStartChat?.let { "Start a chat" }, onAction = if (isLoading) null else onStartChat,
             scanning = isLoading, modifier = Modifier.weight(1f).testTag(if (isLoading) "reminders.loading" else "reminders.empty"))
         else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (isLoading) item { FetchRow("Refreshing schedules…", modifier = Modifier.testTag("reminders.loading")) }

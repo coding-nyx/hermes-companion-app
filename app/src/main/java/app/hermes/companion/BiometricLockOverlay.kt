@@ -2,54 +2,64 @@ package app.hermes.companion
 
 import app.hermes.companion.design.*
 
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.hermes.companion.design.CompanionColor
-import app.hermes.companion.design.CompanionSpace
-import app.hermes.companion.design.CompanionType
 
+/** Full-screen app lock: brand mark, one plain title and a single primary Unlock action. */
 @Composable
 fun BiometricLockOverlay(onUnlock: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(CompanionColor.Void)
-            .heightIn(min = 48.dp).clickable(onClick = {})
+            // Swallow taps so nothing behind the lock can be reached.
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+            .padding(horizontal = CompanionSpace.Page)
             .testTag("lock.overlay"),
         contentAlignment = Alignment.Center,
     ) {
         Column(
+            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(CompanionSpace.Lg),
+            verticalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
         ) {
-            MaterialSymbol("lock", CompanionColor.Text, Modifier.padding(8.dp))
-            Text(text = "Unlock Companion", style = CompanionType.Title, modifier = Modifier.testTag("lock.status"))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RobotMark(size = 32.dp)
+                Text("Companion", style = CompanionType.TitleSmall)
+            }
+            Spacer(Modifier.height(CompanionSpace.Lg))
+            MaterialSymbol("lock", CompanionColor.Text)
+            Text(text = "Unlock Companion", style = CompanionType.Title, textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("lock.status").semantics { heading() })
             Text(
-                text = "Use biometrics or your device PIN",
-                style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
+                text = "Use your fingerprint, face or phone PIN to continue.",
+                style = CompanionType.Body.copy(color = CompanionColor.TextDim),
+                textAlign = TextAlign.Center,
             )
-            ActionText(
-                text = "Unlock",
-                style = CompanionType.Caption.copy(color = CompanionColor.Text),
-                modifier = Modifier
-                    .testTag("lock.unlock")
-
-                    .heightIn(min = 48.dp).clickable(onClick = onUnlock)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+            Spacer(Modifier.height(CompanionSpace.Sm))
+            ActionButton("Unlock", onUnlock, kind = ActionKind.PRIMARY,
+                modifier = Modifier.fillMaxWidth().testTag("lock.unlock"))
         }
     }
 }

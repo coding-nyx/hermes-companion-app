@@ -1,5 +1,7 @@
 package app.hermes.companion.gateway
 
+import androidx.compose.foundation.background
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -86,21 +88,21 @@ fun GatewayScreen(
         onAddGateway(name.trim().ifBlank { uri!!.host }, address)
         name = ""; origin = ""; formError = null; detail = null; dismissKeyboard()
     }
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).testTag("gateway.surface"),
+    Column(modifier.fillMaxSize().background(CompanionColor.Void).verticalScroll(rememberScrollState()).padding(16.dp).testTag("gateway.surface"),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         ConnectionModePreference(relayHealth?.mode.orEmpty(), relayHealth?.connectionSettings == true, paired,
             connectionModeBusy, connectionModeError, onConnectionMode)
-        GroupedSection("Connection lanes", padded = true) {
-            StatusSummary("Hermes chats", if (relayHealth?.mode == "standalone") "Standalone chat backend" else if (nativeChatConnected) "Connected to native dashboard" else "Native gateway not connected", tone = if (nativeChatConnected) CompanionColor.Text else CompanionColor.Warn,
+        GroupedSection("Connections", padded = true) {
+            StatusSummary("Chats", if (relayHealth?.mode == "standalone") "Connected · basic chat" else if (nativeChatConnected) "Connected" else "Not connected yet", tone = if (nativeChatConnected) CompanionColor.Text else CompanionColor.Warn,
                 modifier = Modifier.testTag("gateway.native.status"))
-            Text("Chat, streaming and approvals connect directly. Phone pairing is optional.", style = CompanionType.Caption)
-            StatusSummary("Companion relay", when (companionAvailability) {
-                CompanionAvailability.AVAILABLE -> "Available · pairing enables phone tools"
-                CompanionAvailability.UNAVAILABLE -> "Unavailable on this connection"
-                else -> "Availability not confirmed"
+            Text("Chats, live replies and approvals go straight to your Hermes. You don't need to pair this phone for them.", style = CompanionType.Caption)
+            StatusSummary("Companion add-on", when (companionAvailability) {
+                CompanionAvailability.AVAILABLE -> "Installed · pair this phone to use phone tools"
+                CompanionAvailability.UNAVAILABLE -> "Not available on this connection"
+                else -> "Checking…"
             }, tone = if (companionAvailability == CompanionAvailability.AVAILABLE) CompanionColor.Text else CompanionColor.TextDim,
                 modifier = Modifier.testTag("gateway.relay.status"))
-            Text("The relay adds rooms, Hands and phone notification sharing.", style = CompanionType.Caption)
+            Text("The add-on runs on your Hermes and adds agent rooms, Hands phone control and notification sharing.", style = CompanionType.Caption)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionButton("Open chats", onOpenChats, kind = ActionKind.PRIMARY, modifier = Modifier.testTag("gateway.open.chats"))
                 ActionButton("Permissions", onOpenDevice, modifier = Modifier.testTag("gateway.open.permissions"))
@@ -109,11 +111,11 @@ fun GatewayScreen(
         GroupedSection("Notifications") {
             if (!notifyGranted) PreferenceRow("Android notifications", "Allow alerts on this phone. No device pairing required.", value = "Enable",
                 onClick = onEnableNotify, modifier = Modifier.testTag("gateway.notifications.enable"))
-            PreferenceRow("Native chat alerts", if (!notifyGranted) "Android notification permission needed" else if (nativeChatConnected) "Completions, approvals and errors · while connected" else "Waiting for this host and agent connection",
+            PreferenceRow("Chat alerts", if (!notifyGranted) "Allow Android notifications first" else if (nativeChatConnected) "Replies, approvals and errors while the app is connected" else "Starts when this host is connected",
                 onClick = { detail = "Background connection" }, modifier = Modifier.testTag("gateway.notifications.native"))
-            PreferenceRow("Relay room alerts", if (ntfyTopic.isBlank()) "Review the topic URL for this host" else if (!notifyGranted) "Android notification permission needed" else "Topic URL entered · save changes to apply",
+            PreferenceRow("Push alerts via ntfy", if (ntfyTopic.isBlank()) "Optional. Get agent room alerts even when the app is closed." else if (!notifyGranted) "Allow Android notifications first" else "ntfy address entered · save to apply",
                 value = "Configure", onClick = { detail = "Background connection" }, modifier = Modifier.testTag("gateway.notifications.incoming"))
-            PreferenceRow("Phone notification sharing", if (phoneStreamEnabled) "Enabled · review destination and access" else "Off · your phone notifications are not shared",
+            PreferenceRow("Share this phone's notifications", if (phoneStreamEnabled) "On · review where they go" else "Off · nothing is shared",
                 value = "Review", onClick = onOpenDevice, modifier = Modifier.testTag("gateway.notifications.outgoing"))
         }
         GroupedSection("Current connection") {
@@ -135,10 +137,10 @@ fun GatewayScreen(
             PreferenceRow("Model catalog", modelOverride.ifBlank { modelCatalog?.currentModel.orEmpty() }.ifBlank { "Host default" },
                 onClick = onOpenModelPicker, modifier = Modifier.testTag("gateway.model.all"))
             PreferenceRow("Health & services", "Resources, connection and uptime", onClick = { detail = "Host health" }, modifier = Modifier.testTag("gateway.health.open"))
-            PreferenceRow("Linked hosts", "${peers.size} linked · Room participants", onClick = { detail = "Linked hosts" }, modifier = Modifier.testTag("gateway.peers.open"))
+            PreferenceRow("Linked hosts", "${peers.size} linked · their agents can join rooms", onClick = { detail = "Linked hosts" }, modifier = Modifier.testTag("gateway.peers.open"))
             PreferenceRow("Updates", updateStatus?.let { if (it.updateAvailable) "Update available" else "Up to date" } ?: "Not checked yet",
                 onClick = { detail = "Updates" }, modifier = Modifier.testTag("gateway.updates.open"))
-            PreferenceRow("Background connection", if (stayConnected) "Enabled" else "Disabled", onClick = { detail = "Background connection" }, modifier = Modifier.testTag("gateway.background.open"))
+            PreferenceRow("Background connection", if (stayConnected) "On" else "Off", onClick = { detail = "Background connection" }, modifier = Modifier.testTag("gateway.background.open"))
         }
     }
     if (detail != null) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { detail = null },
@@ -164,15 +166,15 @@ fun GatewayScreen(
                         PreferenceRow("Health & services", "Current connection diagnostics", onClick = { detail = "Host health" })
                     }
                     GroupedSection("Voice", padded = true) {
-                        Text(when (nativeVoiceStatus?.available) { true -> "Host voice provider is available. Native calling remains gated."; false -> "Host voice provider is unavailable."; null -> "Host voice availability has not been confirmed." }, style = CompanionType.Body)
+                        Text(when (nativeVoiceStatus?.available) { true -> "Voice is available on this host."; false -> "Voice isn't available on this host."; null -> "Checking whether this host supports voice…" }, style = CompanionType.Body)
                         nativeVoiceStatus?.reason?.takeIf { it.isNotBlank() }?.let { Text(it, style = CompanionType.Caption) }
                         Text("Incoming agent calls are not available yet.", style = CompanionType.Caption)
                     }
                 }
                 "Host health" -> {
                     GroupedSection("Services") {
-                        listOf(Triple("Gateway", "gw", hud.gateway), Triple("Telegram", "tg", hud.telegram), Triple("Discord", "dc", hud.discord), Triple("API", "api", hud.api)).forEach { (label, tag, value) ->
-                            PreferenceRow(label, when(value) { HudState.ON -> "Connected"; HudState.OFF -> "Offline"; else -> "Needs attention" }, modifier = Modifier.testTag("gateway.$tag"))
+                        listOf(Triple("Hermes", "gw", hud.gateway), Triple("Telegram", "tg", hud.telegram), Triple("Discord", "dc", hud.discord), Triple("API", "api", hud.api)).forEach { (label, tag, value) ->
+                            PreferenceRow(label, hudLabel(value), modifier = Modifier.testTag("gateway.$tag"))
                         }
                     }
                     GroupedSection("Resources") {
@@ -186,7 +188,7 @@ fun GatewayScreen(
                                 if (hostMetrics.system.platform.isNotBlank()) PreferenceRow("Platform", hostMetrics.system.platform)
                             }
                             status != null -> {
-                                PreferenceRow("Gateway", status.gatewayState.ifBlank { if (status.gatewayRunning) "Running" else "Stopped" })
+                                PreferenceRow("Hermes", status.gatewayState.replace('_', ' ').replaceFirstChar(Char::titlecase).ifBlank { if (status.gatewayRunning) "Running" else "Stopped" })
                                 PreferenceRow("Version", status.version.ifBlank { "Not reported" })
                                 if (status.exitReason.isNotBlank()) PreferenceRow("Last exit", status.exitReason)
                             }
@@ -207,7 +209,7 @@ fun GatewayScreen(
                         candidates.forEach { host -> PreferenceRow(host.name, host.origin, value = if (peerLinking == host.origin) "Linking…" else "Link",
                             enabled = peerLinking == null, onClick = { onLinkHost(host) }, modifier = Modifier.testTag("gateway.peer.link.${GatewayBook.chipId(host.origin)}")) }
                     }
-                    Text("Linking shares a pairing credential between these hosts.", style = CompanionType.Caption)
+                    Text("Linking lets these hosts trust each other so their agents can join the same rooms.", style = CompanionType.Caption)
                 }
                 "Updates" -> GroupedSection("Hermes host", padded = true) {
                     when {
@@ -224,13 +226,13 @@ fun GatewayScreen(
                 }
                 "Background connection" -> {
                     GroupedSection("Connection") { PreferenceToggle("Stay connected", stayConnected, onToggleStay,
-                        summary = "Keep the operator connection active in the background", modifier = Modifier.testTag("gateway.stay")) }
-                    GroupedSection("Notification topic URL", padded = true) {
-                        Text("Native chat alerts use the current host and agent connection for known sessions. They are local alerts, not remote push: Android stopping the app can interrupt delivery. Relay room alerts use the separate topic URL below, configured by your host publisher.", style = CompanionType.Caption)
-                        if (!notifyGranted) ActionButton("Enable Android notifications", onEnableNotify, modifier = Modifier.testTag("gateway.notifications.permission"))
-                        Text("Save for this exact host address. After upgrading, re-save any existing topic once to confirm its owner.", style = CompanionType.Caption)
-                        HairlineField(ntfyTopic, onNtfyTopicChange, placeholder = "https://ntfy.example/your-topic", onDone = onSaveNtfy, modifier = Modifier.testTag("gateway.ntfy"))
-                        ActionButton("Save topic", onSaveNtfy, modifier = Modifier.testTag("gateway.ntfy.save"))
+                        summary = "Stay connected to Hermes while the app is in the background", modifier = Modifier.testTag("gateway.stay")) }
+                    GroupedSection("Push alerts via ntfy", padded = true) {
+                        Text("Chat alerts only arrive while Companion is connected, so Android closing the app can stop them. ntfy is a free push service: paste the ntfy address your Hermes posts agent room alerts to, and they arrive even when the app is closed.", style = CompanionType.Caption)
+                        if (!notifyGranted) ActionButton("Allow Android notifications", onEnableNotify, modifier = Modifier.testTag("gateway.notifications.permission"))
+                        HairlineField(ntfyTopic, onNtfyTopicChange, placeholder = "ntfy address, like https://ntfy.sh/my-alerts", onDone = onSaveNtfy, modifier = Modifier.testTag("gateway.ntfy"))
+                        Text("Saved for this host only. If you set this up before an update, save it once more.", style = CompanionType.Caption)
+                        ActionButton("Save", onSaveNtfy, modifier = Modifier.testTag("gateway.ntfy.save"))
                     }
                 }
             }
@@ -241,7 +243,7 @@ fun GatewayScreen(
         confirmButton = { androidx.compose.material3.TextButton(onClick = { val peer = pendingUnlink!!; pendingUnlink = null; onUnlinkPeer(peer) }) { Text("Unlink") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingUnlink = null }) { Text("Cancel") } })
     if (confirmUpdate) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmUpdate = false },
-        title = { Text("Update this host?") }, text = { Text("The gateway will restart. Check request outcomes after reconnecting before retrying work.") },
+        title = { Text("Update this host?") }, text = { Text("Hermes will restart. After it reconnects, check whether any running work finished before trying it again.") },
         confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmUpdate = false; onApplyUpdate() }) { Text("Update") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmUpdate = false }) { Text("Later") } })
 }
@@ -254,7 +256,7 @@ private fun ServiceStatus(name: String, tag: String, state: HudState) {
     val color = when (state) { HudState.ON -> CompanionColor.Text; HudState.DEGRADED -> CompanionColor.Warn; HudState.OFF -> CompanionColor.TextMute }
     Row(Modifier.heightIn(min = 32.dp).testTag("gateway.$tag"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("•", color = color)
-        Text("$name · ${state.name.lowercase()}", style = CompanionType.Caption, color = color)
+        Text("$name · ${hudLabel(state)}", style = CompanionType.Caption, color = color)
     }
 }
 
@@ -264,4 +266,11 @@ private fun HostHealthLabel(origin: String, health: HostHealth) {
     Text(health.name.lowercase().replaceFirstChar(Char::titlecase), style = CompanionType.Caption,
         color = if (health == HostHealth.ONLINE) CompanionColor.Text else CompanionColor.TextDim,
         modifier = Modifier.testTag("gateway.health.${GatewayBook.chipId(origin)}"))
+}
+
+/** Plain status words for a host service; never a raw enum name. */
+private fun hudLabel(state: HudState): String = when (state) {
+    HudState.ON -> "Connected"
+    HudState.OFF -> "Offline"
+    HudState.DEGRADED -> "Needs attention"
 }

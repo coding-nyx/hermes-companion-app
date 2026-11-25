@@ -87,7 +87,7 @@ class NavigationDeviceTest {
         compose.onNodeWithTag("nav.more").performClick()
         compose.onNodeWithText("Code review").assertIsDisplayed()
         compose.onNodeWithText("Schedules").assertIsDisplayed()
-        compose.onNodeWithText("Gateways").assertIsDisplayed()
+        compose.onNodeWithText("Hosts").assertIsDisplayed()
         compose.onNodeWithText("Agent profiles").assertIsDisplayed()
         screenshot(i, "navigation-device-more.png")
         compose.onNodeWithTag("nav.review").performClick()

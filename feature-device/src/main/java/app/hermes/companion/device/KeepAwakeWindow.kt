@@ -407,8 +407,8 @@ internal class KeepAwakeWindow private constructor(private val context: Context)
                 maxWidth = (resources.displayMetrics.widthPixels - dp(context, 24)).coerceAtLeast(dp(context, 48))
             }
             init {
-                text = "AWAKE · STOP"
-                contentDescription = "Awake. Stop keeping the screen awake and stop control"
+                text = "Screen on · Stop"
+                contentDescription = "Screen is being kept on. Stop keeping it on and turn off control"
                 textSize = 13f
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 isAllCaps = false

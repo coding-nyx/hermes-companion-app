@@ -3,6 +3,9 @@ package app.hermes.companion
 import app.hermes.companion.design.ActionText
 
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.Role
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -75,8 +78,9 @@ import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
 import app.hermes.companion.design.Hairline
-import app.hermes.companion.design.HudDot
 import app.hermes.companion.design.ProfileGlyph
+import app.hermes.companion.design.LocalCompanionTokens
+import app.hermes.companion.design.MaterialSymbol
 import app.hermes.companion.domain.DeviceLanePolicy
 import app.hermes.companion.domain.NotificationStreamPolicy
 import app.hermes.companion.gateway.GatewayScreen
@@ -186,6 +190,8 @@ fun CompanionShell(
     onArm: () -> Unit = {},
     onDisarm: () -> Unit = {},
     onConnectHands: () -> Unit = {},
+    handsInstalled: Boolean = true,
+    onCheckHandsInstalled: () -> Unit = {},
     onDisconnectHands: () -> Unit = {},
     onOpenHands: () -> Unit = {},
     onEnableA11y: () -> Unit = {},
@@ -292,6 +298,7 @@ fun CompanionShell(
 
     val compactTyping = imeVisible && androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val focusManager = LocalFocusManager.current
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     Column(
         modifier = Modifier
@@ -607,6 +614,7 @@ fun CompanionShell(
                     loading = state.sessionsLoading,
                     error = state.error,
                     activeProfileId = state.activeProfileId,
+                    activeProfileName = state.activeProfileId?.let { app.hermes.companion.domain.ChatNames.agent(it, state.chatProfiles) },
                     sort = state.threadSort,
                     onSort = onThreadSort,
                     showArchived = state.showArchived,
@@ -695,6 +703,7 @@ fun CompanionShell(
                     onRefresh = onRefreshCron,
                     onTriggerJob = onTriggerCron,
                     onToggleJob = onToggleCron,
+                    onStartChat = { onTab(MainTab.THREADS) },
                     modifier = body,
                 )
                 MainTab.PROFILES -> ProfilesScreen(
@@ -703,6 +712,7 @@ fun CompanionShell(
                     onSelect = { id -> if (id != state.activeProfileId) changeConversation { onSelectProfile(id) } },
                     switching = state.sessionsLoading,
                     hostName = state.hostName,
+                    onOpenDashboard = state.origin?.let { origin -> { runCatching { uriHandler.openUri(origin) } } },
                     modifier = body,
                 )
                 MainTab.GATEWAY -> GatewayScreen(
@@ -757,6 +767,7 @@ fun CompanionShell(
                     externalHandsPrivacy = state.externalHandsPrivacy,
                     externalHandsError = state.externalHandsError,
                     onConnectHands = onConnectHands, onDisconnectHands = onDisconnectHands, onOpenHands = onOpenHands,
+                    handsInstalled = handsInstalled, onCheckHandsInstalled = onCheckHandsInstalled,
                     relayHealth = state.relayHealth, connectionModeBusy = state.connectionModeBusy,
                     connectionModeError = state.connectionModeError, onConnectionMode = onConnectionMode,
                     phase = state.pairingPhase,
@@ -879,7 +890,7 @@ private fun ProfilePicker(state: CompanionState, onSelect: (String) -> Unit, onO
         }
         Spacer(Modifier.weight(1f))
         ActionText(
-            text = "ALL ▸",
+            text = "All profiles",
             style = CompanionType.Caption.copy(color = CompanionColor.Signal),
             modifier = Modifier
                 .testTag("header.profile.all")
@@ -906,8 +917,8 @@ private fun DeepLinkStrip(req: DeepLinkRequest, onConfirm: () -> Unit, onDismiss
         horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
     ) {
         Text(
-            text = if (req.origin.isBlank()) "open ${req.sessionId} · ${req.profileId}?"
-            else "open ${req.sessionId} · ${req.profileId} @ ${req.origin.substringAfter("://")}?",
+            text = if (req.origin.isBlank()) "Open chat ${req.sessionId} with ${req.profileId}?"
+            else "Open chat ${req.sessionId} with ${req.profileId} on ${req.origin.substringAfter("://")}?",
             style = CompanionType.Caption.copy(color = CompanionColor.Warn),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -948,7 +959,7 @@ private fun PairLinkStrip(
         horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
     ) {
         Text(
-            text = "pair this phone with ${req.origin.substringAfter("://")} · ${req.profile}?",
+            text = "Pair this phone with ${req.origin.substringAfter("://")} (${req.profile})?",
             style = CompanionType.Caption.copy(color = CompanionColor.Warn),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -985,7 +996,7 @@ private fun Header(
         state.tab == MainTab.REVIEW -> "Code review"
         state.tab == MainTab.REMINDERS -> "Schedules"
         state.tab == MainTab.PROFILES -> "Agent profiles"
-        state.tab == MainTab.GATEWAY -> "Gateway"
+        state.tab == MainTab.GATEWAY -> "Hosts"
         else -> "Device"
     }
     if (compact && inChat) {
@@ -1000,21 +1011,25 @@ private fun Header(
     }
     val host = state.hostName.ifBlank { state.origin.orEmpty().substringAfter("://") }
     val profile = state.chatAgentName
-    val subtitle = if (inChat && state.openSession?.let(DraftThread::isDraft) == true) "Draft · saved on first send" else "Host: $host · Agent: $profile"
+    val subtitle = if (!inChat) "" else if (state.openSession?.let(DraftThread::isDraft) == true) "Draft · saved when you send" else "$profile · $host"
     app.hermes.companion.design.PageToolbar(title, subtitle, compactTitle = inChat,
-        titleModifier = Modifier.testTag(if (inChat) "header.session.actions" else "context.host"),
-        onTitleClick = if (!inChat) onHost else if (!state.inRoom && app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId)) onSessionActions else null,
+        titleModifier = if (inChat) Modifier.testTag("header.session.actions") else Modifier,
+        onTitleClick = if (inChat && !state.inRoom && app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId)) onSessionActions else null,
+        context = if (inChat) null else ({
+            ConnectionContext(connectionStatus(state), host, profile, onHost, onAgent,
+                agentEnabled = state.origin != null && state.profiles.isNotEmpty() && !state.loading)
+        }),
         leading = if (!inChat) null else ({
             androidx.compose.material3.IconButton(onClick = onCloseChat, modifier = Modifier.testTag("chat.back").semantics { contentDescription = "Back to chats" }) {
                 app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.BACK)
             }
         }), actions = {
+            if (inChat) ProfileSwitchAction(onAgent, state.origin != null && state.profiles.isNotEmpty() && !state.loading)
             if (!inChat && state.tab == MainTab.THREADS) androidx.compose.material3.IconButton(onClick = onNewChat,
                 enabled = !state.loading && !state.creatingThread && state.activeProfileId != null,
                 modifier = Modifier.testTag("threads.new").semantics { contentDescription = "New chat" }) {
                 app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.PLUS)
             }
-            ProfileSwitchAction(onAgent, state.origin != null && state.profiles.isNotEmpty() && !state.loading)
             Box {
                 androidx.compose.material3.IconButton(onClick = { options = true }, modifier = Modifier.testTag("header.options").semantics { contentDescription = "Page options" }) {
                     app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.MORE)
@@ -1060,40 +1075,55 @@ internal fun threadMeta(session: SessionRef?, nowMs: Long = System.currentTimeMi
     return parts.joinToString(" · ")
 }
 
-/**
- * Operator-link state next to the HUD: `SYNC` (blinking) while the host or the profile's thread
- * list is being rebuilt, `LINK ↓` (warn) when the gateway socket is down and reconnecting, nothing when live.
- */
-@Composable
-private fun LinkPill(state: CompanionState) {
-    val syncing = state.loading || state.sessionsLoading
-    val down = !syncing && state.gatewayHello == null
-    if (!syncing && !down) return
-    val pillShape = RoundedCornerShape(10.dp)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .clip(pillShape)
+/** What the header says about the link to the host. Always spelled out; the dot only supplements it. */
+internal enum class ConnectionStatus(val label: String) { CONNECTED("Connected"), CONNECTING("Connecting…"), OFFLINE("Offline") }
 
-            .border(CompanionSpace.Hairline, if (syncing) CompanionColor.Signal else CompanionColor.Warn, pillShape)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-            .testTag(if (syncing) "header.sync" else "header.linkdown"),
-    ) {
-        if (syncing) LiveDot(size = 5.dp) else LiveDot(size = 5.dp, color = CompanionColor.Warn)
-        Text(
-            text = if (syncing) "Syncing…" else "Disconnected",
-            style = CompanionType.Caption.copy(color = if (syncing) CompanionColor.Signal else CompanionColor.Warn),
-        )
+internal fun connectionStatus(state: CompanionState): ConnectionStatus = when {
+    state.origin == null -> ConnectionStatus.OFFLINE
+    state.loading -> ConnectionStatus.CONNECTING
+    state.gatewayHello != null -> ConnectionStatus.CONNECTED
+    state.hud.api == HudState.OFF -> ConnectionStatus.OFFLINE
+    else -> ConnectionStatus.CONNECTING
+}
+
+/** Status label plus explicit host and agent controls, each a full 48dp target with a spoken name. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ConnectionContext(status: ConnectionStatus, host: String, agent: String,
+    onHost: () -> Unit, onAgent: () -> Unit, agentEnabled: Boolean) {
+    FlowRow(Modifier.fillMaxWidth().testTag("header.context"), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.Center) {
+        Row(Modifier.heightIn(min = 48.dp).padding(end = 4.dp).testTag("header.status")
+            .semantics(mergeDescendants = true) { contentDescription = "Connection: ${status.label}" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val dot = when (status) {
+                ConnectionStatus.CONNECTED -> CompanionColor.Success
+                ConnectionStatus.CONNECTING -> CompanionColor.Warn
+                ConnectionStatus.OFFLINE -> CompanionColor.TextMute
+            }
+            Box(Modifier.size(8.dp).background(dot, androidx.compose.foundation.shape.CircleShape)
+                .then(if (status == ConnectionStatus.OFFLINE) Modifier.border(1.dp, CompanionColor.LineStrong, androidx.compose.foundation.shape.CircleShape) else Modifier))
+            Text(status.label, style = CompanionType.Caption, color = CompanionColor.TextDim, maxLines = 1)
+        }
+        ContextChip("computer", host.ifBlank { "Host" }, "Host: ${host.ifBlank { "none" }}. Switch host", "context.host", onHost)
+        ContextChip("smart_toy", agent, "Agent: $agent. Switch agent", "context.agent", onAgent, agentEnabled)
     }
 }
 
 @Composable
-private fun HudGlyph(label: String, state: HudState) {
-    HudDot(
-        label = label,
-        on = state == HudState.ON,
-        degraded = state == HudState.DEGRADED,
-        modifier = Modifier.testTag("hud.${label.lowercase()}"),
-    )
+private fun ContextChip(icon: String, text: String, description: String, tag: String, onClick: () -> Unit, enabled: Boolean = true) {
+    val tokens = LocalCompanionTokens.current
+    val shape = tokens.shapes.shape(tokens.shapes.pill)
+    Box(Modifier.heightIn(min = 48.dp).testTag(tag)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .semantics(mergeDescendants = true) { contentDescription = description },
+        contentAlignment = Alignment.Center) {
+        Row(Modifier.widthIn(max = 168.dp).clip(shape).background(CompanionColor.VoidSurface)
+            .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MaterialSymbol(icon, if (enabled) CompanionColor.Text else CompanionColor.TextMute, size = 18.dp)
+            Text(text, style = CompanionType.Caption, color = if (enabled) CompanionColor.Text else CompanionColor.TextMute,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }

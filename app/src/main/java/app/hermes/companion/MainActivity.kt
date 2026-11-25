@@ -109,6 +109,8 @@ class MainActivity : FragmentActivity() {
                     else runCatching { startActivity(launch) }.onFailure { vm.noteError("Could not open Hands.") }
                 }
                 val state by vm.state.collectAsStateWithLifecycle()
+                fun isHandsInstalled() = packageManager.getLaunchIntentForPackage("app.hermes.hands") != null
+                var handsInstalled by remember { mutableStateOf(isHandsInstalled()) }
                 val backendState by vm.backendWorkspace.state.collectAsStateWithLifecycle()
                 val reconnect by reconnectNonce.collectAsStateWithLifecycle()
                 val overlay = remember { LiveOverlay(app) }
@@ -138,6 +140,7 @@ class MainActivity : FragmentActivity() {
                             if (!pickerOutstanding) vm.lockIfEnabled()
                         }
                         if (event == Lifecycle.Event.ON_RESUME) {
+                            handsInstalled = isHandsInstalled()
                             app.deviceNode.refreshExternalHands()
                             vm.setOverlayGranted(LiveOverlay.allowed(this@MainActivity))
                             vm.setNotifyGranted(notifyAllowed())
@@ -422,6 +425,11 @@ class MainActivity : FragmentActivity() {
                     },
                     onDisconnectHands = { app.deviceNode.disconnectExternalHands() },
                     onOpenHands = openHands,
+                    handsInstalled = handsInstalled,
+                    onCheckHandsInstalled = {
+                        handsInstalled = isHandsInstalled()
+                        if (!handsInstalled) vm.noteError("Hands still isn't installed on this phone.")
+                    },
                     onEnableA11y = openHands,
                     onDisableA11y = openHands,
                     onEnableOverlay = openHands,

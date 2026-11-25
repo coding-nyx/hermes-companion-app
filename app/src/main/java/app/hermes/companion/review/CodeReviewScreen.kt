@@ -157,8 +157,8 @@ fun CodeReviewScreen(
                         )
                     } else if (diff.rawDiff.isBlank()) {
                         FetchPane(
-                            label = "No diff changes",
-                            hint = "There are no changes to show.",
+                            label = "No changes in this file",
+                            hint = "This file matches the last commit.",
                             modifier = Modifier.testTag("review.diff.empty"),
                         )
                     } else {
@@ -182,7 +182,7 @@ fun CodeReviewScreen(
             }
         } else if (isLoading && status == null) {
             FetchPane(
-                label = "Reading working tree…",
+                label = "Reading changes…",
                 hint = "Reading changes from the host.",
                 scanning = true,
                 modifier = Modifier
@@ -198,8 +198,8 @@ fun CodeReviewScreen(
             }
             if (treeEmpty && !isLoading) {
                 FetchPane(
-                    label = "Working tree clean",
-                    hint = "There are no changes to review.",
+                    label = "No changes to review",
+                    hint = "Every file matches the last commit.",
                     modifier = Modifier
                         .weight(1f)
                         .testTag("review.empty"),
@@ -219,6 +219,7 @@ fun CodeReviewScreen(
                             text = "Staged for commit",
                             style = CompanionType.Title,
                         )
+                        Text("Ready to be saved in the next commit.", style = CompanionType.Caption)
                         Spacer(Modifier.height(CompanionSpace.Xs))
                     }
                     items(status?.stagedFiles.orEmpty()) { file ->
@@ -239,6 +240,7 @@ fun CodeReviewScreen(
                             text = "Modified",
                             style = CompanionType.Title,
                         )
+                        Text("Changed files that won’t be committed until you stage them.", style = CompanionType.Caption)
                         Spacer(Modifier.height(CompanionSpace.Xs))
                     }
                     items(status?.modifiedFiles.orEmpty()) { file ->
@@ -259,6 +261,7 @@ fun CodeReviewScreen(
                             text = "Untracked",
                             style = CompanionType.Title,
                         )
+                        Text("New files the repository isn’t tracking yet. Stage one to include it.", style = CompanionType.Caption)
                         Spacer(Modifier.height(CompanionSpace.Xs))
                     }
                     items(status?.untrackedFiles.orEmpty()) { file ->

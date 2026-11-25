@@ -137,6 +137,8 @@ fun DeviceScreen(
     onConnectHands: () -> Unit = {},
     onDisconnectHands: () -> Unit = {},
     onOpenHands: () -> Unit = {},
+    handsInstalled: Boolean = true,
+    onCheckHandsInstalled: () -> Unit = {},
  ) {
     var detail by rememberSaveable(deviceId, deviceProfileId) { mutableStateOf<String?>(null) }
     var confirmRevoke by rememberSaveable { mutableStateOf(false) }
@@ -144,20 +146,22 @@ fun DeviceScreen(
     var labelDraft by rememberSaveable(deviceId, deviceLabel) { mutableStateOf(deviceLabel) }
     val dismissKeyboard = rememberDismissKeyboard()
     val routeReady = externalHands && !notifStreamOrigin.isNullOrBlank() && !notifStreamProfile.isNullOrBlank()
+    val needsHandsApp = !externalHands && !handsInstalled
     Column(modifier.fillMaxSize().background(CompanionColor.Void).testTag("device.surface")
         .verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (phase == PairingPhase.PAIRED) {
             GroupedSection("This phone") {
                 PreferenceRow("Device name", value = deviceLabel.ifBlank { "Phone" },
                     onClick = { detail = "This phone" }, modifier = Modifier.testTag("device.identity"))
-                PreferenceRow("Pairing", value = "Paired · ${deviceProfileId ?: "default"}")
-                PreferenceRow("Gateway connection", if (laneOpen) "Ready ✓" else "Connecting…",
+                PreferenceRow("Hermes profile", value = deviceProfileId ?: "Default")
+                PreferenceRow("Connection to Hermes", if (laneOpen) "Connected" else "Reconnecting…",
                     leading = { MaterialSymbol(if (laneOpen) "check_circle" else "refresh", color = CompanionColor.Text) })
             }
         }
-        GroupedSection("Phone control owner", padded = true) {
+        GroupedSection("Phone control", padded = true) {
             Text("Hands", style = CompanionType.RowTitle, modifier = Modifier.testTag("device.hands.owner"))
-            Text("Hands owns phone permissions and control. Companion forwards authorized commands.", style = CompanionType.Body)
+            Text("Hands is a separate app that lets Hermes tap, type and read the screen on this phone, only while you allow it.",
+                style = CompanionType.Body)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 MaterialSymbol(when {
                     externalHandsArmed -> "warning"
@@ -165,39 +169,48 @@ fun DeviceScreen(
                     else -> "help"
                 }, color = if (externalHandsArmed) CompanionColor.Warn else CompanionColor.Text)
                 Text(when {
-                !externalHands -> "Connect Hands to enable mobile tools"
-                externalHandsPrivacy -> "Private entry · remote access paused"
-                !externalHandsReachable -> "Hands unavailable · open the app to reconnect"
-                externalHandsArmed -> "Armed in Hands"
-                else -> "Connected · control off"
+                needsHandsApp -> "Hands isn't installed on this phone"
+                !externalHands -> "Connect Hands to let Hermes use this phone"
+                externalHandsPrivacy -> "Paused while you enter something private"
+                !externalHandsReachable -> "Can't reach Hands. Open it to reconnect."
+                externalHandsArmed -> "Control is on in Hands"
+                else -> "Connected · control is off"
             }, style = CompanionType.RowTitle, color = if (externalHandsArmed) CompanionColor.Warn else CompanionColor.Text,
                 modifier = Modifier.weight(1f).testTag("device.hands.status").semantics {
-                    stateDescription = if (externalHandsArmed) "Armed in Hands" else "Control off"
+                    stateDescription = if (externalHandsArmed) "Control on" else "Control off"
                 })
             }
-            if (externalHands) Text("Backend: ${externalHandsBackend.ifBlank { "Check Hands" }} · Target: ${externalHandsTarget.ifBlank { "Check Hands" }}", style = CompanionType.Caption)
+            if (externalHands) Text("Method: ${externalHandsBackend.ifBlank { "see Hands" }} · Target: ${externalHandsTarget.ifBlank { "see Hands" }}", style = CompanionType.Caption)
+            if (needsHandsApp) {
+                Text("To get Hands, ask whoever set up your Hermes for the Hands app and install it on this phone. Then come back here and tap “I've installed Hands” to connect it.",
+                    style = CompanionType.Caption, modifier = Modifier.testTag("device.hands.get"))
+            }
             externalHandsError?.let { StatusStrip(it, tone = CompanionColor.Warn) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!externalHands) Action("CONNECT HANDS", "device.hands.connect", onConnectHands)
-                Action("OPEN HANDS", "device.hands.launch", onOpenHands)
-                if (externalHandsArmed) Action("DISARM", "device.hands.disarm", onDisarm)
-                if (externalHands) Action("DISCONNECT", "device.hands.disconnect", onDisconnectHands)
+                if (needsHandsApp) {
+                    Action("I've installed Hands", "device.hands.check", onCheckHandsInstalled, ActionKind.PRIMARY)
+                } else {
+                    if (!externalHands) Action("Connect Hands", "device.hands.connect", onConnectHands, ActionKind.PRIMARY)
+                    Action("Open Hands", "device.hands.launch", onOpenHands)
+                }
+                if (externalHandsArmed) Action("Turn off control", "device.hands.disarm", onDisarm, ActionKind.DANGER)
+                if (externalHands) Action("Disconnect", "device.hands.disconnect", onDisconnectHands)
             }
         }
         ConnectionModePreference(relayHealth?.mode.orEmpty(), relayHealth?.connectionSettings == true,
             phase == PairingPhase.PAIRED, connectionModeBusy, connectionModeError, onConnectionMode)
         when (phase) {
-            PairingPhase.IDLE -> GroupedSection("Gateway connection", padded = true) {
-                Text("Not paired", style = CompanionType.RowTitle, modifier = Modifier.testTag("device.status"))
-                Text("Pair Companion with your host to transport its requests to Hands.", style = CompanionType.Body)
-                Action("PAIR", "device.pair", onPair)
+            PairingPhase.IDLE -> GroupedSection("Connect to Hermes", padded = true) {
+                Text("Not paired yet", style = CompanionType.RowTitle, modifier = Modifier.testTag("device.status"))
+                Text("Pair this phone with your Hermes so it can send phone requests to Hands.", style = CompanionType.Body)
+                Action("Pair this phone", "device.pair", onPair, ActionKind.PRIMARY)
             }
             PairingPhase.WAITING -> GroupedSection("Pairing", padded = true) {
                 Text(code, style = CompanionType.Mono, modifier = Modifier.testTag("device.pair.code"))
-                Text("Waiting for the gateway's approval.", style = CompanionType.Body)
+                Text("Check that this code matches the one on your Hermes, then approve.", style = CompanionType.Body)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Action("APPROVE", "device.pair.approve", onApprove)
-                    Action("CANCEL", "device.pair.cancel", onCancel)
+                    Action("Approve", "device.pair.approve", onApprove, ActionKind.PRIMARY)
+                    Action("Cancel", "device.pair.cancel", onCancel)
                 }
             }
             PairingPhase.PAIRED -> {
@@ -205,20 +218,20 @@ fun DeviceScreen(
                     PreferenceToggle("Forward from Hands", notifStreamEnabled,
                         { if (notifStreamEnabled) onToggleNotifStream() else confirmStream = true },
                         enabled = notifStreamEnabled || routeReady,
-                        summary = "Only the notification scope approved for Companion in Hands is forwarded.",
+                        summary = "Only the notifications you approved for Companion in Hands are sent.",
                         modifier = Modifier.testTag("device.stream"))
-                    PreferenceRow("Destination", "${notifStreamOrigin ?: "Choose a gateway"}\n${notifStreamProfile ?: "Choose a profile"}",
+                    PreferenceRow("Send to", "${notifStreamOrigin ?: "Choose a Hermes host"}\n${notifStreamProfile ?: "Choose a profile"}",
                         value = "Change", onClick = { detail = "Notification destination" }, modifier = Modifier.testTag("device.stream.route"))
                     PreferenceRow("Delivery", notifStreamDelivery, modifier = Modifier.testTag("device.stream.delivery"))
-                    PreferenceRow("Phone approval", "${notifStreamApps.size} apps · $notifStreamContent · $notifStreamRetentionMinutes minutes",
+                    PreferenceRow("Approved in Hands", "${notifStreamApps.size} apps · $notifStreamContent · kept $notifStreamRetentionMinutes minutes",
                         value = "Hands", onClick = onOpenHands, modifier = Modifier.testTag("device.stream.open"))
-                    Text("This is a passive inbox. Forwarding never wakes an agent or injects messages into a conversation.", style = CompanionType.Caption)
+                    Text("Forwarded notifications wait in an inbox. They never wake an agent or add messages to a chat.", style = CompanionType.Caption)
                 }
                 GroupedSection("Companion preferences") {
                     PreferenceToggle("Keep awake during voice", awakeOnVoice, onToggleAwakeOnVoice,
                         summary = "Only during Companion voice conversations", modifier = Modifier.testTag("device.awake.voice"))
                     PreferenceToggle("Biometric app lock", biometricLock, onToggleBiometricLock,
-                        summary = "Authenticate before opening Companion", modifier = Modifier.testTag("device.biometric.lock"))
+                        summary = "Unlock with your fingerprint or face before opening Companion", modifier = Modifier.testTag("device.biometric.lock"))
                 }
             }
         }
@@ -237,13 +250,13 @@ fun DeviceScreen(
                     deviceId?.let { Text(it, style = CompanionType.Caption, modifier = Modifier.testTag("device.id")) }
                 }
                 GroupedSection("Pairing", padded = true) {
-                    Text(if (laneOpen) "Gateway connection is ready" else "Gateway connection is reconnecting", style = CompanionType.Body)
-                    if (!laneOpen) Action("RE-PAIR", "device.repair", onRepair)
-                    Action("REVOKE", "device.revoke") { confirmRevoke = true }
+                    Text(if (laneOpen) "Connected to Hermes" else "Reconnecting to Hermes…", style = CompanionType.Body)
+                    if (!laneOpen) Action("Pair again", "device.repair", onRepair)
+                    Action("Remove pairing", "device.revoke", { confirmRevoke = true }, ActionKind.DANGER)
                 }
             } else {
-                Text("Only this gateway and profile receive the scope approved for Companion in Hands. Changing destination pauses forwarding.", style = CompanionType.Body)
-                GroupedSection("Gateway") {
+                Text("Only this Hermes host and profile receive the notifications you approved in Hands. Changing where they go pauses forwarding.", style = CompanionType.Body)
+                GroupedSection("Hermes host") {
                     pairedHosts.forEach { host -> PreferenceRow(host, selected = host == notifStreamOrigin,
                         value = if (host == notifStreamOrigin) "Selected" else null, onClick = { onPickStreamOrigin(host) },
                         modifier = Modifier.testTag("device.stream.origin")) }
@@ -258,135 +271,20 @@ fun DeviceScreen(
     }
     if (confirmStream) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmStream = false },
         title = { Text("Forward notifications from Hands?") },
-        text = { Text("Gateway: ${notifStreamOrigin.orEmpty()}\nProfile: ${notifStreamProfile.orEmpty()}\nOnly content approved for Companion in Hands will be forwarded. This does not arm control.") },
+        text = { Text("Host: ${notifStreamOrigin.orEmpty()}\nProfile: ${notifStreamProfile.orEmpty()}\nOnly notifications you approved for Companion in Hands are sent. This does not turn on phone control.") },
         confirmButton = { ActionButton("Start forwarding", { confirmStream = false; onToggleNotifStream() },
             Modifier.testTag("device.stream.confirm"), ActionKind.PRIMARY, enabled = routeReady) },
         dismissButton = { ActionButton("Cancel", { confirmStream = false }) })
     if (confirmRevoke) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmRevoke = false },
-        title = { Text("Remove this phone's gateway pairing?") }, text = { Text("Host tools lose this transport until Companion pairs again.") },
+        title = { Text("Remove this phone's pairing?") },
+        text = { Text("Hermes won't be able to reach Hands on this phone until you pair again.") },
         confirmButton = { ActionButton("Remove pairing", { confirmRevoke = false; detail = null; onRevoke() }, Modifier.testTag("device.revoke.confirm"), ActionKind.DANGER) },
         dismissButton = { ActionButton("Cancel", { confirmRevoke = false }) })
 }
 
-/** Denylist editor. Built-in list is empty; user rows are exact ids or `prefix.*`. */
 @Composable
-@Suppress("UNUSED_PARAMETER")
-private fun ProtectedPackages(
-    custom: List<String>,
-    defaults: Int,
-    error: String?,
-    onAdd: (String) -> Unit,
-    onRemove: (String) -> Unit,
-) {
-    var draft by rememberSaveable { mutableStateOf("") }
-    val dismissKeyboard = rememberDismissKeyboard()
-    Column(modifier = Modifier.fillMaxWidth().testTag("device.protected")) {
-        Text(
-            text = if (custom.isEmpty()) {
-                "No protected apps · add packages to protect"
-            } else {
-                "${custom.size} protected apps"
-            },
-            style = CompanionType.Caption,
-            modifier = Modifier.testTag("device.protected.count"),
-        )
-        Spacer(Modifier.height(CompanionSpace.Xs))
-        Text(
-            text = if (custom.isEmpty()) {
-                "No built-in denylist. Hands can control any app until you add rules."
-            } else {
-                "Hands will not control these protected apps."
-            },
-            style = CompanionType.Caption.copy(
-                color = if (custom.isEmpty()) CompanionColor.TextDim else CompanionColor.TextMute,
-            ),
-        )
-        Spacer(Modifier.height(CompanionSpace.Sm))
-        custom.forEach { pkg ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = CompanionSpace.Xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = pkg,
-                    style = CompanionType.Caption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                ActionText(
-                    text = "✕",
-                    style = CompanionType.Caption.copy(color = CompanionColor.Danger),
-                    modifier = Modifier
-                        .testTag("device.protected.remove")
-                        .heightIn(min = 48.dp).clickable(role = Role.Button) { onRemove(pkg) }
-                        .semantics { contentDescription = "Remove protection for $pkg" }
-                        .padding(horizontal = CompanionSpace.Sm),
-                )
-            }
-        }
-        if (custom.isNotEmpty()) {
-            Spacer(Modifier.height(CompanionSpace.Sm))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HairlineField(
-                value = draft,
-                onValueChange = { draft = it },
-                keyboardType = androidx.compose.ui.text.input.KeyboardType.Ascii,
-                placeholder = "com.bank.app or prefix.*",
-                onDone = {
-                    if (draft.isNotBlank()) {
-                        onAdd(draft)
-                        draft = ""
-                    }
-                },
-                modifier = Modifier.weight(1f).testTag("device.protected.input"),
-            )
-            Spacer(Modifier.width(CompanionSpace.Sm))
-            Action("ADD", "device.protected.add") {
-                if (draft.isNotBlank()) {
-                    onAdd(draft)
-                    draft = ""
-                }
-                dismissKeyboard()
-            }
-        }
-        Spacer(Modifier.height(CompanionSpace.Xs))
-        Text(
-            text = "Enter a package to protect (for example, com.bank.app or com.corp.*).",
-            style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
-        )
-        if (!error.isNullOrBlank()) {
-            Spacer(Modifier.height(CompanionSpace.Xs))
-            Text(
-                text = error,
-                style = CompanionType.Caption.copy(color = CompanionColor.Danger),
-                modifier = Modifier.testTag("device.protected.error"),
-            )
-        }
-    }
-}
-
-@Composable
-private fun Action(label: String, tag: String, onClick: () -> Unit) {
-    val title = when (label) {
-        "ENABLE A11Y" -> "Allow accessibility"
-        "ENABLE NOTIFY" -> "Allow notifications"
-        "ENABLE OVERLAY" -> "Enable overlay"
-        "ENABLE NLS" -> "Allow notification access"
-        "REVOKE" -> "Remove pairing"
-        "ARM" -> "Arm Hands"
-        "DISARM" -> "Disarm Hands"
-        "OPEN HANDS" -> "Open Hands"
-        "CONNECT HANDS" -> "Connect Hands"
-        else -> label.lowercase().replaceFirstChar(Char::titlecase)
-    }
-    app.hermes.companion.design.ActionButton(title, onClick, modifier = Modifier.testTag(tag),
-        kind = when (tag) {
-            "device.arm.go", "device.pair" -> app.hermes.companion.design.ActionKind.PRIMARY
-            "device.disarm", "device.hands.disarm", "device.revoke" -> app.hermes.companion.design.ActionKind.DANGER
-            else -> app.hermes.companion.design.ActionKind.GHOST
-        })
+private fun Action(label: String, tag: String, onClick: () -> Unit, kind: ActionKind = ActionKind.GHOST) {
+    ActionButton(label, onClick, modifier = Modifier.testTag(tag), kind = kind)
 }
 
 internal data class NotificationStreamStatus(val label: String, val hint: String)

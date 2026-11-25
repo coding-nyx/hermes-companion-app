@@ -34,17 +34,17 @@ object ThreadTime {
         }
     }
 
-    /** Group header for a time-sorted rail. `TODAY` · `YESTERDAY` · `THIS WEEK` · `SEP 2026` · `2025`. */
+    /** Group header for a time-sorted rail. `Today` · `Yesterday` · `This week` · `Sep 2026` · `2025`. */
     fun dayGroup(epochMs: Long, nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
-        if (epochMs <= 0L) return "UNDATED"
+        if (epochMs <= 0L) return "No date"
         val then = LocalDate.ofInstant(Instant.ofEpochMilli(epochMs), zone)
         val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone)
         val days = today.toEpochDay() - then.toEpochDay()
         return when {
-            days <= 0L -> "TODAY"
-            days == 1L -> "YESTERDAY"
-            days < 7L -> "THIS WEEK"
-            then.year == today.year -> DateTimeFormatter.ofPattern("MMM yyyy", Locale.US).format(then).uppercase(Locale.US)
+            days <= 0L -> "Today"
+            days == 1L -> "Yesterday"
+            days < 7L -> "This week"
+            then.year == today.year -> DateTimeFormatter.ofPattern("MMM yyyy", Locale.US).format(then)
             else -> then.year.toString()
         }
     }

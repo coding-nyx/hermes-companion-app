@@ -56,14 +56,14 @@ fun HudDot(label: String, on: Boolean, degraded: Boolean = false, modifier: Modi
             MaterialSymbol(if (degraded) "warning" else "check_circle", color = color, size = 16.dp)
             Spacer(Modifier.width(4.dp))
         }
-        Text(text = studioLabel(label), style = CompanionType.Caption.copy(color = color))
+        Text(text = label, style = CompanionType.Caption.copy(color = color))
     }
 }
 
 @Composable
 fun MachineChip(label: String, modifier: Modifier = Modifier) {
     Text(
-        text = studioLabel(label),
+        text = label,
         style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
         modifier = modifier
             .padding(horizontal = 4.dp, vertical = 2.dp),

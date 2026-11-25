@@ -2,15 +2,17 @@
 
 ## UI design verification
 
-- Preserve the established cyberpunk design: neon cyan/violet accents, cut-corner chrome, angular panels, the signal signature and existing typography. Layout or density requests do not authorize replacing that visual style with rounded Material styling.
+- Follow the shipped **Studio** design: warm stone neutrals, ink (`#161514` light / `#EDEDEB` dark) for primary actions, and a single burnt-orange accent (`#B04A0B` / `#F59A52`) reserved for send, active voice, unread and selection. Rounded corners (6–14 dp), flat grouped sections, Geist for text and Geist Mono only for code and terminal output, Material Symbols through `StudioSymbol`. Do not reintroduce neon, cut corners, scanlines or machine typography.
+- Write copy for a mainstream, non-technical reader: sentence case everywhere (never ALL CAPS labels), plain words instead of protocol jargon, and one short line that says what a setting does. Fix the source string; never rely on render-time case mapping.
+- The hidden **Classic** style exists only as a token set (`companionTokens(..., InterfaceStyle.CLASSIC)`). Components read tokens such as `brandSignature` or `shapes`; they never branch on a style name (`ComponentStyleBoundaryTest` enforces this). Keep `docs/design/tokens.yaml` in sync with `Tokens.kt`.
 - Use the existing Companion surfaces, colors, typography and controls for new screens and sheets.
 - Favor content density: conversation rosters use compact avatar rows with previews and whole-row opening. Avoid repeated headings, oversized toolbar/card padding, and separate open/edit button rows. Keep all touch targets at least 48 dp and allow large text to reflow.
 - Render and visually inspect affected full screens and open forms in dark and light themes before delivery. Include large-text checks; passing interaction tests alone is not a design review.
 - Check for unintended white/default Material surfaces, clipped controls and unreadable contrast, and fix them before presenting the result.
 - Use the shared SearchField for search, with symmetric outer margins and one internal padding owner. Do not reuse form fields for search.
 - In stacked forms, keep labels inside fields instead of repeating the label above an identical placeholder. Preserve a full 48 dp editable/accessibility target and allow large text to grow.
-- Main screens share PageToolbar; show connection context within it rather than adding a second header row. Bottom navigation items have equal height, aligned icon/label slots and equal visual emphasis; voice must not become an oversized central button.
-- Navigation is a compact horizontal floating bar, hidden inside every chat (ordinary chats, bots, native groups and Companion rooms). Chat surfaces retain Android's bottom safe area when the bar is hidden.
+- Main screens share PageToolbar; its context row carries the connection status (dot plus a word such as Connected, Connecting… or Offline, never colour alone) and explicit Host and Agent controls with 48 dp targets and spoken names. Do not add a second header row.
+- Navigation is a full-width bottom bar: Bots, Chats, a filled ink **Voice** action in the centre (a product decision), Device and More. Every item keeps the same height and aligned icon/label slots; the selected destination gets an accent-wash pill plus a heavier label, and unread or armed state is a ringed badge with a state description. Large text (1.5x and up) splits the bar into two rows. The bar is hidden inside every chat (ordinary chats, bots, native groups and Companion rooms); chat surfaces keep Android's bottom safe area when it is hidden.
 - The inactive chat composer is one line with a 48 dp input target. Show editing tools only while the composer is active; grow with text and preserve the complete multiline draft when it collapses.
 
 ## hermes-companion skill ships with the plugin

@@ -45,7 +45,7 @@ class AccessibilityControlRenderTest {
                 externalHandsBackend = "shizuku", externalHandsTarget = "agent", externalHandsA11y = false,
                 onPair = {}, onCancel = {}, onRevoke = {}, onDisarm = { stops++ }, onDisableA11y = { local++ })
         } }
-        rule.onNodeWithTag("device.hands.status").assertTextEquals("Armed in Hands")
+        rule.onNodeWithTag("device.hands.status").assertTextEquals("Control is on in Hands")
         rule.onNodeWithTag("device.a11y.actual").assertDoesNotExist()
         rule.onNodeWithTag("device.hands.disarm").performScrollTo().assertIsDisplayed().performClick()
         rule.onNodeWithTag("device.arm.go").assertDoesNotExist()

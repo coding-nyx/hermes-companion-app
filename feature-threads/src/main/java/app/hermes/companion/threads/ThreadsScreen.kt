@@ -85,6 +85,8 @@ fun ThreadsScreen(
     loading: Boolean = false,
     error: String? = null,
     activeProfileId: String? = null,
+    /** Human name of the active profile; falls back to the id. */
+    activeProfileName: String? = null,
     sort: ThreadSort = ThreadSort.DEFAULT,
     onSort: (ThreadSort) -> Unit = {},
     /** ARCHIVED toggle (A18.12): host state, the caller refetches with archived rows included. */
@@ -115,6 +117,7 @@ fun ThreadsScreen(
     displayTitle: (SessionRef) -> String = { it.title.ifBlank { it.id } },
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    val agentName = activeProfileName?.takeIf { it.isNotBlank() } ?: activeProfileId?.takeIf { it.isNotBlank() }
     // TELEGRAM is a pure view filter (screen-local, like the text filter); ARCHIVED changes the host query.
     var telegramOnly by rememberSaveable { mutableStateOf(false) }
     val scoped = if (telegramOnly) SessionLists.bySource(sessions, SessionLists.SOURCE_TELEGRAM) else sessions
@@ -134,7 +137,7 @@ fun ThreadsScreen(
                 shown = filtered.size,
                 filtering = query.isNotBlank() || telegramOnly,
                 loading = loading,
-                activeProfileId = activeProfileId,
+                agentName = agentName,
                 onNewRoom = onNewRoom,
                 onNew = onNew,
                 roomsAvailable = roomsAvailable,
@@ -181,10 +184,12 @@ fun ThreadsScreen(
             if (sessions.isEmpty() && !loading && !showRooms) {
                 val failed = !error.isNullOrBlank()
                 FetchPane(
-                    label = if (failed) "Couldn’t load conversations" else "No conversations yet",
-                    hint = if (failed) error else activeProfileId?.takeIf { it.isNotBlank() }?.let { "Start a new chat with $it." } ?: "Start a new chat to begin.",
+                    label = if (failed) "Couldn’t load your chats" else "No chats yet",
+                    hint = if (failed) error else agentName?.let { "Start a new chat with $it." } ?: "Start a new chat to begin.",
                     retryLabel = if (failed) "Retry" else null,
                     onRetry = if (failed) onRetry else null,
+                    actionLabel = if (failed) null else "New chat",
+                    onAction = if (failed) null else onNew,
                     modifier = Modifier
                         .weight(1f)
                         .testTag(if (failed) "threads.failed" else "threads.empty"),
@@ -222,12 +227,19 @@ fun ThreadsScreen(
                     if (sessions.isEmpty() && !error.isNullOrBlank()) {
                         Column(Modifier.fillMaxWidth().padding(24.dp).testTag("threads.failed"),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Couldn’t load conversations", style = CompanionType.Body)
+                            Text("Couldn’t load your chats", style = CompanionType.Body)
                             Text(error, style = CompanionType.Caption)
                             onRetry?.let { retry -> app.hermes.companion.design.ActionButton("Retry", retry, modifier = Modifier.testTag("fetch.retry")) }
                         }
-                    } else Text(if (sessions.isEmpty()) "Start a new chat to begin." else "No matching conversations",
-                        style = CompanionType.Caption, modifier = Modifier.padding(24.dp).testTag(if (sessions.isEmpty()) "threads.emptyChats" else "threads.nomatch"))
+                    } else if (sessions.isEmpty()) {
+                        Column(Modifier.fillMaxWidth().padding(24.dp).testTag("threads.emptyChats"),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(agentName?.let { "No chats with $it yet." } ?: "No chats yet.", style = CompanionType.Caption)
+                            app.hermes.companion.design.ActionButton("New chat", onNew, kind = app.hermes.companion.design.ActionKind.PRIMARY,
+                                modifier = Modifier.testTag("threads.empty.new"))
+                        }
+                    } else Text("No matching conversations",
+                        style = CompanionType.Caption, modifier = Modifier.padding(24.dp).testTag("threads.nomatch"))
                 }
                 rail.forEach { item ->
                     when (item) {
@@ -259,7 +271,7 @@ internal sealed class RailItem {
 
 /**
  * Time shown per row follows the sort: creation for CREATED / A–Z, last activity for ACTIVE.
- * Group headers (TODAY / YESTERDAY / THIS WEEK / month / year) are emitted when the bucket changes,
+ * Group headers (Today / Yesterday / This week / month / year) are emitted when the bucket changes,
  * so they are only ever contiguous because the input is already sorted on that same key.
  */
 internal fun railItems(sessions: List<SessionRef>, sort: ThreadSort, nowMs: Long): List<RailItem> {
@@ -268,7 +280,7 @@ internal fun railItems(sessions: List<SessionRef>, sort: ThreadSort, nowMs: Long
     for (session in sessions) {
         val key = if (sort == ThreadSort.ACTIVE) SessionLists.activeKey(session) else SessionLists.createdKey(session)
         if (sort != ThreadSort.TITLE || session.pinned) {
-            val group = if (session.pinned) "PINNED" else ThreadTime.dayGroup(key, nowMs)
+            val group = if (session.pinned) "Pinned" else ThreadTime.dayGroup(key, nowMs)
             if (group != lastGroup) {
                 out += RailItem.Group(group)
                 lastGroup = group
@@ -285,13 +297,13 @@ private fun Toolbar(
     shown: Int,
     filtering: Boolean,
     loading: Boolean,
-    activeProfileId: String?,
+    agentName: String?,
     onNewRoom: () -> Unit,
     onNew: () -> Unit,
     roomsAvailable: Boolean,
     onRefresh: (() -> Unit)?,
 ) {
-    PageToolbar("Chats", activeProfileId?.takeIf { it.isNotBlank() }?.let { "Agent · $it" }.orEmpty(),
+    PageToolbar("Chats", agentName?.let { "With $it" }.orEmpty(),
         titleModifier = Modifier.testTag("threads.profile"), actions = {
         Text(if (filtering) "$shown/$total" else total.toString(), style = CompanionType.Caption,
             modifier = Modifier.testTag("threads.count"))
@@ -339,7 +351,7 @@ private fun SortRow(
             DropdownMenu(sorting, { sorting = false }, containerColor = CompanionColor.VoidElevated) {
                 ThreadSort.entries.forEach { option ->
                     DropdownMenuItem(text = { Text(when (option) { ThreadSort.ACTIVE -> "Recent activity"; ThreadSort.TITLE -> "Alphabetical"; else -> "Recently created" }) },
-                        leadingIcon = { Text(if (sort == option) "✓" else "") },
+                        leadingIcon = { Box(Modifier.size(24.dp)) { if (sort == option) app.hermes.companion.design.StudioSymbol("check", CompanionColor.Text) } },
                         onClick = { sorting = false; onSort(option) }, modifier = Modifier.testTag("threads.sort.${option.name.lowercase()}"))
                 }
             }
@@ -356,9 +368,9 @@ private fun SortRow(
                     stateDescription = listOfNotNull(if (telegramOnly) "Telegram only" else "All sources", if (showArchived) "Archived included" else null).joinToString(", ")
                 })
             DropdownMenu(filtering, { filtering = false }, containerColor = CompanionColor.VoidElevated) {
-                DropdownMenuItem(text = { Text("Telegram only") }, leadingIcon = { Text(if (telegramOnly) "✓" else "") },
+                DropdownMenuItem(text = { Text("Telegram only") }, leadingIcon = { Box(Modifier.size(24.dp)) { if (telegramOnly) app.hermes.companion.design.StudioSymbol("check", CompanionColor.Text) } },
                     onClick = { filtering = false; onToggleTelegram(!telegramOnly) }, modifier = Modifier.testTag("threads.filter.telegram"))
-                DropdownMenuItem(text = { Text("Include archived") }, leadingIcon = { Text(if (showArchived) "✓" else "") },
+                DropdownMenuItem(text = { Text("Include archived") }, leadingIcon = { Box(Modifier.size(24.dp)) { if (showArchived) app.hermes.companion.design.StudioSymbol("check", CompanionColor.Text) } },
                     onClick = { filtering = false; onToggleArchived(!showArchived) }, modifier = Modifier.testTag("threads.filter.archived"))
             }
         }
@@ -368,7 +380,7 @@ private fun SortRow(
 @Composable
 private fun GroupHeader(label: String) {
     Text(
-        text = label.lowercase().replaceFirstChar(Char::titlecase),
+        text = label,
         style = CompanionType.Caption.copy(fontWeight = FontWeight.SemiBold),
         modifier = Modifier
             .fillMaxWidth()

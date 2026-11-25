@@ -26,6 +26,7 @@ private val symbolNames = listOf(
     "palette", "check_circle", "warning", "mic_filled", "error_filled", "check_circle_filled",
     "brightness_auto", "light_mode", "dark_mode", "edit", "open_in_new", "pan_tool",
     "turn_right", "stop", "lightbulb", "content_copy", "terminal", "code", "format_list_bulleted", "open_in_full", "lock",
+    "smart_toy", "folder",
 )
 
 /** Official Material Symbols Outlined, optical size 24, weight 300, bundled Apache-2.0.

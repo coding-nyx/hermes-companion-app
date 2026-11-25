@@ -100,7 +100,6 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                     DropdownMenu(options,{options=false},containerColor=CompanionColor.VoidElevated) {
                         if(state.capabilities.createBot) DropdownMenuItem(text={Text("New bot")},onClick={options=false;changeConversation { editor="bot" }},modifier=Modifier.testTag("backend.new.bot"))
                         if(state.capabilities.nativeGroups) DropdownMenuItem(text={Text("New group")},onClick={options=false;changeConversation { editor="group" }},modifier=Modifier.testTag("backend.new.group"))
-                        if(!state.capabilities.createBot && !state.capabilities.nativeGroups) DropdownMenuItem(text={Text("Create agents on this host, then refresh")},onClick={options=false})
                     }
                 }
                 if (state.thread == null && state.section == "Device") IconButton(onClick = { sampleInfo = if (state.sample) "Hands owns mobile permissions and phone control. The sample workspace never controls this phone." else "Hands owns mobile permissions and phone control. Open full Hermes controls to manage this connection." },

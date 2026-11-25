@@ -100,11 +100,11 @@ fun ConsoleScreen(
                 Box(
                     modifier = Modifier
                         .size(8.dp)
-                        .background(if (isExecuting) CompanionColor.Warn else CompanionColor.Text),
+                        .background(if (isExecuting) CompanionColor.Warn else CompanionColor.Text, androidx.compose.foundation.shape.CircleShape),
                 )
                 Spacer(Modifier.width(CompanionSpace.Sm))
                 Text(
-                    text = if (isExecuting) "Running command…" else "Host terminal · Ready ✓",
+                    text = if (isExecuting) "Running a command…" else "Ready",
                     style = CompanionType.Caption.copy(
                         color = if (isExecuting) CompanionColor.Warn else CompanionColor.Text,
                     ),
@@ -158,8 +158,8 @@ fun ConsoleScreen(
         ) {
             if (logs.isEmpty()) {
                 FetchPane(
-                    label = "Ready for commands",
-                    hint = "Choose a preset or type a command.",
+                    label = "Run a command on your host",
+                    hint = "Tap a shortcut above or type a command below. Output appears here.",
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("console.empty"),
@@ -196,7 +196,7 @@ fun ConsoleScreen(
                                     else androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = CompanionColor.Text, strokeWidth = 1.5.dp)
                                     Spacer(Modifier.width(CompanionSpace.Sm))
                                     Text(
-                                        text = "executing on host",
+                                        text = "Running on host",
                                         style = CompanionType.Caption.copy(color = CompanionColor.Warn),
                                     )
                                 }
@@ -205,18 +205,18 @@ fun ConsoleScreen(
                                 if (res.stdout.isNotBlank()) {
                                     Text(
                                         text = res.stdout.trimEnd(),
-                                        style = CompanionType.Caption.copy(color = CompanionColor.Text),
+                                        style = CompanionType.Mono.copy(color = CompanionColor.Text),
                                     )
                                 }
                                 if (res.stderr.isNotBlank()) {
                                     Text(
                                         text = res.stderr.trimEnd(),
-                                        style = CompanionType.Caption.copy(color = CompanionColor.Danger),
+                                        style = CompanionType.Mono.copy(color = CompanionColor.Danger),
                                     )
                                 }
                                 if (res.exitCode != 0) {
                                     Text(
-                                        text = "exit code: ${res.exitCode}",
+                                        text = "Exit code ${res.exitCode}",
                                         style = CompanionType.Caption.copy(color = CompanionColor.Danger),
                                     )
                                 }
@@ -269,32 +269,27 @@ fun ConsoleScreen(
                 decorationBox = { innerTextField ->
                     if (input.isEmpty()) {
                         Text(
-                            text = "enter shell command...",
-                            style = CompanionType.Mono.copy(color = CompanionColor.TextMute),
+                            text = "Type a shell command",
+                            style = CompanionType.Body.copy(color = CompanionColor.TextMute),
                         )
                     }
                     innerTextField()
                 },
             )
             Spacer(Modifier.width(CompanionSpace.Sm))
-            Box(
-                modifier = Modifier
-
-                    .heightIn(min = 48.dp).clickable(enabled = input.isNotBlank() && !isExecuting) {
-                        val cmd = input.trim()
-                        input = ""
-                        onExecute(cmd)
-                    }
-                    .padding(horizontal = CompanionSpace.Md, vertical = CompanionSpace.Sm)
-                    .testTag("console.run"),
-            ) {
-                Text(
-                    text = if (isExecuting) "Running…" else "Run",
-                    style = CompanionType.Caption.copy(
-                        color = if (input.isNotBlank() && !isExecuting) CompanionColor.Text else CompanionColor.TextMute,
-                    ),
-                )
-            }
+            ActionButton(
+                label = "Run",
+                onClick = {
+                    val cmd = input.trim()
+                    input = ""
+                    onExecute(cmd)
+                },
+                kind = ActionKind.PRIMARY,
+                enabled = input.isNotBlank() && !isExecuting,
+                busy = isExecuting,
+                busyLabel = "Running…",
+                modifier = Modifier.testTag("console.run"),
+            )
         }
     }
 }

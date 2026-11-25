@@ -103,7 +103,7 @@ fun ActionButton(
             Spacer(Modifier.width(CompanionSpace.Sm))
         }
         Text(
-            text = studioLabel(if (busy) busyLabel else label),
+            text = if (busy) busyLabel else label,
             style = CompanionType.Button.copy(color = fg),
             maxLines = Int.MAX_VALUE,
             softWrap = true,
@@ -125,7 +125,7 @@ fun SectionHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = studioLabel(title),
+            text = title,
             style = CompanionType.Meta,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -260,7 +260,8 @@ fun SwitchingPane(
     hostName: String,
     origin: String,
     modifier: Modifier = Modifier,
-    label: String = "Switching host",
+    label: String = hostName.ifBlank { origin.substringAfter("://") }
+        .let { if (it.isBlank()) "Connecting…" else "Switching to $it…" },
 ) {
     Column(
         modifier = modifier
@@ -271,13 +272,6 @@ fun SwitchingPane(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         RobotMark(size = 44.dp, awake = true)
-        Spacer(Modifier.height(CompanionSpace.Lg))
-        Text(
-            text = "Switching to ${hostName.ifBlank { origin.substringAfter("://") }}…",
-            style = CompanionType.Body,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
         FetchPane(
             label = label,
             hint = null,
@@ -293,7 +287,7 @@ fun SwitchingPane(
 @Composable
 fun RobotMark(modifier: Modifier = Modifier, size: Dp = 56.dp, awake: Boolean = true, color: Color = CompanionColor.Ink) {
     val eye = if (awake) color else CompanionColor.TextMute
-    Canvas(modifier.size(size).semantics { contentDescription = "Companion icon, placeholder" }) {
+    Canvas(modifier.size(size).semantics { contentDescription = "Companion logo" }) {
         val w = this.size.width
         val h = this.size.height
         val stroke = Stroke(width = w * 0.045f)
