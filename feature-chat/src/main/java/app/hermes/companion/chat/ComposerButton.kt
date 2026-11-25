@@ -30,7 +30,7 @@ import app.hermes.companion.design.StudioSymbol
 import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionSpace
 
-internal enum class ComposerIcon { MICROPHONE, SEND, STEER, STOP, SETTINGS, REASONING, SPEAKER, COPY, ADD, COMMANDS, CODE, LIST, EXPAND }
+internal enum class ComposerIcon { MICROPHONE, SEND, STEER, STOP, SETTINGS, REASONING, SPEAKER, COPY, ADD, COMMANDS, CODE, LIST, EXPAND, REGENERATE, MORE }
 
 /** Fixed touch targets keep the message field wide and independent of action labels. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -83,6 +83,8 @@ internal fun ComposerActionIcon(icon: ComposerIcon, tint: Color, busy: Boolean =
             ComposerIcon.CODE -> "code"
             ComposerIcon.LIST -> "format_list_bulleted"
             ComposerIcon.EXPAND -> "open_in_full"
+            ComposerIcon.REGENERATE -> "refresh"
+            ComposerIcon.MORE -> "more_horiz"
         }, color = tint)
         return
     }
@@ -142,6 +144,11 @@ internal fun ComposerActionIcon(icon: ComposerIcon, tint: Color, busy: Boolean =
                 line(15f, 2f, 20f, 7f)
                 line(20f, 7f, 15f, 12f)
             }
+            ComposerIcon.REGENERATE -> {
+                drawArc(tint, -60f, 300f, false, point(5f, 5f), Size(14f * unit, 14f * unit), style = stroke)
+                line(19f, 4f, 19f, 9f); line(19f, 9f, 14f, 9f)
+            }
+            ComposerIcon.MORE -> listOf(6f, 12f, 18f).forEach { x -> drawCircle(tint, 1.6f * unit, point(x, 12f)) }
             ComposerIcon.STOP -> drawRoundRect(tint, topLeft = point(6f, 6f),
                 size = Size(12f * unit, 12f * unit), cornerRadius = CornerRadius(2f * unit))
         }

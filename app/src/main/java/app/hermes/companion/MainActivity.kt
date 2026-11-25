@@ -405,6 +405,7 @@ class MainActivity : FragmentActivity() {
                     onLoadOlder = vm::loadOlder,
                     onRewind = vm::beginRewind,
                     onCancelRewind = vm::cancelRewind,
+                    onRegenerate = vm::regenerate,
                     onPair = vm::startPair,
                     onPairLink = vm::requestPairLink,
                     onRepairPair = vm::repair,
