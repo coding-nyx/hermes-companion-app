@@ -990,6 +990,25 @@ class CompanionViewModel(
     fun beginRewind(message: ChatMessage) = chat.beginRewind(message)
     fun cancelRewind() = chat.cancelRewind()
     fun regenerate() = chat.regenerate()
+
+    /**
+     * Text shared from another app lands in the visible conversation's draft (Studio or classic)
+     * for review; it is never sent. Returns false while no conversation is open, so the caller can
+     * hold it until one is.
+     */
+    fun acceptSharedText(text: String): Boolean {
+        val studio = backendWorkspace.state.value
+        if (studio.visible) {
+            if (studio.thread == null || studio.loadingHistory) return false
+            backendWorkspace.draft(SharedText.append(studio.draft, text))
+            return true
+        }
+        val st = _state.value
+        if (st.origin == null || (st.openSessionId == null && st.openRoomId == null)) return false
+        if (st.rewindTargetId != null) chat.cancelRewind()
+        onDraftChange(SharedText.append(_state.value.draft, text))
+        return true
+    }
     fun send() {
         if (attachmentStager.isPreparingCurrent()) { noteError("Wait for attachment preparation to finish."); return }
         if (_state.value.inRoom) rooms.post()

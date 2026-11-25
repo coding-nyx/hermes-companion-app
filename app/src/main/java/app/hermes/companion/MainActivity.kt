@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -183,6 +184,23 @@ class MainActivity : FragmentActivity() {
                         // Consume so a config change does not replay the request.
                         intent.data = null
                     }
+                }
+
+                // Share-to-Companion: hold shared text until a conversation is open, then put it in
+                // that conversation's draft. Never sent automatically; host and profile are untouched.
+                var pendingShare by rememberSaveable { mutableStateOf<String?>(null) }
+                LaunchedEffect(reconnect, intent.action) {
+                    SharedText.from(intent)?.let { shared ->
+                        pendingShare = shared
+                        // Consume so a config change or recreation does not paste it twice.
+                        intent.action = null
+                        intent.removeExtra(Intent.EXTRA_TEXT)
+                    }
+                }
+                LaunchedEffect(pendingShare, backendState.visible, backendState.thread?.id, backendState.loadingHistory,
+                    state.origin, state.openSessionId, state.openRoomId) {
+                    val shared = pendingShare ?: return@LaunchedEffect
+                    if (vm.acceptSharedText(shared)) pendingShare = null
                 }
 
                 // Wake notifications are posted by SyncManager at application scope so they
