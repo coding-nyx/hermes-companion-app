@@ -69,7 +69,7 @@ internal fun rememberCompanionMotion(decorativeAllowed: Boolean): Boolean {
 @Composable
 fun SignalSignature(modifier: Modifier = Modifier, label: String = "HERMES / COMPANION") {
     if (LocalCompanionTokens.current.brandSignature != BrandSignature.SIGNAL) {
-        Text(studioLabel(label), modifier = modifier, style = CompanionType.Meta)
+        Text(label, modifier = modifier, style = CompanionType.Meta)
         return
     }
     val movement = LocalCompanionMotion.current
@@ -101,7 +101,7 @@ fun ContextControl(label: String, value: String, onClick: () -> Unit, modifier: 
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics(mergeDescendants = true) { contentDescription = "$label: $value. Change $label" }
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(studioLabel(label), style = CompanionType.Meta)
+        Text(label, style = CompanionType.Meta)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(value, style = CompanionType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("▾", style = CompanionType.Label, color = accent, modifier = Modifier.clearAndSetSemantics { })
@@ -137,7 +137,7 @@ fun StatusSummary(label: String, value: String, modifier: Modifier = Modifier, t
             }
             if (icon != null) MaterialSymbol(icon, color = tone, filled = tone == CompanionColor.Danger)
             Column(Modifier.weight(1f)) {
-                Text(studioLabel(label), style = CompanionType.Meta)
+                Text(label, style = CompanionType.Meta)
                 Text(value, style = CompanionType.Body, color = tone)
             }
         }

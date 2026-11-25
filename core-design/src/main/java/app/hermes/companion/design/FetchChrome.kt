@@ -173,7 +173,7 @@ fun FetchRow(
             SignalCursor(active = scanning)
             Spacer(Modifier.width(CompanionSpace.Sm))
             Text(
-                text = studioLabel(label),
+                text = label,
                 style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
             )
         }
@@ -193,6 +193,9 @@ fun FetchPane(
     scanning: Boolean = false,
     retryLabel: String? = null,
     onRetry: (() -> Unit)? = null,
+    /** A primary next step for an empty state (for example "New chat"). Never used for failures. */
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     // Caller modifier first (weight + its own testTag); `fetch.pane` is the fallback tag.
     Column(
@@ -210,7 +213,7 @@ fun FetchPane(
             Spacer(Modifier.height(16.dp))
         }
         Text(
-            text = studioLabel(label),
+            text = label,
             style = CompanionType.Body.copy(
                 color = when {
                     scanning -> CompanionColor.TextDim
@@ -230,8 +233,11 @@ fun FetchPane(
         }
         if (onRetry != null && !retryLabel.isNullOrBlank()) {
             Spacer(Modifier.height(CompanionSpace.Lg))
-            ActionButton(retryLabel.lowercase().replaceFirstChar(Char::titlecase), onRetry,
-                modifier = Modifier.testTag("fetch.retry"))
+            ActionButton(retryLabel, onRetry, modifier = Modifier.testTag("fetch.retry"))
+        }
+        if (onAction != null && !actionLabel.isNullOrBlank()) {
+            Spacer(Modifier.height(CompanionSpace.Lg))
+            ActionButton(actionLabel, onAction, kind = ActionKind.PRIMARY, modifier = Modifier.testTag("fetch.action"))
         }
     }
 }
@@ -284,17 +290,8 @@ fun FetchSkeleton(
 private fun FetchChromePreview() {
     CompanionTheme {
         Column(Modifier.background(CompanionColor.Void)) {
-            FetchRow(label = "LOADING THREADS")
+            FetchRow(label = "Loading conversations…")
             FetchSkeleton(lines = 3)
         }
     }
 }
-
-/** Machine-shaped copy is retained only for the signal signature token. */
-@Composable
-internal fun studioLabel(label: String): String =
-    if (LocalCompanionTokens.current.brandSignature == BrandSignature.SIGNAL) label
-    else label.removePrefix("//").trim().let { value ->
-        if (value.any(Char::isLetter) && value.none(Char::isLowerCase))
-            value.lowercase().replaceFirstChar(Char::titlecase) else value
-    }
