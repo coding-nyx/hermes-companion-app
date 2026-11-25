@@ -85,20 +85,20 @@ fun SettingsBottomSheet(
                     }
                     GroupedSection("App & privacy") {
                         PreferenceRow("Appearance & readability", "Theme and Android text settings", onClick = { page = "Appearance & readability" }, modifier = Modifier.testTag("settings.appearance"))
-                        PreferenceRow("Background connection", if (state.stayConnected) "Enabled" else "Disabled", onClick = { page = "Background connection" }, modifier = Modifier.testTag("settings.background.open"))
-                        PreferenceRow("Privacy & device access", "Hands, notifications, protection and app lock", onClick = { onTab(MainTab.DEVICE) })
+                        PreferenceRow("Background connection", if (state.stayConnected) "On" else "Off", onClick = { page = "Background connection" }, modifier = Modifier.testTag("settings.background.open"))
+                        PreferenceRow("Privacy & phone access", "Hands phone control, notification sharing and app lock", onClick = { onTab(MainTab.DEVICE) })
                     }
                     GroupedSection("About") {
-                        PreferenceRow("Host capabilities", "Current feature availability", onClick = { page = "Host capabilities" }, modifier = Modifier.testTag("settings.capabilities"))
+                        PreferenceRow("What this host offers", "Features available on your Hermes", onClick = { page = "What this host offers" }, modifier = Modifier.testTag("settings.capabilities"))
                         PreferenceRow("About Companion", "Version and connection", onClick = { page = "About Companion" })
-                        PreferenceRow("Disconnect", "End this host connection", onClick = { confirmDisconnect = true }, modifier = Modifier.testTag("settings.disconnect"))
+                        PreferenceRow("Disconnect", "Sign out of this host on this phone", onClick = { confirmDisconnect = true }, modifier = Modifier.testTag("settings.disconnect"))
                     }
                 }
                 "Speech" -> {
                     GroupedSection("Speech source") {
                         SpeechBackend.entries.forEach { backend ->
-                            PreferenceRow(if (backend == SpeechBackend.HOST) "Hermes speech / realtime" else "Android compatibility speech",
-                                if (backend == SpeechBackend.HOST) "Use the selected Hermes profile’s voice settings" else "Android recognition and text-to-speech; turn-based listening",
+                            PreferenceRow(if (backend == SpeechBackend.HOST) "Hermes voice" else "Android voice",
+                                if (backend == SpeechBackend.HOST) "Natural back-and-forth using your Hermes profile’s voice" else "Uses Android’s built-in speech. You take turns speaking.",
                                 selected = state.speechBackend == backend,
                                 value = if (state.speechBackend == backend) "Selected" else null,
                                 onClick = { onSpeechBackend(backend) }, modifier = Modifier.testTag("settings.speech.${backend.name.lowercase()}"))
@@ -108,15 +108,15 @@ fun SettingsBottomSheet(
                     GroupedSection("Voice behavior") {
                         PreferenceRow("Spoken replies", "Complete conversational answers; code and formatting stay in chat")
                         PreferenceRow("Background calls", "Continue through screen lock; mute or end from the ongoing notification")
-                        PreferenceRow("Interruption", "Speak to stop playback. Backend work continues unless you revise or cancel it.")
+                        PreferenceRow("Interrupting", "Start talking to stop playback. The agent keeps working unless you change or cancel the request.")
                     }
                 }
                 "Background connection" -> {
                     GroupedSection("Connection") {
                         PreferenceToggle("Stay connected", state.stayConnected, onToggleStay,
-                            summary = "Keep the operator connection active in the background and restore it after restart", modifier = Modifier.testTag("settings.stay"))
+                            summary = "Stay connected to Hermes in the background and reconnect after the phone restarts", modifier = Modifier.testTag("settings.stay"))
                         if (state.keepA11yAvailable) PreferenceToggle("Keep screen control ready", state.keepA11yOn, onToggleKeepA11y,
-                            summary = "Re-enable accessibility if it drops out while armed. Disarm switches Hermes off when secure-settings permission is granted.", modifier = Modifier.testTag("settings.keep_a11y"))
+                            summary = "Turn screen control back on if Android switches it off while control is on.", modifier = Modifier.testTag("settings.keep_a11y"))
                     }
                     GroupedSection("Battery & background") {
                         PreferenceRow("Battery optimization",
@@ -150,11 +150,11 @@ fun SettingsBottomSheet(
                         Text(message, style = CompanionType.Caption, color = CompanionColor.Warn,
                             modifier = Modifier.testTag("settings.battery.error"))
                     }
-                    GroupedSection("Notification topic URL", padded = true) {
-                        Text("Use the full URL configured on your Hermes relay. Save it for this exact host address; after upgrading, re-save any existing topic once. Delivery depends on the host publisher and background connection.", style = CompanionType.Caption)
-                        HairlineField(state.ntfyTopic, onNtfyTopicChange, placeholder = "https://ntfy.example/your-topic", onDone = onSaveNtfy,
+                    GroupedSection("Push alerts via ntfy", padded = true) {
+                        Text("Optional. ntfy is a free push service. Paste the ntfy address your Hermes posts agent room alerts to, and they arrive even when the app is closed. Saved for this host only.", style = CompanionType.Caption)
+                        HairlineField(state.ntfyTopic, onNtfyTopicChange, placeholder = "ntfy address, like https://ntfy.sh/my-alerts", onDone = onSaveNtfy,
                             modifier = Modifier.testTag("settings.ntfy.input"))
-                        ActionButton("Save topic", onSaveNtfy, modifier = Modifier.testTag("settings.ntfy.save"), kind = ActionKind.PRIMARY)
+                        ActionButton("Save", onSaveNtfy, modifier = Modifier.testTag("settings.ntfy.save"), kind = ActionKind.PRIMARY)
                     }
                 }
                 "Appearance & readability" -> {
@@ -169,22 +169,22 @@ fun SettingsBottomSheet(
                     }
                     Text("Labels and actions reflow with large text. Formatting and recovery controls stay available.", style = CompanionType.Caption)
                 }
-                "Host capabilities" -> {
+                "What this host offers" -> {
                     GroupedSection("Current host") {
                         PreferenceRow("Connection", state.hostName.ifBlank { state.origin.orEmpty() })
-                        PreferenceRow("Conversations", if (state.gatewayHello != null) "Connected" else "Waiting for host connection")
-                        PreferenceRow("Companion extension", when (state.companionAvailability) {
-                            app.hermes.companion.model.CompanionAvailability.AVAILABLE -> "Available for paired phone tools and rooms"
-                            app.hermes.companion.model.CompanionAvailability.UNAVAILABLE -> "Unavailable on this host"
-                            else -> "Not yet confirmed"
+                        PreferenceRow("Chats", if (state.gatewayHello != null) "Connected" else "Waiting for the host")
+                        PreferenceRow("Companion add-on", when (state.companionAvailability) {
+                            app.hermes.companion.model.CompanionAvailability.AVAILABLE -> "Installed. Adds agent rooms and phone tools once this phone is paired."
+                            app.hermes.companion.model.CompanionAvailability.UNAVAILABLE -> "Not installed. Agent rooms and phone tools are unavailable."
+                            else -> "Checking…"
                         })
-                        PreferenceRow("Native realtime voice", state.nativeVoiceStatus?.reason?.takeIf { it.isNotBlank() } ?: "Disabled pending provider validation")
+                        PreferenceRow("Live voice calls", state.nativeVoiceStatus?.reason?.takeIf { it.isNotBlank() } ?: "Talk with your agent in real time. Not turned on for this host yet.")
                     }
                     GroupedSection("Planned") {
-                        PreferenceRow("Incoming calls", "Unavailable until invitation delivery and Android call integration pass validation")
-                        PreferenceRow("Host administration", "Projects, bots, skills, toolsets, MCP and connectors require verified host contracts")
+                        PreferenceRow("Incoming calls", "Agents calling you. Coming later.")
+                        PreferenceRow("Managing your host", "Projects, skills, tools and connectors. Coming later.")
                     }
-                    Text("Authentication or network errors do not mean a feature is unsupported.", style = CompanionType.Caption)
+                    Text("If something here shows an error, check your sign-in or network first. It doesn’t always mean the feature is missing.", style = CompanionType.Caption)
                 }
                 "About Companion" -> GroupedSection("App") {
                     PreferenceRow("Version", app.hermes.companion.BuildConfig.VERSION_NAME)
@@ -204,7 +204,7 @@ fun SettingsBottomSheet(
     }
     if (confirmDisconnect) AlertDialog(onDismissRequest = { confirmDisconnect = false },
         title = { Text("Disconnect from ${state.hostName.ifBlank { "this host" }}?") },
-        text = { Text("Active voice ends. Conversations and drafts stay associated with their original host and profile.") },
+        text = { Text("Any voice call ends. Your chats and drafts stay saved with this host.") },
         confirmButton = { TextButton(onClick = { confirmDisconnect = false; onDisconnect() }) { Text("Disconnect", color = CompanionColor.Danger) } },
         dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Keep connected") } })
 }

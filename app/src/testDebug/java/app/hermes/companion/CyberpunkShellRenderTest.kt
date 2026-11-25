@@ -114,7 +114,7 @@ class CyberpunkShellRenderTest {
     @Test fun gatewayIsDirectAndHonestAboutOptionalRelay() {
         mount(state(MainTab.GATEWAY).copy(companionAvailability = CompanionAvailability.UNAVAILABLE))
         rule.onNodeWithTag("nav.more").assertIsSelected()
-        rule.onNodeWithText("Unavailable on this connection").assertIsDisplayed()
+        rule.onNodeWithText("Not available on this connection").assertIsDisplayed()
         rule.onNodeWithTag("gateway.open.chats").assertIsDisplayed()
         rule.onNodeWithTag("gateway.open.permissions").assertIsDisplayed()
         capture("gateway-dark")
