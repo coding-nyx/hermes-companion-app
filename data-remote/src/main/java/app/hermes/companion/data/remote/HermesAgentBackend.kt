@@ -36,6 +36,10 @@ class HermesAgentBackend(override val connection: AgentConnection,private val cl
         api.wsHello(connection.endpoint,owner.profile)
         nativeAvailable=runCatching { native.roster(owner).also { botRows=it.bots } }.isSuccess
         val caps=if(nativeAvailable) runCatching { native.capabilities(owner) }.getOrNull() else null
+        // Hermes exposes no "voice conversation supported" capability. /api/audio/settings
+        // speechAvailable and live.available describe host speech / realtime only; the voice loop
+        // can use on-device speech. Keep voice enabled without a signal; unsupported host speech
+        // routes use call-time 404/405 fallback. Use a host capability signal if Hermes adds one.
         return AgentHandshake(connection.name,AgentCapabilities(createBot=nativeAvailable,nativeGroups=caps?.canCreate==true,approvals=true,interrupt=true,voice=true),status.version)
     }
     override suspend fun bots(): List<AgentBot> {
