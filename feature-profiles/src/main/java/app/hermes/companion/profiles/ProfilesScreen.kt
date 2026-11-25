@@ -44,6 +44,8 @@ fun ProfilesScreen(
     /** Thread list for the active profile in flight (profile switch). */
     switching: Boolean = false,
     hostName: String = "",
+    /** Opens the host dashboard, where profiles are created. */
+    onOpenDashboard: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -72,8 +74,11 @@ fun ProfilesScreen(
         }
         if (profiles.isEmpty()) {
             FetchPane(
-                label = "No profiles available",
-                hint = "This host has not reported any profiles.",
+                label = "No agent profiles yet",
+                hint = "Agent profiles are created in the Hermes dashboard" +
+                    (if (hostName.isBlank()) "" else " on $hostName") + ". Add one there and it will appear here.",
+                actionLabel = if (onOpenDashboard != null) "Open Hermes dashboard" else null,
+                onAction = onOpenDashboard,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("profiles.empty"),

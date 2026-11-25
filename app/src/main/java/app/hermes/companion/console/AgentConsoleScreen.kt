@@ -40,6 +40,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -83,8 +85,8 @@ import app.hermes.companion.model.AgentTool
 
 /** Special keys the key row offers; values are the host's key names (`agents.SPECIAL_KEYS`). */
 private val KeyRow = listOf(
-    "ESC" to "esc", "TAB" to "tab", "↑" to "up", "↓" to "down", "←" to "left", "→" to "right",
-    "⏎" to "enter", "^C" to "c-c", "^D" to "c-d", "^L" to "c-l", "PgUp" to "pgup", "PgDn" to "pgdn",
+    "Esc" to "esc", "Tab" to "tab", "↑" to "up", "↓" to "down", "←" to "left", "→" to "right",
+    "Enter" to "enter", "Ctrl C" to "c-c", "Ctrl D" to "c-d", "Ctrl L" to "c-l", "Page up" to "pgup", "Page down" to "pgdn",
 )
 
 /**
@@ -157,16 +159,9 @@ fun AgentConsoleScreen(
                 Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
                     Text(text = sessions.count { it.status != "exited" }.toString(), style = CompanionType.Caption, modifier = Modifier.testTag("agents.count"))
                 }
-                ActionText(
-                    text = "↻",
-                    style = CompanionType.Mono.copy(color = if (sessionsLoading) CompanionColor.TextMute else CompanionColor.Text),
-                    modifier = Modifier.semantics { contentDescription = "Refresh coding agent sessions" }.testTag("agents.refresh").heightIn(min = 48.dp).clickable(enabled = !sessionsLoading, onClick = onRefresh).padding(horizontal = CompanionSpace.Sm),
-                )
-                ActionText(
-                    text = if (newOpen) "Cancel" else "New",
-                    style = CompanionType.Caption.copy(color = CompanionColor.Text),
-                    modifier = Modifier.testTag("agents.new").heightIn(min = 48.dp).clickable { onToggleNew(!newOpen) }.padding(horizontal = CompanionSpace.Sm),
-                )
+                SymbolButton("refresh", "Refresh coding agent sessions", onRefresh, Modifier.testTag("agents.refresh"), enabled = !sessionsLoading)
+                ActionButton(if (newOpen) "Cancel" else "New session", { onToggleNew(!newOpen) },
+                    kind = if (newOpen) ActionKind.GHOST else ActionKind.PRIMARY, modifier = Modifier.testTag("agents.new"))
             }
         }
         Hairline()
@@ -196,8 +191,9 @@ fun AgentConsoleScreen(
         }
         if (sessions.isEmpty()) {
             FetchPane(
-                label = if (tmux) "No agent sessions yet" else "Terminal support is unavailable",
-                hint = if (tmux) "Start a coding agent or shell with New." else "Chat sessions work without tmux. Install tmux on the host for terminals.",
+                label = if (tmux) "No coding sessions yet" else "Terminal sessions aren’t set up",
+                hint = if (tmux) "Tap New session to start a coding agent or a shell on your host."
+                    else "Chat sessions still work. For terminal sessions, your host needs a small tool called tmux. Ask whoever runs your Hermes to install it.",
                 modifier = Modifier.weight(1f).testTag("agents.empty"),
             )
             return
@@ -254,7 +250,7 @@ private fun NewSessionPanel(
     ) {
         GroupedSection("Agent tool", padded = true) {
         if (loading && tools.isEmpty()) FetchRow(label = "Checking host…", padded = false, modifier = Modifier.testTag("agents.tools.loading"))
-        if (!tmux) Text(text = "tmux missing on host · terminal sessions need apt install tmux / brew install tmux", style = CompanionType.Caption.copy(color = CompanionColor.Warn), modifier = Modifier.testTag("agents.notmux"))
+        if (!tmux) Text(text = "Terminal sessions need a tool called tmux on your host. Chat sessions work without it. To add it, run “apt install tmux” (Linux) or “brew install tmux” (Mac) on the host.", style = CompanionType.Caption.copy(color = CompanionColor.Warn), modifier = Modifier.testTag("agents.notmux"))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
             tools.forEach { t ->
                 val on = t.id == tool
@@ -267,9 +263,9 @@ private fun NewSessionPanel(
                         .heightIn(min = 48.dp).clickable(enabled = t.installed) { tool = t.id }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
-                    Text(text = "${t.glyph} ${t.label}", style = CompanionType.Mono.copy(color = color), maxLines = 1)
+                    Text(text = t.label, style = CompanionType.Label.copy(color = color), maxLines = 1)
                     Text(
-                        text = if (t.installed) t.version.ifBlank { "installed" } else t.installHint.ifBlank { "not installed" },
+                        text = if (t.installed) t.version.ifBlank { "Installed" } else t.installHint.ifBlank { "Not installed" },
                         style = CompanionType.Caption.copy(color = CompanionColor.TextMute, fontSize = 13.sp),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
@@ -277,14 +273,14 @@ private fun NewSessionPanel(
             }
         }
         selected?.loginHint?.takeIf { it.isNotBlank() }?.let {
-            Text(text = "first run: $it", style = CompanionType.Caption.copy(color = CompanionColor.TextMute))
+            Text(text = "First run: $it", style = CompanionType.Caption.copy(color = CompanionColor.TextMute))
         }
         }
         if (chatAvailable) {
             GroupedSection("Session mode", padded = true) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ModeChip("Chat", "prompts · approvals on the phone", mode == "structured", "agents.mode.structured") { wantChat = true }
-                ModeChip("Terminal", if (tmux) "full TUI in tmux" else "needs tmux on host", mode == "pty", "agents.mode.pty", enabled = tmux) { wantChat = false }
+                ModeChip("Chat", "Messages and approvals on your phone", mode == "structured", "agents.mode.structured") { wantChat = true }
+                ModeChip("Terminal", if (tmux) "The full terminal app" else "Needs tmux on the host", mode == "pty", "agents.mode.pty", enabled = tmux) { wantChat = false }
             }
         }
         }
@@ -311,7 +307,7 @@ private fun NewSessionPanel(
         }
         }
         GroupedSection("Initial instruction", padded = true) {
-        HairlineField(value = prompt, onValueChange = { prompt = it }, keyboardType = KeyboardType.Text, placeholder = "what should it start on?", modifier = Modifier.testTag("agents.new.prompt"))
+        HairlineField(value = prompt, onValueChange = { prompt = it }, keyboardType = KeyboardType.Text, placeholder = "What should it work on first?", modifier = Modifier.testTag("agents.new.prompt"))
         }
         ActionButton(
             label = "Start session",
@@ -351,17 +347,17 @@ private fun SessionRow(
             Box(
                 modifier = Modifier.size(36.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(text = glyph, style = CompanionType.Mono.copy(color = if (live) CompanionColor.Text else CompanionColor.TextMute)) }
+            ) { Text(text = glyph, style = CompanionType.Label.copy(color = if (live) CompanionColor.Text else CompanionColor.TextMute)) }
             Column(Modifier.weight(1f)) {
                 Text(text = s.title.ifBlank { s.id }, style = CompanionType.Body.copy(color = if (live) CompanionColor.Text else CompanionColor.TextDim), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(text = (if (s.mode == "structured") "chat · " else "") + s.cwd, style = CompanionType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = (if (s.mode == "structured") "Chat · " else "") + s.cwd, style = CompanionType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (s.lastLine.isNotBlank()) Text(text = s.lastLine, style = CompanionType.Caption.copy(color = CompanionColor.TextMute), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (live) LiveDot(size = 5.dp, color = if (s.status == "running") CompanionColor.Signal else CompanionColor.TextDim)
                     Text(
-                        text = if (live) statusLabel(s.status) else "exited" + (s.exitCode?.let { " $it" } ?: ""),
+                        text = if (live) statusLabel(s.status) else exitedLabel(s.exitCode),
                         style = CompanionType.Caption.copy(color = if (live) statusColor(s.status) else CompanionColor.TextMute),
                     )
                 }
@@ -405,7 +401,7 @@ private fun ColumnScope.PaneView(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
     ) {
-        ActionText(text = "◂", style = CompanionType.Mono.copy(color = CompanionColor.Text), modifier = Modifier.semantics { contentDescription = "Back to coding agent sessions" }.testTag("agents.back").heightIn(min = 48.dp).clickable(onClick = onClose).padding(end = CompanionSpace.Xs))
+        SymbolButton("arrow_back", "Back to coding agent sessions", onClose, Modifier.testTag("agents.back"))
         Column(Modifier.weight(1f)) {
             Text(text = session.title.ifBlank { session.id }, style = CompanionType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(text = "${session.cwd} · ${session.attach}", style = CompanionType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -413,7 +409,7 @@ private fun ColumnScope.PaneView(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (live) LiveDot(size = 5.dp)
             Text(
-                text = if (live) session.status.replaceFirstChar(Char::titlecase) else "Exited" + (session.exitCode?.let { " $it" } ?: ""),
+                text = if (live) statusLabel(session.status) else exitedLabel(session.exitCode),
                 style = CompanionType.Caption.copy(color = if (live) CompanionColor.Text else CompanionColor.TextMute),
                 modifier = Modifier.testTag("agents.pane.status"),
             )
@@ -457,7 +453,7 @@ private fun ColumnScope.PaneView(
                 text = label,
                 style = CompanionType.Caption.copy(color = if (key == "c-c") CompanionColor.Warn else CompanionColor.Text),
                 modifier = Modifier
-                    .semantics { contentDescription = when (key) { "up" -> "Up arrow"; "down" -> "Down arrow"; "left" -> "Left arrow"; "right" -> "Right arrow"; "esc" -> "Escape"; "tab" -> "Tab"; "c-c" -> "Interrupt"; else -> label } }.testTag("agents.key.$key")
+                    .semantics { contentDescription = when (key) { "up" -> "Up arrow"; "down" -> "Down arrow"; "left" -> "Left arrow"; "right" -> "Right arrow"; "esc" -> "Escape"; "tab" -> "Tab"; "c-c" -> "Interrupt"; "c-d" -> "Control D, end input"; "c-l" -> "Control L, clear screen"; else -> label } }.testTag("agents.key.$key")
 
                     .heightIn(min = 48.dp).clickable(enabled = live) { onKey(key) }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -482,7 +478,7 @@ private fun ColumnScope.PaneView(
             keyboardType = KeyboardType.Text,
             imeAction = ImeAction.Send,
             keepKeyboardOnDone = true,
-            placeholder = if (live) "type, ⏎ sends with Enter" else "session has exited",
+            placeholder = if (live) "Type here. Send also presses Enter." else "This session has ended",
             onDone = { if (live) onSendText(input, true) },
             modifier = Modifier.weight(1f).testTag("agents.input"),
         )
@@ -554,9 +550,20 @@ private fun annotate(spans: List<AnsiText.Span>, cursorAt: Int): AnnotatedString
 }
 
 private fun statusLabel(status: String): String = when (status) {
-    "waiting_approval" -> "needs you"
-    "waiting_input" -> "idle"
-    else -> status
+    "waiting_approval" -> "Needs you"
+    "waiting_input" -> "Idle"
+    else -> status.replace('_', ' ').replaceFirstChar(Char::titlecase)
+}
+
+private fun exitedLabel(code: Int?): String = if (code == null) "Ended" else "Ended · exit code $code"
+
+/** Icon-only control with a full 48dp target and a spoken name. */
+@Composable
+private fun SymbolButton(symbol: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    androidx.compose.material3.IconButton(onClick = onClick, enabled = enabled,
+        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = description }) {
+        StudioSymbol(symbol, if (enabled) CompanionColor.Text else CompanionColor.TextMute)
+    }
 }
 
 @Composable
@@ -577,7 +584,7 @@ private fun ModeChip(label: String, hint: String, on: Boolean, tag: String, enab
             .heightIn(min = 48.dp).clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
-        Text(text = label, style = CompanionType.Mono.copy(color = color), maxLines = 1)
+        Text(text = label, style = CompanionType.Label.copy(color = color), maxLines = 1)
         Text(text = hint, style = CompanionType.Caption.copy(color = CompanionColor.TextMute, fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -607,7 +614,7 @@ private fun ColumnScope.StructuredView(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
     ) {
-        ActionText(text = "◂", style = CompanionType.Mono.copy(color = CompanionColor.Text), modifier = Modifier.semantics { contentDescription = "Back to coding agent sessions" }.testTag("agents.back").heightIn(min = 48.dp).clickable(onClick = onClose).padding(end = CompanionSpace.Xs))
+        SymbolButton("arrow_back", "Back to coding agent sessions", onClose, Modifier.testTag("agents.back"))
         Column(Modifier.weight(1f)) {
             Text(text = session.title.ifBlank { session.id }, style = CompanionType.Body, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val cost = if (transcript.costUsd > 0) " · $" + String.format(java.util.Locale.US, "%.2f", transcript.costUsd) else ""
@@ -618,10 +625,10 @@ private fun ColumnScope.StructuredView(
             if (busy) LiveDot(size = 5.dp)
             Text(
                 text = when {
-                    !live -> "Exited" + (transcript.exitCode?.let { " $it" } ?: "")
+                    !live -> exitedLabel(transcript.exitCode)
                     transcript.approval != null -> "Needs approval"
                     busy -> "Working…"
-                    else -> "Ready ✓"
+                    else -> "Ready"
                 },
                 style = CompanionType.Caption.copy(
                     color = when {
@@ -685,9 +692,9 @@ private fun ColumnScope.StructuredView(
             imeAction = ImeAction.Send,
             keepKeyboardOnDone = true,
             placeholder = when {
-                !live -> "session has exited"
-                busy -> "Working… Stop to interrupt"
-                else -> "prompt the agent"
+                !live -> "This session has ended"
+                busy -> "Working… tap Stop to interrupt"
+                else -> "Message the agent"
             },
             onDone = { if (live && !busy) onSubmit(input) },
             modifier = Modifier.weight(1f).testTag("agents.input"),
@@ -731,10 +738,10 @@ private fun TranscriptAssistantRow(m: ChatMessage, tool: String) {
 @Composable
 private fun TranscriptToolRow(m: ChatMessage) {
     var expanded by rememberSaveable(m.id) { mutableStateOf(false) }
-    val name = m.toolName?.ifBlank { null } ?: "tool"
+    val name = m.toolName?.ifBlank { null } ?: "Tool"
     val running = m.toolRunning
     val failed = m.toolDetail.orEmpty().startsWith("failed")
-    val summary = m.toolDetail.orEmpty().ifBlank { m.text.take(80).replace('\n', ' ') }.ifBlank { if (running) "running" else "completed" }
+    val summary = m.toolDetail.orEmpty().ifBlank { m.text.take(80).replace('\n', ' ') }.ifBlank { if (running) "Running" else "Done" }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -748,7 +755,7 @@ private fun TranscriptToolRow(m: ChatMessage) {
             Text(text = name, style = CompanionType.Caption.copy(color = if (failed) CompanionColor.Danger else CompanionColor.Text, fontWeight = FontWeight.SemiBold))
             Text(text = "·", style = CompanionType.Caption.copy(color = CompanionColor.TextDim))
             Text(
-                text = if (running) "running · $summary" else summary,
+                text = if (running) "Running · $summary" else summary,
                 style = CompanionType.Caption.copy(color = if (running) CompanionColor.TextDim else CompanionColor.TextMute),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
             )
@@ -772,21 +779,19 @@ private fun TranscriptApproval(prompt: ApprovalPrompt, onApprove: (String) -> Un
         modifier = Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Md).testTag("agents.approval"),
     ) {
         Text(
-            text = "${prompt.speaker ?: "Tool"} wants · ${prompt.command}",
-            style = CompanionType.Mono.copy(color = CompanionColor.Warn),
+            text = "${prompt.speaker ?: "The agent"} wants to run:",
+            style = CompanionType.Body.copy(color = CompanionColor.Warn),
         )
+        Text(text = prompt.command, style = CompanionType.Mono.copy(color = CompanionColor.Text),
+            modifier = Modifier.padding(top = CompanionSpace.Xs))
         Row(modifier = Modifier.padding(top = CompanionSpace.Sm), horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
             prompt.choices.forEach { choice ->
                 val deny = choice.equals("deny", ignoreCase = true)
-                val color = if (deny) CompanionColor.Danger else CompanionColor.Text
-                ActionText(
-                    text = if (deny) "Deny" else "Allow",
-                    style = CompanionType.Mono.copy(color = color),
-                    modifier = Modifier
-                        .testTag(if (deny) "agents.approval.deny" else "agents.approval.allow")
-
-                        .heightIn(min = 48.dp).clickable { onApprove(choice) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ActionButton(
+                    label = if (deny) "Deny" else "Allow",
+                    onClick = { onApprove(choice) },
+                    kind = if (deny) ActionKind.DANGER else ActionKind.PRIMARY,
+                    modifier = Modifier.testTag(if (deny) "agents.approval.deny" else "agents.approval.allow"),
                 )
             }
         }
@@ -824,30 +829,32 @@ private fun DirPicker(
                     )
                 }
                 recent.forEach { r ->
-                    ActionText(
-                        text = "↺ " + r.substringAfterLast('/').ifBlank { r },
-                        style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
-                        modifier = Modifier.heightIn(min = 48.dp).clickable { onNavigate(r) }.padding(horizontal = 8.dp, vertical = 4.dp),
-                        maxLines = 1,
-                    )
+                    val label = r.substringAfterLast('/').ifBlank { r }
+                    Row(Modifier.heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button) { onNavigate(r) }
+                        .semantics(mergeDescendants = true) { contentDescription = "Recent folder $label" }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        StudioSymbol("schedule", CompanionColor.TextDim, size = 18.dp)
+                        Text(label, style = CompanionType.Caption.copy(color = CompanionColor.TextDim), maxLines = 1)
+                    }
                 }
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
-            ActionText(
-                text = "..",
-                style = CompanionType.Mono.copy(color = if (listing?.parent != null) CompanionColor.Text else CompanionColor.TextMute),
-                modifier = Modifier.semantics { contentDescription = "Parent folder" }.testTag("agents.dirs.up").heightIn(min = 48.dp).clickable(enabled = listing?.parent != null) { listing?.parent?.let(onNavigate) }.padding(horizontal = CompanionSpace.Sm, vertical = CompanionSpace.Xs),
-            )
+            SymbolButton("arrow_upward", "Parent folder", { listing?.parent?.let(onNavigate) }, Modifier.testTag("agents.dirs.up"),
+                enabled = listing?.parent != null)
             Text(
-                text = (listing?.path ?: current).ifBlank { "…" } + if (listing?.git == true) "  ⎇" else "",
+                text = (listing?.path ?: current).ifBlank { "…" } + if (listing?.git == true) " · Git" else "",
                 style = CompanionType.Caption.copy(color = CompanionColor.Text),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).testTag("agents.dirs.path"),
             )
             ActionText(
-                text = if (showHidden) "•hidden" else "hidden",
-                style = CompanionType.Caption.copy(color = if (showHidden) CompanionColor.Text else CompanionColor.TextMute),
-                modifier = Modifier.testTag("agents.dirs.hidden").heightIn(min = 48.dp).clickable { onToggleHidden(!showHidden) }.padding(horizontal = CompanionSpace.Xs),
+                text = if (showHidden) "Hide hidden" else "Show hidden",
+                style = CompanionType.Caption.copy(color = CompanionColor.Text),
+                modifier = Modifier.testTag("agents.dirs.hidden").heightIn(min = 48.dp)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Switch) { onToggleHidden(!showHidden) }
+                    .semantics { stateDescription = if (showHidden) "Hidden folders shown" else "Hidden folders not shown" }
+                    .padding(horizontal = CompanionSpace.Xs),
             )
         }
         if (!error.isNullOrBlank()) Text(text = error, style = CompanionType.Caption.copy(color = CompanionColor.Warn), modifier = Modifier.testTag("agents.dirs.error"))
@@ -856,7 +863,7 @@ private fun DirPicker(
         } else if (listing != null) {
             Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
                 if (listing.dirs.isEmpty()) {
-                    Text(text = "No subdirectories", style = CompanionType.Caption.copy(color = CompanionColor.TextMute), modifier = Modifier.padding(CompanionSpace.Xs))
+                    Text(text = "No folders here", style = CompanionType.Caption.copy(color = CompanionColor.TextMute), modifier = Modifier.padding(CompanionSpace.Xs))
                 }
                 listing.dirs.forEach { d ->
                     Row(
@@ -864,10 +871,10 @@ private fun DirPicker(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
                     ) {
-                        Text(text = "▸", style = CompanionType.Caption.copy(color = CompanionColor.Text))
-                        Text(text = d.name, style = CompanionType.Mono.copy(color = if (d.git || d.project) CompanionColor.Text else CompanionColor.TextDim), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        if (d.git) Text(text = "⎇", style = CompanionType.Caption.copy(color = CompanionColor.Text))
-                        else if (d.project) Text(text = "proj", style = CompanionType.Caption.copy(color = CompanionColor.TextDim))
+                        StudioSymbol("folder", if (d.git || d.project) CompanionColor.Text else CompanionColor.TextDim, size = 20.dp)
+                        Text(text = d.name, style = CompanionType.Body.copy(color = if (d.git || d.project) CompanionColor.Text else CompanionColor.TextDim), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (d.git) Text(text = "Git", style = CompanionType.Caption.copy(color = CompanionColor.Text))
+                        else if (d.project) Text(text = "Project", style = CompanionType.Caption.copy(color = CompanionColor.TextDim))
                     }
                 }
                 if (listing.truncated) Text(text = "List truncated", style = CompanionType.Caption.copy(color = CompanionColor.TextMute))

@@ -152,8 +152,8 @@ class StayConnectedService : Service() {
 
     private fun initialNotice(): Notification = NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
-        .setContentTitle("HERMES CONNECTED")
-        .setContentText("Paired agent connection enabled")
+        .setContentTitle("Connected to Hermes")
+        .setContentText("Staying connected in the background")
         .setOngoing(true)
         .setCategory(Notification.CATEGORY_SERVICE)
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
@@ -186,12 +186,9 @@ class StayConnectedService : Service() {
             StopStreamReceiver.intent(this),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val title = if (hostName.isBlank()) "HERMES CONNECTED" else "HERMES CONNECTED · $hostName"
-        val subtitle = buildList {
-            if (streamOn) add("stream → ${profile.ifBlank { "default" }}")
-            else add("stream off")
-            origin?.takeIf { it.isNotBlank() }?.let { add(it) }
-        }.joinToString(" · ").ifBlank { "stay connected" }
+        val title = if (hostName.isBlank()) "Connected to Hermes" else "Connected to $hostName"
+        val subtitle = if (streamOn) "Sharing notifications with ${profile.ifBlank { "the default profile" }}"
+            else "Staying connected in the background"
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setContentTitle(title)
@@ -200,7 +197,7 @@ class StayConnectedService : Service() {
             .setContentIntent(open)
             .setCategory(Notification.CATEGORY_SERVICE)
         if (streamOn) {
-            builder.addAction(0, "STOP STREAM", stopStream)
+            builder.addAction(0, "Stop sharing", stopStream)
         }
         return builder.build()
     }

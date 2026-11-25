@@ -40,7 +40,6 @@ import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
 import app.hermes.companion.design.FetchRow
 import app.hermes.companion.design.HairlineField
-import app.hermes.companion.domain.Rooms
 import app.hermes.companion.model.PeerLink
 import app.hermes.companion.model.ProfileRef
 import app.hermes.companion.model.RoomPolicySpec
@@ -56,11 +55,11 @@ internal data class RoomTemplate(
 )
 
 internal val RoomTemplates = listOf(
-    RoomTemplate("blank", "BLANK", "", "converse", 12, ""),
-    RoomTemplate("triage", "TRIAGE", "triage", "converse", 12, "Something broke. Each of you: what do you see from your side, and who should own the fix?"),
-    RoomTemplate("review", "REVIEW", "review", "converse", 16, "Review the latest change together. Point at concrete risks, disagree where you must, converge on a verdict."),
-    RoomTemplate("plan", "PLAN", "plan", "moderated", 16, "We need a plan. Moderator: collect options from everyone, then pick one and say why."),
-    RoomTemplate("standup", "STANDUP", "standup", "moderated", 8, "Standup. One line each: what you did, what is next, what blocks you."),
+    RoomTemplate("blank", "Blank", "", "converse", 12, ""),
+    RoomTemplate("triage", "Triage", "Triage", "converse", 12, "Something broke. Each of you: what do you see from your side, and who should own the fix?"),
+    RoomTemplate("review", "Review", "Review", "converse", 16, "Review the latest change together. Point at concrete risks, disagree where you must, converge on a verdict."),
+    RoomTemplate("plan", "Plan", "Plan", "moderated", 16, "We need a plan. Moderator: collect options from everyone, then pick one and say why."),
+    RoomTemplate("standup", "Stand-up", "Stand-up", "moderated", 8, "Standup. One line each: what you did, what is next, what blocks you."),
 )
 
 /**
@@ -89,6 +88,9 @@ fun RoomCreateSheet(
     var moderator by rememberSaveable { mutableStateOf("") }
     var hands by rememberSaveable { mutableStateOf("") }
     var opening by rememberSaveable { mutableStateOf("") }
+    val names = profiles.associate { it.id to it.displayName.ifBlank { it.id } } +
+        peerProfiles.flatMap { (peer, list) -> list.map { "${it.id}@$peer" to "${it.displayName.ifBlank { it.id }} (${peer})" } }
+    fun nameOf(id: String) = names[id] ?: id
 
     fun applyTemplate(t: RoomTemplate) {
         template = t.id
@@ -114,8 +116,8 @@ fun RoomCreateSheet(
         ) {
             SheetHeading("New agent room", onDismiss)
             Text(
-                text = "Agents keep their own memory, tools and model; the host runs the floor and streams every turn here. " +
-                    "They talk until nobody has anything to add.",
+                text = "Bring several agents into one conversation. Each keeps its own memory, tools and model, " +
+                    "and you see every reply here as it happens.",
                 style = CompanionType.Caption,
             )
             GroupedSection("Template", padded = true) {
@@ -130,13 +132,13 @@ fun RoomCreateSheet(
                 value = title,
                 onValueChange = { title = it },
                 keyboardType = KeyboardType.Text,
-                placeholder = "ops + coder triage",
+                placeholder = "Room name, like Release check",
                 modifier = Modifier.testTag("room.create.title"),
             )
             }
-            GroupedSection(if (hostName.isBlank()) "Participants" else "Participants · $hostName") {
+            GroupedSection(if (hostName.isBlank()) "Agents" else "Agents on $hostName") {
             if (profiles.isEmpty()) {
-                Text(text = "No profiles loaded", style = CompanionType.Caption.copy(color = CompanionColor.Warn))
+                Text(text = "No agents found on this host yet.", style = CompanionType.Caption.copy(color = CompanionColor.Warn))
             }
             ParticipantRow(
                 ids = profiles.map { it.id to (it.displayName.ifBlank { it.id }) },
@@ -149,10 +151,10 @@ fun RoomCreateSheet(
             }
             peers.forEach { peer ->
                 val remote = peerProfiles[peer.name].orEmpty()
-                Text(text = "Participants · ${peer.name}", style = CompanionType.Caption)
+                Text(text = "Agents on ${peer.name}", style = CompanionType.Caption)
                 if (remote.isEmpty()) {
                     Text(
-                        text = "no profiles readable on ${peer.name} · connect to it once from this phone",
+                        text = "Can’t see the agents on ${peer.name}. Connect to it once from this phone, then try again.",
                         style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
                     )
                 } else {
@@ -166,22 +168,22 @@ fun RoomCreateSheet(
             }
             if (peers.isEmpty() && !peersLoading) {
                 Text(
-                    text = "Link other hosts in Gateway to invite their agents.",
+                    text = "To invite agents from another host, link it in More > Hosts.",
                     style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
                 )
             }
             }
-            GroupedSection("Conversation rules", padded = true) {
+            GroupedSection("How agents take turns", padded = true) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("CONVERSE", mode == "converse", "room.create.mode.converse") { mode = "converse" }
-                Chip("MODERATED", mode == "moderated", "room.create.mode.moderated") { mode = "moderated" }
-                Chip("BOUNDED", mode == "bounded", "room.create.mode.bounded") { mode = "bounded" }
+                Chip("Open conversation", mode == "converse", "room.create.mode.converse") { mode = "converse" }
+                Chip("With a moderator", mode == "moderated", "room.create.mode.moderated") { mode = "moderated" }
+                Chip("Fixed rounds", mode == "bounded", "room.create.mode.bounded") { mode = "bounded" }
             }
             Text(
                 text = when (mode) {
-                    "moderated" -> "one agent chairs: it picks who speaks and closes the topic"
-                    "bounded" -> "v1 relay race: mention-first, then round-robin, hard stop after N rounds"
-                    else -> "agents talk until everyone passes; the budget only pauses the room"
+                    "moderated" -> "One agent leads. It decides who speaks next and when the topic is done."
+                    "bounded" -> "Agents take turns; mention one with @ to go first. The room stops after the rounds you pick."
+                    else -> "Agents keep talking until nobody has more to add. The turn limit only pauses the room."
                 },
                 style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
             )
@@ -192,24 +194,24 @@ fun RoomCreateSheet(
                 }
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = "Budget", style = CompanionType.Caption)
+                    Text(text = "Pause after", style = CompanionType.Caption)
                     listOf(6, 12, 24, 40).forEach { n -> Chip("$n", n == turns, "room.create.turns.$n") { turns = n } }
-                    Text(text = "turns before a pause", style = CompanionType.Caption.copy(color = CompanionColor.TextMute))
+                    Text(text = "turns", style = CompanionType.Caption.copy(color = CompanionColor.TextMute))
                 }
             }
             if (mode == "moderated") {
                 Text(text = "Moderator", style = CompanionType.Caption)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
-                    picked.forEach { id -> Chip(Rooms.glyph(id), moderator == id, "room.create.moderator.$id") { moderator = id } }
-                    if (picked.isEmpty()) Text(text = "pick participants first", style = CompanionType.Caption.copy(color = CompanionColor.TextMute))
+                    picked.forEach { id -> Chip(nameOf(id), moderator == id, "room.create.moderator.$id") { moderator = id } }
+                    if (picked.isEmpty()) Text(text = "Choose agents above first.", style = CompanionType.Caption.copy(color = CompanionColor.TextMute))
                 }
             }
             }
-            GroupedSection("Legacy room policy", padded = true) {
-            Text("Selecting a participant does not arm Hands or bypass phone protection rules.", style = CompanionType.Caption)
+            GroupedSection("Phone control in this room", padded = true) {
+            Text("Choose which agent may ask to use this phone through Hands. This never turns control on by itself, and your Hands protection rules still apply.", style = CompanionType.Caption)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
-                Chip("NOBODY", hands.isBlank(), "room.create.hands.none") { hands = "" }
-                picked.forEach { id -> Chip(Rooms.glyph(id), hands == id, "room.create.hands.$id") { hands = id } }
+                Chip("No one", hands.isBlank(), "room.create.hands.none") { hands = "" }
+                picked.forEach { id -> Chip(nameOf(id), hands == id, "room.create.hands.$id") { hands = id } }
             }
             }
             GroupedSection("Opening message", padded = true) {
@@ -217,7 +219,7 @@ fun RoomCreateSheet(
                 value = opening,
                 onValueChange = { opening = it },
                 keyboardType = KeyboardType.Text,
-                placeholder = "posted as you when the room opens",
+                placeholder = "First message, sent as you when the room opens",
                 modifier = Modifier.testTag("room.create.opening"),
             )
             }
@@ -277,7 +279,7 @@ private fun ParticipantRow(
 @Composable
 private fun Chip(label: String, on: Boolean, tag: String, onClick: () -> Unit) {
     ActionText(
-        text = label.lowercase().replaceFirstChar(Char::titlecase),
+        text = label,
         style = CompanionType.Label.copy(color = if (on) CompanionColor.Text else CompanionColor.TextDim),
         modifier = Modifier
             .testTag(tag)
