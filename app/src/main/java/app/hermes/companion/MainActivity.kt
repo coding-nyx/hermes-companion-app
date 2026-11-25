@@ -276,9 +276,47 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
+                val withMicrophonePermission: (() -> Unit) -> Unit = { action ->
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        action()
+                    } else {
+                        pendingPermissionAction = action
+                        pendingPermissionDeny = { vm.cancelDictation("Microphone permission denied") }
+                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+                val withStudioMicrophonePermission: (() -> Unit) -> Unit = { action ->
+                    val target = runCatching { studioVoiceTarget(vm.backendWorkspace.state.value) }.getOrNull()
+                    if (target != null) withMicrophonePermission {
+                        if (target.stillSelected(vm.backendWorkspace.state.value)) action()
+                    }
+                }
+                val toggleVoiceStream: () -> Unit = {
+                    vm.cancelDictation()
+                    withMicrophonePermission { vm.toggleVoiceStream() }
+                }
+                val dictate: () -> Unit = {
+                    if (vm.state.value.isListeningVoice) vm.cancelDictation()
+                    else withMicrophonePermission { vm.beginDictation() }
+                }
+
                 Box(Modifier.fillMaxSize()) {
                 if (backendState.visible) BackendWorkspaceScreen(backendState,vm.backendWorkspace,
-                    onExit = { if (state.origin == null) finish() else vm.backendWorkspace.hide() },onHermesTools = vm::openHermesControls)
+                    onExit = { if (state.origin == null) finish() else vm.backendWorkspace.hide() },onHermesTools = vm::openHermesControls,
+                    companionState = state,
+                    onStartOrOpenVoice = { withStudioMicrophonePermission { vm.startStudioVoice() } },
+                    onToggleVoiceMicrophone = vm::toggleVoiceMicrophone,
+                    onToggleVoiceSpeaker = vm::toggleVoiceSpeaker,
+                    onStopVoiceStream = { vm.stopVoiceStream() },
+                    onReturnToVoiceConversation = vm::returnToStudioVoiceConversation,
+                    onStopVoicePlayback = vm::stopVoicePlayback,
+                    onVoiceClick = {
+                        if (vm.state.value.isListeningVoice) vm.cancelDictation()
+                        else withStudioMicrophonePermission { vm.beginStudioDictation() }
+                    },
+                    onCancelDictation = { vm.cancelDictation() },
+                    onReadAloud = vm::readStudioMessageAloud,
+                    onDismissVoiceNotice = vm::dismissVoiceNotice)
                 else CompanionShell(
                     state = state,
                     onOriginChange = vm::onOriginChange,
@@ -309,6 +347,7 @@ class MainActivity : FragmentActivity() {
                     onThreadSort = vm::setThreadSort,
                     onToggleArchived = vm::setShowArchived,
                     onDismissError = { vm.noteError(null) },
+                    onDismissVoiceNotice = vm::dismissVoiceNotice,
                     onRequestDelete = vm::requestDelete,
                     onConfirmDelete = vm::confirmDelete,
                     onCancelDelete = vm::cancelDelete,
@@ -460,41 +499,8 @@ class MainActivity : FragmentActivity() {
                     onSpeechBackend = vm::setSpeechBackend,
                     onRefreshVoiceSettings = vm::loadVoiceSettings, onSaveVoiceSettings = vm::saveVoiceSettings,
                     onVoicePacing = vm::setVoicePacing, onStopVoicePlayback = vm::stopVoicePlayback, onLoadVoiceOptions = vm::loadVoiceOptions,
-                    onVoiceClick = {
-                        val action = {
-                            vm.beginDictation()
-                        }
-                        if (vm.state.value.isListeningVoice) {
-                            vm.cancelDictation()
-                        } else if (ContextCompat.checkSelfPermission(
-                                this@MainActivity,
-                                Manifest.permission.RECORD_AUDIO,
-                            ) == PackageManager.PERMISSION_GRANTED
-                        ) {
-                            action()
-                        } else {
-                            pendingPermissionAction = action
-                            pendingPermissionDeny = { vm.cancelDictation("Microphone permission denied") }
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
-                    onToggleVoiceStream = {
-                        vm.cancelDictation()
-                        val action = {
-                            vm.toggleVoiceStream()
-                        }
-                        if (ContextCompat.checkSelfPermission(
-                                this@MainActivity,
-                                Manifest.permission.RECORD_AUDIO,
-                            ) == PackageManager.PERMISSION_GRANTED
-                        ) {
-                            action()
-                        } else {
-                            pendingPermissionAction = action
-                            pendingPermissionDeny = { vm.cancelDictation("Microphone permission denied") }
-                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
+                    onVoiceClick = dictate,
+                    onToggleVoiceStream = toggleVoiceStream,
                     onToggleVoiceSpeaker = vm::toggleVoiceSpeaker,
                     onToggleVoiceMicrophone = vm::toggleVoiceMicrophone,
                     onStopVoiceStream = { vm.stopVoiceStream() },

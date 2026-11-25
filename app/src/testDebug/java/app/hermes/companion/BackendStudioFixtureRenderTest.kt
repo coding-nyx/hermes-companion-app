@@ -69,11 +69,12 @@ class BackendStudioFixtureRenderTest {
         rule.onNodeWithText("Sample review · no command will run").assertIsDisplayed()
         rule.onNodeWithText("Run the approval check.").assertIsDisplayed()
         val workspace = rule.onNodeWithTag("backend.workspace").fetchSemanticsNode().boundsInRoot
-        listOf("chat.attach", "chat.model.chip", "chat.reasoning.chip", "chat.voice", "chat.send").forEach { tag ->
+        listOf("chat.attach", "chat.model.chip", "chat.reasoning.chip", "chat.send").forEach { tag ->
             val control = rule.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
                 .fetchSemanticsNode().boundsInRoot
             assertTrue("$tag overlaps the gesture area", control.bottom <= workspace.bottom - navigationBottom)
         }
+        rule.onNodeWithTag("chat.voice").assertDoesNotExist()
         val composer = rule.onNodeWithTag("chat.composer").fetchSemanticsNode().boundsInRoot
         assertEquals("Composer inset must not also pad its parent", workspace.bottom, composer.bottom, 1f)
         capture("chat-${theme(dark)}-fs${(scale * 100).toInt()}")

@@ -144,7 +144,7 @@ private fun SampleDeviceButton(label: String, icon: String?, primary: Boolean, t
 @Composable
 internal fun BackendUnavailableSurface(state: BackendWorkspaceState, connection: AgentConnection, onHermesTools: (String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(if (connection.runtime == AgentRuntime.HERMES) "Use Hermes’s existing voice and Device controls for this connection." else
+        Text(if (connection.runtime == AgentRuntime.HERMES) "Use Hermes’s existing Device controls for this connection. Studio does not enable phone control." else
             "${connection.runtime.label} ${if (state.section == "Voice") "voice" else "phone control"} is not enabled by this prototype adapter. Chat access does not arm the phone.", style = CompanionType.Body)
         if (connection.runtime == AgentRuntime.HERMES) ActionButton("Open Hermes controls", { onHermesTools(connection.endpoint) }, modifier = Modifier.fillMaxWidth())
         Text("Your phone’s ARM switch, permissions and protected-app rules remain in control.", style = CompanionType.Caption)

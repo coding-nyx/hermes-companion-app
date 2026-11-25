@@ -36,7 +36,7 @@ class HermesAgentBackend(override val connection: AgentConnection,private val cl
         api.wsHello(connection.endpoint,owner.profile)
         nativeAvailable=runCatching { native.roster(owner).also { botRows=it.bots } }.isSuccess
         val caps=if(nativeAvailable) runCatching { native.capabilities(owner) }.getOrNull() else null
-        return AgentHandshake(connection.name,AgentCapabilities(createBot=nativeAvailable,nativeGroups=caps?.canCreate==true,approvals=true,interrupt=true),status.version)
+        return AgentHandshake(connection.name,AgentCapabilities(createBot=nativeAvailable,nativeGroups=caps?.canCreate==true,approvals=true,interrupt=true,voice=true),status.version)
     }
     override suspend fun bots(): List<AgentBot> {
         val bots=if(nativeAvailable) native.roster(owner).bots.also { botRows=it }.map { AgentBot(it.owner.profile,it.title,it.description,it.preview,model=it.model) }

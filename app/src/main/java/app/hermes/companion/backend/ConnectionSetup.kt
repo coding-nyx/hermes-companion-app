@@ -153,11 +153,12 @@ private fun RuntimeSegment(runtime: AgentRuntime, selected: Boolean, enabled: Bo
 }
 
 @Composable
-fun SavedConnectionRows(state: BackendWorkspaceState,coordinator: BackendCoordinator) {
+fun SavedConnectionRows(state: BackendWorkspaceState,coordinator: BackendCoordinator,
+    onChangeConnection: (() -> Unit) -> Unit = { it() }) {
     var forget by remember { mutableStateOf<AgentConnection?>(null) }
     state.connections.forEach { connection ->
         GroupSurface(padded=false) {
-            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable { coordinator.openConnection(connection) }.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable { onChangeConnection { coordinator.openConnection(connection) } }.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 RuntimeMark(connection.runtime,Modifier.size(24.dp))
                 Column(Modifier.weight(1f)) {
                     Text(connection.name,style=CompanionType.RowTitle)
@@ -169,6 +170,6 @@ fun SavedConnectionRows(state: BackendWorkspaceState,coordinator: BackendCoordin
     }
     forget?.let { connection -> AlertDialog(onDismissRequest={forget=null},containerColor=CompanionColor.VoidElevated,
         title={Text("Forget ${connection.name}?")},text={Text("Remove this connection’s saved credentials, cached messages and drafts from this app.")},
-        confirmButton={TextButton(onClick={coordinator.forget(connection);forget=null}) {Text("Forget",color=CompanionColor.Danger)}},
+        confirmButton={TextButton(onClick={onChangeConnection { coordinator.forget(connection) };forget=null}) {Text("Forget",color=CompanionColor.Danger)}},
         dismissButton={TextButton(onClick={forget=null}) {Text("Cancel")}}) }
 }

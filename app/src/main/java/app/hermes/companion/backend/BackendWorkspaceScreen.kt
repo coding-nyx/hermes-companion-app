@@ -23,7 +23,19 @@ import app.hermes.companion.design.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoordinator,onExit:()->Unit,
-    onHermesTools:(String)->Unit) {
+    onHermesTools:(String)->Unit,
+    companionState: CompanionState = CompanionState(),
+    onStartOrOpenVoice: () -> Unit = {},
+    onToggleVoiceMicrophone: () -> Unit = {},
+    onToggleVoiceSpeaker: () -> Unit = {},
+    onStopVoiceStream: () -> Unit = {},
+    onReturnToVoiceConversation: () -> Unit = {},
+    onStopVoicePlayback: () -> Unit = {},
+    onVoiceClick: () -> Unit = {},
+    onCancelDictation: () -> Unit = {},
+    onReadAloud: (ChatMessage) -> Unit = {},
+    onDismissVoiceNotice: () -> Unit = {},
+) {
     var editor by remember(state.connection?.owner) { mutableStateOf<String?>(null) }
     var options by remember { mutableStateOf(false) }
     var notices by remember { mutableStateOf(false) }
@@ -34,9 +46,30 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     var demoMicMuted by remember { mutableStateOf(false) }
     var demoSpeaker by remember { mutableStateOf(true) }
     var sampleInfo by remember { mutableStateOf<String?>(null) }
+    var showVoiceControls by remember(state.connection?.owner) { mutableStateOf(false) }
+    var pendingVoiceChange by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val liveVoice = !state.sample && state.connection?.runtime == AgentRuntime.HERMES && state.capabilities.voice
+    val voiceActive = liveVoice && companionState.isVoiceStreamActive &&
+        state.connection?.endpoint?.let(app.hermes.companion.domain.OriginPolicy::canonicalize) == companionState.origin
+    LaunchedEffect(voiceActive) { if (!voiceActive) showVoiceControls = false }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun changeConversation(action: () -> Unit) {
+        val change = { if (!state.sample) onCancelDictation(); action() }
+        if (!state.sample && companionState.isVoiceStreamActive) pendingVoiceChange = change else change()
+    }
+    val openVoice: () -> Unit = {
+        focus.clearFocus(); keyboard?.hide()
+        if (state.sample) coordinator.section("Voice")
+        else if (liveVoice) {
+            if (voiceActive) showVoiceControls = true
+            else changeConversation { showVoiceControls = true; onStartOrOpenVoice() }
+        } else coordinator.section("Voice")
+    }
     val profileBots = state.bots.filterNot { it.group }
     val headerThread = state.thread
-    BackHandler(enabled=state.thread!=null) {coordinator.back()}
+    val back: () -> Unit = { if (!state.sample) onCancelDictation(); coordinator.back() }
+    BackHandler(enabled=state.thread!=null, onBack = back)
     if(state.connection==null) { ConnectionSetup(state,coordinator,onExit); return }
     val connection=requireNotNull(state.connection)
     Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding()
@@ -48,7 +81,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 else bot?.description.orEmpty()
             } else "${connection.name} · ${connection.runtime.label}") else "",
             titleSuffix = if (state.thread == null) when(state.section) { "Bots" -> state.bots.size.toString(); "Chats" -> state.threads.size.toString(); else -> "" } else "",
-            leading=if(state.thread==null) null else ({ IconButton(onClick=coordinator::back,modifier=Modifier.size(48.dp).testTag("backend.chat.back").semantics {contentDescription="Back to bots"}) {ControlIcon(ControlGlyph.BACK)} }),
+            leading=if(state.thread==null) null else ({ IconButton(onClick=back,modifier=Modifier.size(48.dp).testTag("backend.chat.back").semantics {contentDescription="Back to bots"}) {ControlIcon(ControlGlyph.BACK)} }),
             actions={
                 if (state.thread == null && state.section in setOf("Bots", "Chats")) {
                     IconButton(onClick = { searchVisible = !searchVisible }, modifier = Modifier.size(48.dp)
@@ -62,12 +95,12 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 if(state.thread==null && state.section in setOf("Bots","Chats") && (state.capabilities.createBot || state.capabilities.nativeGroups)) Box {
                     IconButton(onClick={options=true},modifier=Modifier.size(48.dp).testTag("backend.new").semantics {contentDescription="New conversation"}) { if (state.section == "Chats") MaterialSymbol("edit", CompanionColor.Text) else ControlIcon(ControlGlyph.PLUS) }
                     DropdownMenu(options,{options=false},containerColor=CompanionColor.VoidElevated) {
-                        if(state.capabilities.createBot) DropdownMenuItem(text={Text("New bot")},onClick={options=false;editor="bot"},modifier=Modifier.testTag("backend.new.bot"))
-                        if(state.capabilities.nativeGroups) DropdownMenuItem(text={Text("New group")},onClick={options=false;editor="group"},modifier=Modifier.testTag("backend.new.group"))
+                        if(state.capabilities.createBot) DropdownMenuItem(text={Text("New bot")},onClick={options=false;changeConversation { editor="bot" }},modifier=Modifier.testTag("backend.new.bot"))
+                        if(state.capabilities.nativeGroups) DropdownMenuItem(text={Text("New group")},onClick={options=false;changeConversation { editor="group" }},modifier=Modifier.testTag("backend.new.group"))
                         if(!state.capabilities.createBot && !state.capabilities.nativeGroups) DropdownMenuItem(text={Text("Create agents on this host, then refresh")},onClick={options=false})
                     }
                 }
-                if (state.thread == null && state.section == "Device") IconButton(onClick = { sampleInfo = "Hands owns mobile permissions and phone control. The sample workspace never controls this phone." },
+                if (state.thread == null && state.section == "Device") IconButton(onClick = { sampleInfo = if (state.sample) "Hands owns mobile permissions and phone control. The sample workspace never controls this phone." else "Hands owns mobile permissions and phone control. Open full Hermes controls to manage this connection." },
                     modifier = Modifier.size(48.dp).semantics { contentDescription = "Device help" }) { MaterialSymbol("help", CompanionColor.Text) }
                 if (state.thread != null || state.section !in setOf("Bots", "Chats", "Device")) IconButton(onClick={coordinator.section("Connections")},modifier=Modifier.size(48.dp).testTag("backend.connections").semantics {contentDescription="Connections"}) {ControlIcon(ControlGlyph.SETTINGS)}
             })
@@ -92,6 +125,16 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
             }
             if (state.section == "Device") HorizontalDivider(color = CompanionColor.Line)
         }
+        if (!state.sample) {
+            companionState.voiceNotice?.let { notice ->
+                StatusStrip(notice, tone = CompanionColor.Signal, actionLabel = "Dismiss", onAction = onDismissVoiceNotice,
+                    modifier = Modifier.padding(horizontal = CompanionSpace.Page).testTag("voice.notice")
+                        .semantics { liveRegion = LiveRegionMode.Polite })
+            }
+            companionState.error?.takeIf { it != state.error }?.let {
+                StatusStrip(it, modifier = Modifier.padding(horizontal = CompanionSpace.Page))
+            }
+        }
         if(state.thread!=null) {
             val thread=requireNotNull(state.thread)
             if(state.uncertain) Column(Modifier.fillMaxWidth().padding(horizontal=CompanionSpace.Page)) {
@@ -99,24 +142,31 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 Row { TextButton(onClick=coordinator::checkHistory) {Text("Check history")}; TextButton(onClick=coordinator::acknowledgeUncertain) {Text("I reviewed delivery")} }
             }
             ChatScreen(loading=state.loadingHistory,sendAvailable=state.capabilities.chat && !state.loadingHistory && !state.uncertain,messages=state.messages,draft=state.draft,streaming=state.busy,error=state.error,approval=state.approval,
-                approvalBusy=state.approvalBusy,onRetryMessage=coordinator::retryMessage,onRetryHistory=coordinator::checkHistory,onDraftChange=coordinator::draft,onSend=coordinator::send,onInterrupt=coordinator::interrupt,onApproval=coordinator::approve,
+                approvalBusy=state.approvalBusy,onRetryMessage=coordinator::retryMessage,onRetryHistory=coordinator::checkHistory,onDraftChange={ value -> if (!state.sample) onCancelDictation(); coordinator.draft(value) },onSend=coordinator::send,onInterrupt=coordinator::interrupt,onApproval=coordinator::approve,
                 threadId="${connection.owner}:${thread.id}",assistantName=state.bots.find { it.id==thread.botId }?.name ?: thread.title,
                 profiles=state.bots.map {ProfileRef(it.id,it.name,it.name.take(3).uppercase())}+state.bots.flatMap { it.memberLabels.map { (id,name)->ProfileRef(id,name,name.take(3).uppercase()) } },
                 participants=if(thread.group) state.bots.find {it.id==thread.botId}?.members.orEmpty().map {RoomParticipant(it,it.take(3).uppercase())} else emptyList(),
-                attachmentsAvailable=state.sample,modelsAvailable=state.sample,voiceAvailable=state.sample,
+                attachmentsAvailable=state.sample,modelsAvailable=state.sample,voiceAvailable=liveVoice && !thread.group,
                 onToggleAttach={ sampleInfo = "Attachments are a sample control here. Connect a host to attach files." },
                 onOpenModelPicker={ sampleInfo = "Model · Default. Connect a host to choose from its available models." },
                 onOpenReasoningPicker={ sampleInfo = "Reasoning · Default. Connect a host to choose its reasoning level." },
-                onVoiceClick={ sampleInfo = "Dictation is a sample control here. This workspace never starts the microphone." },
+                onVoiceClick=if (liveVoice && !thread.group) onVoiceClick else ({ sampleInfo = "Dictation is a sample control here. This workspace never starts the microphone." }),
+                onVoiceLongClick=openVoice,isListeningVoice=liveVoice && companionState.isListeningVoice,
+                composerBottomControls=if (voiceActive) ({
+                    Box(Modifier.background(CompanionColor.Void)) {
+                        VoiceDock(companionState, openVoice, onToggleVoiceMicrophone, onStopVoiceStream)
+                    }
+                }) else null,
+                onReadAloud=onReadAloud,readAloudMessageId=if (liveVoice) companionState.readAloudMessageId else null,
                 showComposerOptionsInRoom=state.sample,
-                readAloudAvailable=false,commandsAvailable=false,mentionsAvailable=false,
+                readAloudAvailable=liveVoice && !thread.group,commandsAvailable=false,mentionsAvailable=false,
                 modifier=Modifier.weight(1f))
         } else {
             state.error?.let { StatusStrip(it,modifier=Modifier.padding(horizontal=CompanionSpace.Page)) }
             Box(Modifier.weight(1f)) {
                 when(state.section) {
-                    "Bots" -> BackendRoster(state,coordinator::open,coordinator::refresh,searchVisible=searchVisible)
-                    "Chats" -> BackendThreadRoster(state,coordinator::openThread,searchVisible=searchVisible)
+                    "Bots" -> BackendRoster(state,{ bot -> changeConversation { coordinator.open(bot) } },coordinator::refresh,searchVisible=searchVisible)
+                    "Chats" -> BackendThreadRoster(state,{ thread -> changeConversation { coordinator.openThread(thread) } },searchVisible=searchVisible)
                     "Connections" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Text("Connected to ${connection.name}",style=CompanionType.Title)
                         Text(if(state.sample) "Explore the shared bot, chat and group flows with local sample data." else connection.endpoint,style=CompanionType.Caption)
@@ -129,22 +179,31 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                                 CapabilityRow("Phone tools",state.capabilities.device)
                             }
                         }
-                        if(connection.runtime==AgentRuntime.HERMES && !state.sample) ActionButton("Open full Hermes controls",{onHermesTools(connection.endpoint)},modifier=Modifier.fillMaxWidth())
+                        if(connection.runtime==AgentRuntime.HERMES && !state.sample) ActionButton("Open full Hermes controls",{changeConversation { onHermesTools(connection.endpoint) }},modifier=Modifier.fillMaxWidth())
                         ActionButton("Appearance",{ showAppearance = true },modifier=Modifier.fillMaxWidth().testTag("backend.appearance"))
-                        ActionButton("Add or switch connection",coordinator::disconnect,modifier=Modifier.fillMaxWidth().testTag("backend.add"))
-                        SavedConnectionRows(state,coordinator)
-                        ActionButton("Return to previous workspace",onExit,modifier=Modifier.fillMaxWidth())
+                        ActionButton("Add or switch connection",{ changeConversation { coordinator.disconnect() } },modifier=Modifier.fillMaxWidth().testTag("backend.add"))
+                        SavedConnectionRows(state,coordinator,::changeConversation)
+                        ActionButton("Return to previous workspace",{changeConversation(onExit)},modifier=Modifier.fillMaxWidth())
                         TextButton(onClick={notices=true},modifier=Modifier.heightIn(min=48.dp)) { Text("Open-source notices") }
                     }
                     "Device" -> if (state.sample) SampleDeviceSurface(onExplain = { sampleInfo = it }) else BackendUnavailableSurface(state, connection, onHermesTools)
-                    "Voice" -> if (!state.sample) BackendUnavailableSurface(state, connection, onHermesTools)
+                    "Voice" -> if (!state.sample) {
+                        if (liveVoice) Column(Modifier.padding(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Voice stays with your Hermes conversation.", style = CompanionType.Body)
+                            ActionButton(if (voiceActive) "Open voice controls" else "Start voice", openVoice,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp))
+                        } else Column(Modifier.padding(CompanionSpace.Page)) {
+                            Text("${connection.runtime.label} voice is not enabled for this connection.", style = CompanionType.Body)
+                        }
+                    }
                     else -> SampleWorkspaceEmptySurface(state.section) { coordinator.section("Connections") }
 
                 }
             }
+            if (voiceActive) VoiceDock(companionState, openVoice, onToggleVoiceMicrophone, onStopVoiceStream)
             AppNavigationBar(CompanionState(tab=when(state.section) {"Bots"->MainTab.BOTS;"Chats"->MainTab.THREADS;"Device"->MainTab.DEVICE;else->MainTab.GATEWAY}),false,
                 onTab={coordinator.section(when(it) {MainTab.BOTS->"Bots";MainTab.THREADS->"Chats";MainTab.DEVICE->"Device";else->"Connections"})},
-                onMore={showMore=true},onVoice={coordinator.section("Voice")})
+                onMore={showMore=true},onVoice=openVoice)
         }
     }
     if (profiles) app.hermes.companion.profiles.ProfileBottomSheet(
@@ -152,13 +211,28 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         activeProfileId = state.thread?.takeUnless { it.group }?.botId,
         onSelect = { id ->
             if (!state.busy && !state.loadingHistory && id != state.thread?.botId)
-                profileBots.find { it.id == id }?.let(coordinator::open)
+                profileBots.find { it.id == id }?.let { bot -> changeConversation { coordinator.open(bot) } }
             profiles = false
         },
         onOpenAll = { profiles = false; coordinator.section("Bots") }, onDismiss = { profiles = false },
         hostName = connection.name, switching = state.busy || state.loadingHistory,
         switchingLabel = if (state.busy) "Finish or stop the current turn before switching." else "Loading conversation…",
     )
+    if (pendingVoiceChange != null) {
+        AlertDialog(onDismissRequest = { pendingVoiceChange = null }, containerColor = CompanionColor.VoidElevated,
+            title = { Text("End voice to switch conversations?") },
+            text = { Text("Voice is attached to ${companionState.voiceSessionTitle.ifBlank { companionState.openSession?.title ?: "this conversation" }}. Your conversation and draft stay saved.") },
+            confirmButton = { TextButton(onClick = {
+                val action = pendingVoiceChange; pendingVoiceChange = null
+                showVoiceControls = false; onStopVoiceStream(); action?.invoke()
+            }) { Text("End voice and switch") } },
+            dismissButton = { TextButton(onClick = { pendingVoiceChange = null }) { Text("Stay here") } })
+    }
+    if (showVoiceControls && voiceActive) VoiceControlsSheet(companionState,
+        onDismiss = { showVoiceControls = false }, onMute = onToggleVoiceMicrophone,
+        onSpeaker = onToggleVoiceSpeaker, onInterrupt = onStopVoicePlayback,
+        onStop = { showVoiceControls = false; onStopVoiceStream() },
+        onConversation = { showVoiceControls = false; onReturnToVoiceConversation() })
     if (showMore) {
         NavigationMoreSheet(CompanionState(),
             onTab = { tab -> coordinator.section(moreDestinations.find { it.tab == tab }?.label ?: "Connections") },
@@ -174,7 +248,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     }
     sampleInfo?.let { message ->
         AlertDialog(onDismissRequest = { sampleInfo = null }, containerColor = CompanionColor.VoidElevated,
-            title = { Text("Sample workspace") }, text = { Text(message, style = CompanionType.Body) },
+            title = { Text(if (state.sample) "Sample workspace" else "Device controls") }, text = { Text(message, style = CompanionType.Body) },
             confirmButton = { TextButton(onClick = { sampleInfo = null }) { Text("Close") } })
     }
     if (showAppearance) {
@@ -192,7 +266,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
 }
 
 @Composable private fun CapabilityRow(label:String,available:Boolean) {
-    Row(Modifier.fillMaxWidth().heightIn(min=32.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min=32.dp).testTag("backend.capability.$label"),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
         Text(label,style=CompanionType.Body,modifier=Modifier.weight(1f))
         Text(if(available) "Available" else "Not enabled",style=CompanionType.Caption.copy(color=if(available) CompanionColor.Text else CompanionColor.TextDim))
     }

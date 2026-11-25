@@ -78,7 +78,8 @@ class CompanionPrototypeRenderTest {
         compose.waitUntil(5000) {c.state.value.thread?.botId=="hermes:coder"}
         compose.onNodeWithTag("navigation.bar").assertDoesNotExist()
         compose.onNodeWithTag("chat.draft").performClick().performTextInput("A complete\nmultiline draft")
-        listOf("chat.attach", "chat.voice", "chat.model.chip", "chat.reasoning.chip").forEach { compose.onNodeWithTag(it).assertIsDisplayed().assertHeightIsAtLeast(48.dp) }
+        listOf("chat.attach", "chat.model.chip", "chat.reasoning.chip").forEach { compose.onNodeWithTag(it).assertIsDisplayed().assertHeightIsAtLeast(48.dp) }
+        compose.onNodeWithTag("chat.voice").assertDoesNotExist()
         compose.onNodeWithTag("chat.slash").assertDoesNotExist()
         capture("$name-chat-editing")
         compose.onNodeWithTag("chat.draft").performTextReplacement("/arm")

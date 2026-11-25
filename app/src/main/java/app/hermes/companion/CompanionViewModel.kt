@@ -190,13 +190,22 @@ class CompanionViewModel(
     }
     fun readMessageAloud(message: ChatMessage) {
         if (_state.value.messages.none { it.id == message.id && it.text == message.text }) return
+        playMessageAloud(message)
+    }
+
+    private fun playMessageAloud(message: ChatMessage) {
         if (_state.value.readAloudMessageId == message.id) { readAloud.stop(); return }
         if (message.streaming || message.reasoning || message.text.isBlank()) return
-        cancelDictation(); voiceStream.stopStream()
+        cancelDictation()
+        endVoiceForReadAloud(voiceStream.isActive, voiceStream::stopStream) { notice ->
+            _state.update { it.copy(voiceNotice = notice) }
+        }
         val snapshot = _state.value
         readAloudConversationEpoch = chat.conversationEpoch
         readAloud.play(message.id, message.text) { cb -> speechOutput(snapshot, cb) }
     }
+
+    fun dismissVoiceNotice() { _state.update { it.copy(voiceNotice = null) } }
 
     private val host = HostToolsController(clients, operatorCreds, _state, viewModelScope) { origin -> connect(origin) }
     private val sync = SyncManager(clients, cache, sticky, operatorCreds, runtime, chat, _state, viewModelScope)
@@ -238,6 +247,63 @@ class CompanionViewModel(
         backendWorkspace.show()
     }
     fun openHermesControls(origin: String) { backendWorkspace.hide(); connect(origin) }
+
+    private var studioAudioJob: Job? = null
+    private var studioDictationTarget: StudioVoiceTarget? = null
+
+    /** Caller owns RECORD_AUDIO permission. Never hide Studio or route through full Hermes controls. */
+    fun startStudioVoice() {
+        if (_state.value.isVoiceStreamActive || studioAudioJob?.isActive == true) return
+        prepareStudioAudio { toggleVoiceStream() }
+    }
+
+    fun beginStudioDictation() {
+        if (_state.value.isListeningVoice) { cancelDictation(); return }
+        if (studioAudioJob?.isActive == true) return
+        prepareStudioAudio { target ->
+            onDraftChange(backendWorkspace.state.value.draft)
+            beginDictation(target)
+        }
+    }
+
+    fun readStudioMessageAloud(message: ChatMessage) {
+        val workspace = backendWorkspace.state.value
+        if (workspace.sample || workspace.messages.none { it.id == message.id && it.text == message.text }) return
+        if (studioAudioJob?.isActive == true) return
+        prepareStudioAudio { target ->
+            if (target.stillSelected(backendWorkspace.state.value) &&
+                backendWorkspace.state.value.messages.any { it.id == message.id && it.text == message.text }) playMessageAloud(message)
+        }
+    }
+
+    private fun prepareStudioAudio(start: (StudioVoiceTarget) -> Unit) {
+        val target = try { studioVoiceTarget(backendWorkspace.state.value) }
+        catch (e: IllegalArgumentException) { noteError(e.message); return }
+        studioAudioJob = viewModelScope.launch {
+            try {
+                val ready = prepareStudioVoiceContext(target, { _state.value },
+                    { target.stillSelected(backendWorkspace.state.value) },
+                    connect = { origin -> connect(origin, reuseAuthenticatedSession = true); connectJob?.join() },
+                    selectProfile = ::selectProfile, openSession = ::openSession,
+                    closeConversation = { if (_state.value.inRoom) rooms.closeRoom() })
+                if (ready) {
+                    _state.update { it.copy(tab = MainTab.THREADS) }
+                    start(target)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { noteError(e.message ?: "Voice could not start") }
+        }
+    }
+
+    fun returnToStudioVoiceConversation() {
+        returnToVoiceConversation()
+        val st = _state.value
+        val workspace = backendWorkspace.state.value
+        if (workspace.sample || workspace.connection?.endpoint?.let(OriginPolicy::canonicalize) != st.origin) return
+        val session = st.openSession ?: return
+        if (workspace.thread?.id == session.id) backendWorkspace.checkHistory()
+        else backendWorkspace.openThread(app.companion.backend.AgentThread(session.id, session.profileId, session.title))
+    }
 
     init {
         if (!backendWorkspace.restore() && initialOrigin.isNullOrBlank()) backendWorkspace.show()
@@ -610,11 +676,15 @@ class CompanionViewModel(
         dictationInput?.stopListening(); dictationInput = null
         dictationBase = null
         dictationTarget = null
+        studioDictationTarget = null
         _state.update { it.copy(isListeningVoice = false, error = error ?: it.error) }
     }
 
-    fun beginDictation() {
+    fun beginDictation() = beginDictation(null)
+
+    private fun beginDictation(studioTarget: StudioVoiceTarget?) {
         cancelDictation()
+        studioDictationTarget = studioTarget
         readAloud.stop()
         voiceStream.stopStream()
         val st = _state.value
@@ -635,6 +705,9 @@ class CompanionViewModel(
             if (dictationTarget != Triple(st.origin, st.activeProfileId, st.openSessionId)) st
             else st.copy(draft = app.hermes.companion.domain.DictationText.combine(base, transcript))
         }
+        studioDictationTarget?.takeIf { it.stillSelected(backendWorkspace.state.value) }?.let {
+            backendWorkspace.draft(_state.value.draft)
+        }
     }
 
     fun onVoiceTranscript(transcript: String) {
@@ -648,6 +721,7 @@ class CompanionViewModel(
         // Manual edits retire the provisional speech span; late results cannot erase them.
         dictationBase = null
         dictationTarget = null
+        studioDictationTarget = null
         _state.update { it.copy(draft = value) }
         chat.checkpointDraft()
     }
@@ -767,7 +841,7 @@ class CompanionViewModel(
             _state.update { it.copy(error = "Connect and select a conversation before starting voice") }
             return
         }
-        _state.update { it.copy(error = null) }
+        _state.update { it.copy(error = null, voiceNotice = null) }
         if (voiceStream.isActive) { voiceStream.stopStream(); return }
         cancelDictation(); readAloud.stop()
         try { VoiceCallService.start(runtime) }
@@ -955,7 +1029,7 @@ class CompanionViewModel(
         _state.update { it.copy(notifyGranted = granted) }
     }
 
-    fun connect(originOverride: String? = null) {
+    fun connect(originOverride: String? = null, reuseAuthenticatedSession: Boolean = false) {
         val origin = OriginPolicy.canonicalize(originOverride ?: _state.value.originInput)
         pendingWakeNavigation.connectingTo(origin)
         if (origin.isBlank()) {
@@ -988,16 +1062,23 @@ class CompanionViewModel(
             // Paired phones authenticate plugin routes (rooms, host tools) with the device credential.
             deviceCreds.load(origin)?.let { api.companionAuth = "${it.deviceId}:${it.credential}" }
             val savedOperator = operatorCreds.load(origin)
+            val studioCredentials = if (reuseAuthenticatedSession) backendWorkspace.state.value
+                .takeUnless { it.sample }?.connection?.takeIf {
+                    it.runtime == app.companion.backend.AgentRuntime.HERMES && OriginPolicy.canonicalize(it.endpoint) == origin
+                }?.let(backendVault::credentials) else null
             try {
                 val status = api.probe(origin)
                 val hud = GatewayHudMap.from(status)
                 gatedHost = status.authRequired
                 _state.update { it.copy(authRequired = status.authRequired, status = status) }
-                if (status.authRequired) {
+                val authenticatedProfiles = if (reuseAuthenticatedSession && status.authRequired)
+                    studioAuthenticatedProfiles(api, origin) else null
+                if (status.authRequired && authenticatedProfiles == null) {
                     val provider = AuthPolicy.passwordProvider(status.authProviders)
                         ?: throw DashboardException("auth_oidc", AuthPolicy.OIDC_MESSAGE)
-                    var user = _state.value.username.trim()
-                    var pass = _state.value.password
+                    // Studio has a separate vault. Never borrow another host's visible login form.
+                    var user = if (reuseAuthenticatedSession) studioCredentials?.username.orEmpty().trim() else _state.value.username.trim()
+                    var pass = if (reuseAuthenticatedSession) studioCredentials?.password.orEmpty() else _state.value.password
                     if ((user.isBlank() || pass.isBlank()) && savedOperator != null) {
                         user = savedOperator.username
                         pass = savedOperator.password
@@ -1019,7 +1100,7 @@ class CompanionViewModel(
                         )
                     )
                     _state.update { it.copy(password = "") }
-                } else {
+                } else if (!status.authRequired) {
                     api.useLoopback()
                     api.adoptLoopbackToken(origin)
                     operatorCreds.save(
@@ -1030,7 +1111,7 @@ class CompanionViewModel(
                         )
                     )
                 }
-                val profiles = api.listProfiles(origin)
+                val profiles = authenticatedProfiles ?: api.listProfiles(origin)
                 val active = ProfileScope.resolveActive(profiles, sticky.profileFor(origin))
                     ?: throw DashboardException("no_profiles", "no profiles on host")
                 val hello = runCatching { api.wsHello(origin, active.id) }.getOrNull()

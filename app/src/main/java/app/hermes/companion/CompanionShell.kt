@@ -251,6 +251,7 @@ fun CompanionShell(
     onPairLink: (String, String, String) -> Unit = { _, _, _ -> },
     imeVisible: Boolean = WindowInsets.isImeVisible,
     onExploreSample: () -> Unit = onBackendConnections,
+    onDismissVoiceNotice: () -> Unit = {},
 ) {
     if (state.origin == null) {
         // Parent takes the status bar so ConnectScreen's own inset padding doesn't double under the strip.
@@ -462,6 +463,16 @@ fun CompanionShell(
         }
         state.pendingPairLink?.let { req ->
             PairLinkStrip(req, onConfirmPairLink, onDismissPairLink)
+            Hairline()
+        }
+        state.voiceNotice?.let { notice ->
+            StatusStrip(
+                text = notice,
+                tone = CompanionColor.Signal,
+                actionLabel = "Dismiss",
+                onAction = onDismissVoiceNotice,
+                modifier = Modifier.testTag("voice.notice"),
+            )
             Hairline()
         }
         // Tabs without an error slot of their own surface host failures here (threads/chat/device have one).

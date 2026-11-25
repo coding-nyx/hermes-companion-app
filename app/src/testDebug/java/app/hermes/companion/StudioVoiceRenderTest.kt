@@ -1,0 +1,252 @@
+package app.hermes.companion
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import app.companion.backend.*
+import app.hermes.companion.backend.BackendWorkspaceScreen
+import app.hermes.companion.design.CompanionTheme
+import app.hermes.companion.model.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.emptyFlow
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Real Studio destinations and callbacks, with no network, audio service or microphone. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31], application = android.app.Application::class, qualifiers = "w390dp-h844dp-notnight-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class StudioVoiceRenderTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var coordinator: BackendCoordinator
+    private var companion by mutableStateOf(CompanionState())
+    private var starts = 0
+    private var stops = 0
+    private var mutes = 0
+    private var speakers = 0
+    private var hermesTools = 0
+    private var dictations = 0
+    private var reads = 0
+    private lateinit var insetView: android.view.View
+    private val connection = AgentConnection.create(AgentRuntime.HERMES, "http://127.0.0.1:8787", "Fixture host")
+    private val knight = AgentBot("knight", "Knight", agent = "knight")
+    private val coder = AgentBot("coder", "Coder", agent = "coder")
+
+    @After fun close() {
+        if (::coordinator.isInitialized) coordinator.close()
+        scope.cancel()
+        org.robolectric.RuntimeEnvironment.setFontScale(1f)
+    }
+
+    private fun listening() = CompanionState(origin = connection.endpoint, hostName = "Fixture host",
+        activeProfileId = "knight", voiceSessionTitle = "Knight live session", voiceStreamState = VoiceStreamState.LISTENING,
+        voiceMicrophoneReady = true, voiceSpeaker = true)
+
+    private fun mount(dark: Boolean = true, scale: Float = 1f, sample: Boolean = false) {
+        org.robolectric.RuntimeEnvironment.setFontScale(scale)
+        rule.activity.actionBar?.hide()
+        coordinator = BackendCoordinator(scope, PrototypeTestStore(), BackendFactory { _, _, _ ->
+            check(!sample) { "The sample must never create a live host adapter" }
+            FixtureBackend()
+        })
+        if (sample) coordinator.sample() else coordinator.openConnection(connection)
+        rule.setContent {
+            insetView = androidx.compose.ui.platform.LocalView.current
+            val state by coordinator.state.collectAsState()
+            CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
+                BackendWorkspaceScreen(state, coordinator, {}, { hermesTools++ },
+                    companionState = companion,
+                    onStartOrOpenVoice = { check(!sample); starts++; companion = listening() },
+                    onToggleVoiceMicrophone = { check(!sample); mutes++; companion = companion.copy(voiceMicrophoneMuted = !companion.voiceMicrophoneMuted) },
+                    onToggleVoiceSpeaker = { check(!sample); speakers++; companion = companion.copy(voiceSpeaker = !companion.voiceSpeaker) },
+                    onStopVoiceStream = { check(!sample); stops++; companion = companion.copy(voiceStreamState = VoiceStreamState.IDLE) },
+                    onReturnToVoiceConversation = { check(!sample) },
+                    onVoiceClick = { check(!sample); dictations++ },
+                    onReadAloud = {
+                        check(!sample); reads++
+                        companion = companion.copy(voiceStreamState = VoiceStreamState.IDLE,
+                            voiceNotice = "Voice ended so this message can be read aloud.")
+                    })
+            }
+        }
+        rule.waitUntil(5_000) { coordinator.state.value.connection != null && !coordinator.state.value.connecting }
+    }
+
+    @Test fun liveVoiceLight() = voice(false)
+    @Test fun liveVoiceDark() = voice(true)
+    @Test fun liveVoiceLargeLight() = voice(false, 1.5f)
+    @Test fun liveVoiceLargeDark() = voice(true, 1.5f)
+    private fun voice(dark: Boolean, scale: Float = 1f) {
+        mount(dark, scale)
+        rule.runOnIdle { coordinator.section("Connections") }
+        rule.onNodeWithTag("backend.capability.Voice").assertIsDisplayed()
+        rule.onNode(hasText("Available") and hasParent(hasTestTag("backend.capability.Voice")), useUnmergedTree = true).assertIsDisplayed()
+        capture("connections-${theme(dark)}-fs${(scale * 100).toInt()}")
+        rule.onNodeWithTag("nav.voice").assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithText("Voice · Knight live session").assertIsDisplayed()
+        rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+        rule.onNodeWithTag("voice.stage").assertIsDisplayed()
+        rule.onAllNodesWithText("Listening", useUnmergedTree = true).assertCountEquals(2)
+        rule.onNodeWithText("Mic on").assertIsDisplayed()
+        rule.onNodeWithText("Speaker on").assertIsDisplayed()
+        rule.onNodeWithText("End voice").assertIsDisplayed()
+        rule.onNodeWithText("Open Hermes controls").assertDoesNotExist()
+        listOf("voice.controls.mute", "voice.stage.speaker", "voice.controls.stop").forEach {
+            rule.onNodeWithTag(it).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
+        assertEquals(1, starts)
+        assertEquals(0, hermesTools)
+        assertTrue(coordinator.state.value.visible)
+        capture("voice-${theme(dark)}-fs${(scale * 100).toInt()}")
+        rule.onNodeWithTag("voice.controls.mute").performClick()
+        assertEquals(1, mutes)
+        rule.onNodeWithTag("voice.stage.speaker").performClick()
+        rule.onNodeWithText("Speaker off").assertIsDisplayed()
+        assertEquals(1, speakers)
+        rule.onNodeWithTag("voice.controls.stop").performClick()
+        rule.onNodeWithTag("voice.controls").assertDoesNotExist()
+        assertEquals(1, stops)
+    }
+
+    @Test fun sampleVoiceOnlyMutatesDemoControls() {
+        mount(sample = true)
+        rule.onNodeWithTag("nav.voice").performClick()
+        rule.onNodeWithText("Voice · Coder").assertIsDisplayed()
+        rule.onNodeWithTag("voice.controls.mute").performClick()
+        assertTrue(rule.onAllNodesWithText("Mic muted", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        rule.onNodeWithTag("voice.stage.speaker").performClick()
+        rule.onNodeWithText("Speaker off").assertIsDisplayed()
+        rule.onNodeWithTag("voice.controls.stop").performClick()
+        rule.onNodeWithTag("voice.controls").assertDoesNotExist()
+        assertEquals(0, starts + stops + mutes + speakers + dictations + reads + hermesTools)
+        assertEquals(VoiceStreamState.IDLE, companion.voiceStreamState)
+        assertFalse(coordinator.state.value.capabilities.voice)
+    }
+
+    @Test fun liveDeviceKeepsPhoneControlUnavailable() {
+        mount()
+        rule.onNodeWithTag("nav.device").performClick()
+        rule.onNodeWithText("Your phone’s ARM switch, permissions and protected-app rules remain in control.").assertIsDisplayed()
+        rule.onNodeWithText("Open Hermes controls").assertIsDisplayed()
+        rule.onNodeWithTag("device.arm").assertDoesNotExist()
+        assertFalse(coordinator.state.value.capabilities.device)
+        assertEquals(0, starts + hermesTools)
+        capture("device-dark")
+    }
+
+    @Test fun changingBotsDuringLiveVoiceRequiresConfirmation() {
+        mount()
+        rule.runOnIdle { companion = listening() }
+        rule.onNodeWithTag("backend.bot.coder").performClick()
+        rule.onNodeWithText("End voice to switch conversations?").assertIsDisplayed()
+        assertNull(coordinator.state.value.thread)
+        rule.onNodeWithText("Stay here").performClick()
+        assertEquals(0, stops)
+        assertTrue(companion.isVoiceStreamActive)
+        rule.onNodeWithTag("backend.bot.coder").performClick()
+        rule.onNodeWithText("End voice and switch").performClick()
+        rule.waitUntil(5_000) { coordinator.state.value.thread?.botId == coder.id }
+        assertEquals(1, stops)
+        assertFalse(companion.isVoiceStreamActive)
+        assertTrue(coordinator.state.value.visible)
+    }
+
+    @Test fun switchingAgentFromChatKeepsCallUntilConfirmed() {
+        mount()
+        rule.onNodeWithTag("backend.bot.knight").performClick()
+        rule.waitUntil(5_000) { coordinator.state.value.thread != null && !coordinator.state.value.loadingHistory }
+        rule.runOnIdle { companion = listening() }
+        rule.onNodeWithTag("context.agent").performClick()
+        rule.onNodeWithTag("nav.profile.sheet.coder").performClick()
+        rule.onNodeWithText("End voice to switch conversations?").assertIsDisplayed()
+        assertEquals(knight.id, coordinator.state.value.thread?.botId)
+        assertEquals(0, stops)
+        rule.onNodeWithText("End voice and switch").performClick()
+        rule.waitUntil(5_000) { coordinator.state.value.thread?.botId == coder.id }
+        assertEquals(1, stops)
+    }
+
+    @Test fun liveChatDockSharesComposerInsetsAndRealAudioCallbacks() {
+        mount()
+        rule.onNodeWithTag("backend.bot.knight").performClick()
+        rule.waitUntil(5_000) { coordinator.state.value.thread != null && !coordinator.state.value.loadingHistory }
+        rule.runOnIdle { companion = listening() }
+        rule.onNodeWithTag("voice.stage").assertIsDisplayed()
+        rule.onNodeWithTag("nav.voice").assertDoesNotExist()
+        val density = rule.activity.resources.displayMetrics.density
+        val navigationBottom = (24 * density).toInt()
+        val keyboardBottom = (240 * density).toInt()
+        fun insets(ime: Int) {
+            rule.runOnIdle {
+                androidx.core.view.ViewCompat.dispatchApplyWindowInsets(insetView,
+                    androidx.core.view.WindowInsetsCompat.Builder()
+                        .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), androidx.core.graphics.Insets.of(0, 0, 0, navigationBottom))
+                        .setVisible(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), true)
+                        .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, ime))
+                        .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), ime > 0).build())
+            }
+            rule.waitForIdle()
+        }
+        insets(0)
+        val workspace = rule.onNodeWithTag("backend.workspace").fetchSemanticsNode().boundsInRoot
+        val dock = rule.onNodeWithTag("voice.stage").fetchSemanticsNode().boundsInRoot
+        assertTrue(dock.bottom <= workspace.bottom - navigationBottom)
+        val composer = rule.onNodeWithTag("chat.composer").fetchSemanticsNode().boundsInRoot
+        assertEquals(workspace.bottom, composer.bottom, 1f)
+        capture("chat-dock-dark")
+        insets(keyboardBottom)
+        val keyboardDock = rule.onNodeWithTag("voice.stage").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals("IME replaces rather than adds the navigation inset", (keyboardBottom - navigationBottom).toFloat(), dock.bottom - keyboardDock.bottom, 1f)
+        capture("chat-dock-ime-dark")
+        insets(0)
+        rule.onNodeWithTag("chat.voice").performClick()
+        assertEquals(1, dictations)
+        rule.onNodeWithTag("voice.stage.open").performClick()
+        rule.onNodeWithText("Voice · Knight live session").assertIsDisplayed()
+        assertEquals("Opening an active call must not toggle it off", 0, starts)
+        rule.onNodeWithContentDescription("Close voice controls").performClick()
+        rule.onNodeWithContentDescription("Read answer aloud").performClick()
+        assertEquals(1, reads)
+        rule.onNodeWithTag("voice.stage").assertDoesNotExist()
+        rule.onNodeWithText("Voice ended so this message can be read aloud.").assertIsDisplayed()
+        capture("chat-read-aloud-notice-dark")
+    }
+
+    private fun theme(dark: Boolean) = if (dark) "dark" else "light"
+    private fun capture(name: String) {
+        rule.waitForIdle()
+        val decor = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+        rule.runOnIdle {
+            val roots = android.view.inspector.WindowInspector.getGlobalWindowViews().filter { it.isShown && it.width > 0 }
+            if (roots.isEmpty()) decor.draw(Canvas(bitmap)) else roots.forEach { it.draw(Canvas(bitmap)) }
+        }
+        File("build/reports/studio-voice/$name.png").apply { parentFile?.mkdirs() }.outputStream().use {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        bitmap.recycle()
+    }
+
+    private inner class FixtureBackend : AgentBackend {
+        override val connection get() = this@StudioVoiceRenderTest.connection
+        override suspend fun connect() = AgentHandshake("Fixture host", AgentCapabilities(voice = true))
+        override suspend fun bots() = listOf(knight, coder)
+        override suspend fun threads(bot: AgentBot) = listOf(AgentThread("session-${bot.agent}", bot.id, bot.name))
+        override suspend fun open(bot: AgentBot) = threads(bot).single()
+        override suspend fun history(thread: AgentThread) = listOf(ChatMessage("answer", MessageRole.ASSISTANT, "A live host answer."))
+        override fun send(thread: AgentThread, text: String, operation: String) = emptyFlow<app.companion.backend.AgentEvent>()
+        override suspend fun interrupt(thread: AgentThread) = Unit
+        override suspend fun approve(thread: AgentThread, request: String, decision: String) = Unit
+        override fun close() = Unit
+    }
+}

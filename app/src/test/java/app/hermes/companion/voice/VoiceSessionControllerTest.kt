@@ -6,6 +6,7 @@ import app.hermes.companion.model.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
@@ -20,6 +21,21 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31], application = Application::class)
 class VoiceSessionControllerTest {
+    @Test fun readingAloudEndsTheActiveCallAndRetainsTheVisibleReason() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            endVoiceForReadAloud(f.voice.isActive, f.voice::stopStream) { notice ->
+                f.state.update { it.copy(voiceNotice = notice) }
+            }
+
+            assertFalse(f.voice.isActive)
+            assertEquals(VoiceStreamState.IDLE, f.state.value.voiceStreamState)
+            assertFalse(f.state.value.voiceMicrophoneReady)
+            assertEquals("Voice ended so this message can be read aloud.", f.state.value.voiceNotice)
+            assertNull(f.state.value.readAloudMessageId)
+        }
+    }
+
     @Test fun muteDuringConnectionSetupAppliesBeforeTheFirstCaptureFrame() = runBlocking {
         Fixture(settingsDelay = 200).use { f ->
             f.voice.start()
