@@ -420,12 +420,32 @@ class ChatSessionManager(
         if (_state.value.streaming) return
         if (!RewindPolicy.canTarget(message)) return
         _state.update {
-            it.copy(rewindTargetId = message.id, draft = message.text, error = null)
+            // Switching from one edit target to another keeps the draft parked by the first.
+            val parked = if (it.rewindTargetId != null) it.rewindDraftBackup.orEmpty() else it.draft
+            it.copy(rewindTargetId = message.id, rewindDraftBackup = parked, draft = message.text, error = null)
         }
     }
 
     fun cancelRewind() {
-        _state.update { it.copy(rewindTargetId = null) }
+        _state.update {
+            if (it.rewindTargetId == null) it
+            else it.copy(rewindTargetId = null, draft = it.rewindDraftBackup ?: it.draft, rewindDraftBackup = null)
+        }
+    }
+
+    /**
+     * Regenerate the latest answer: rewind to the last operator turn and resubmit its text. Uses
+     * the same host truncate as an edit, but never borrows or clears the composer draft.
+     */
+    fun regenerate() {
+        val st = _state.value
+        if (st.streaming || st.submitting || st.creatingThread || st.inRoom) return
+        val target = RewindPolicy.regenerateTarget(st.messages) ?: return
+        val origin = st.origin ?: return fail("not connected")
+        val session = st.openSession ?: return fail("no open thread")
+        val profile = st.activeProfileId ?: return fail("no profile")
+        if (DraftThread.isDraft(session)) return fail("no open thread")
+        sendRewind(origin, session, profile, target.id, target.text, regenerate = true)
     }
 
     /** Surface a blocked send instead of swallowing it — the composer keeps the draft. */
@@ -540,6 +560,7 @@ class ChatSessionManager(
         profile: String,
         targetId: String,
         text: String,
+        regenerate: Boolean = false,
     ) {
         val rowId = RewindPolicy.durableRowId(targetId)
         if (rowId == null) {
@@ -565,9 +586,11 @@ class ChatSessionManager(
             try {
                 _state.update {
                     it.copy(
-                        draft = "",
+                        // An edit hands the composer back to the draft it parked; regenerate never took it.
+                        draft = if (regenerate) it.draft else it.rewindDraftBackup.orEmpty(),
+                        rewindDraftBackup = if (regenerate) it.rewindDraftBackup else null,
                         error = null,
-                        rewindTargetId = null,
+                        rewindTargetId = if (regenerate) it.rewindTargetId else null,
                         streaming = true,
                         streamingSessionId = session.id,
                         messages = kept + user,
@@ -615,7 +638,7 @@ class ChatSessionManager(
                         }
                     }
                 }
-                _state.update { if (!it.shows(origin, profile, session.id)) it else it.copy(streaming = false, error = t.toMonoError(), draft = it.draft.ifBlank { text }) }
+                _state.update { if (!it.shows(origin, profile, session.id)) it else it.copy(streaming = false, error = t.toMonoError(), draft = if (regenerate) it.draft else it.draft.ifBlank { text }) }
             } finally {
                 if (_state.value.owns(origin, profile)) clearStreamingMarker(session.id)
                 outboxMutex.unlock()

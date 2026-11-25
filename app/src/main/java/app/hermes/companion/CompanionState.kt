@@ -141,6 +141,8 @@ data class CompanionState(
     val historyHasMore: Boolean = false,
     val historyLoading: Boolean = false,
     val rewindTargetId: String? = null,
+    /** The operator's own draft, parked while an earlier turn is edited; restored on cancel or send. */
+    val rewindDraftBackup: String? = null,
     val gatewayHello: GatewayHello? = null,
     val status: DashboardStatus? = null,
     val hud: GatewayHud = GatewayHud(),

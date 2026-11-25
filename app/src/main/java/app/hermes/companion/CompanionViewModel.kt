@@ -989,6 +989,7 @@ class CompanionViewModel(
     fun cancelDelete() = chat.cancelDelete()
     fun beginRewind(message: ChatMessage) = chat.beginRewind(message)
     fun cancelRewind() = chat.cancelRewind()
+    fun regenerate() = chat.regenerate()
     fun send() {
         if (attachmentStager.isPreparingCurrent()) { noteError("Wait for attachment preparation to finish."); return }
         if (_state.value.inRoom) rooms.post()
