@@ -107,8 +107,8 @@ class CompanionViewModel(
         { id -> _state.update { it.withReadAloudPlayback(id) } },
         { error -> noteError(error) }, { action -> runtime.mainExecutor.execute(action) })
     private var readAloudConversationEpoch = 0L
-    private var readAloudHandoffJob: Job? = null
     private val voiceStream = runtime.voiceController ?: VoiceSessionController(runtime, _state, chat).also { runtime.voiceController = it }
+    private val readAloudHandoff = ReadAloudHandoff(viewModelScope, _state, voiceStream::awaitReleased)
 
     private fun transport(st: CompanionState): StreamingSpeechTransport {
         val origin = st.origin ?: error("Connect to use host speech")
@@ -192,34 +192,35 @@ class CompanionViewModel(
         val snapshot = _state.value
         if (snapshot.messages.none { it.id == message.id && it.text == message.text }) return
         val epoch = chat.conversationEpoch
-        playMessageAloud(message) {
+        playMessageAloud(message, onRetry = { readMessageAloud(message) }) { voiceActive ->
             classicReadAloudStillCurrent(message, snapshot, _state.value, epoch, chat.conversationEpoch,
-                voiceStream.isActive)
+                voiceActive)
         }
     }
 
-    private fun playMessageAloud(message: ChatMessage, isStillCurrent: () -> Boolean) {
+    private fun playMessageAloud(
+        message: ChatMessage,
+        voiceWasActive: Boolean = voiceStream.isActive,
+        onRetry: () -> Unit,
+        isStillCurrent: (Boolean) -> Boolean,
+    ) {
         // A second tap must not bypass the pending release now that voice is inactive.
-        if (readAloudHandoffJob?.isActive == true) return
+        if (readAloudHandoff.showPendingIfActive()) return
         if (_state.value.readAloudMessageId == message.id) { readAloud.stop(); return }
         if (message.streaming || message.reasoning || message.text.isBlank()) return
         cancelDictation()
-        val voiceActive = voiceStream.isActive
-        endVoiceForReadAloud(voiceActive, voiceStream::stopStream) { notice ->
-            _state.update { it.copy(voiceNotice = notice) }
-        }
         val snapshot = _state.value
         val play = {
             readAloudConversationEpoch = chat.conversationEpoch
             readAloud.play(message.id, message.text) { cb -> speechOutput(snapshot, cb) }
         }
-        if (!voiceActive) { if (isStillCurrent()) play(); return }
-        readAloudHandoffJob = viewModelScope.launch {
-            playAfterVoiceRelease(voiceStream::awaitReleased, isCurrent = isStillCurrent, play = play)
-        }
+        readAloudHandoff.start(message.id, voiceWasActive, voiceStream::stopStream,
+            isCurrent = { isStillCurrent(voiceStream.isActive) }, play = play, onRetry = onRetry,
+            canRetry = { isStillCurrent(false) })
     }
 
-    fun dismissVoiceNotice() { _state.update { it.copy(voiceNotice = null) } }
+    fun dismissVoiceNotice() = readAloudHandoff.dismissNotice()
+    fun retryReadAloud() = readAloudHandoff.retry()
 
     private val host = HostToolsController(clients, operatorCreds, _state, viewModelScope) { origin -> connect(origin) }
     private val sync = SyncManager(clients, cache, sticky, operatorCreds, runtime, chat, _state, viewModelScope)
@@ -272,7 +273,7 @@ class CompanionViewModel(
         if (OriginPolicy.canonicalize(_state.value.originInput) == origin) connectJob?.cancel()
         if (_state.value.origin?.let(OriginPolicy::canonicalize) != origin) return
         studioAudioJob?.cancel()
-        readAloudHandoffJob?.cancel()
+        readAloudHandoff.cancel()
         profileJob?.cancel(); sessionsJob?.cancel()
         stopVoiceStream(clearError = false)
         sync.stopAll(); chat.cancelAll()
@@ -298,11 +299,15 @@ class CompanionViewModel(
     fun readStudioMessageAloud(message: ChatMessage) {
         val workspace = backendWorkspace.state.value
         if (workspace.sample || workspace.messages.none { it.id == message.id && it.text == message.text }) return
+        if (readAloudHandoff.showPendingIfActive()) return
         if (studioAudioJob?.isActive == true) return
+        // openSession/selectProfile in preparation can stop a live classic call.
+        val voiceWasActive = voiceStream.isActive
         prepareStudioAudio { target ->
             if (target.stillSelected(backendWorkspace.state.value) &&
-                backendWorkspace.state.value.messages.any { it.id == message.id && it.text == message.text }) playMessageAloud(message) {
-                studioReadAloudStillCurrent(message, target, backendWorkspace.state.value, voiceStream.isActive)
+                backendWorkspace.state.value.messages.any { it.id == message.id && it.text == message.text })
+                playMessageAloud(message, voiceWasActive, onRetry = { readStudioMessageAloud(message) }) { voiceActive ->
+                studioReadAloudStillCurrent(message, target, backendWorkspace.state.value, voiceActive)
             }
         }
     }
@@ -866,7 +871,8 @@ class CompanionViewModel(
             _state.update { it.copy(error = "Connect and select a conversation before starting voice") }
             return
         }
-        _state.update { it.copy(error = null, voiceNotice = null) }
+        readAloudHandoff.dismissNotice()
+        _state.update { it.copy(error = null) }
         if (voiceStream.isActive) { voiceStream.stopStream(); return }
         cancelDictation(); readAloud.stop()
         try { VoiceCallService.start(runtime) }

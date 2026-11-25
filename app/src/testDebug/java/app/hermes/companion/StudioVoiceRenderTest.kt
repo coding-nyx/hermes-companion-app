@@ -39,6 +39,8 @@ class StudioVoiceRenderTest {
     private var hermesTools = 0
     private var dictations = 0
     private var reads = 0
+    private var readRetries = 0
+    private var noticeDismissals = 0
     private var endVoiceOnDispose = false
     private lateinit var insetView: android.view.View
     private val connection = AgentConnection.create(AgentRuntime.HERMES, "http://127.0.0.1:8787", "Fixture host")
@@ -81,7 +83,9 @@ class StudioVoiceRenderTest {
                         check(!sample); reads++
                         companion = companion.copy(voiceStreamState = VoiceStreamState.IDLE,
                             voiceNotice = "Voice ended so this message can be read aloud.")
-                    })
+                    },
+                    onDismissVoiceNotice = ::dismissNotice,
+                    onRetryReadAloud = ::retryReadAloud)
             }
         }
         rule.waitUntil(5_000) { coordinator.state.value.connection != null && !coordinator.state.value.connecting }
@@ -135,19 +139,64 @@ class StudioVoiceRenderTest {
         rule.onNodeWithTag("voice.controls").assertDoesNotExist()
     }
 
-    private fun mountClassic() {
+    private fun mountClassic(dark: Boolean = true, scale: Float = 1f, openControls: Boolean = true) {
+        org.robolectric.RuntimeEnvironment.setFontScale(scale)
         companion = listening()
         rule.activity.actionBar?.hide()
         restoration.setContent {
             EndVoiceDuringRecreation()
-            CompanionTheme {
+            CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
                 CompanionShell(companion, onOriginChange = {}, onConnect = {}, onSelectProfile = {},
                     onTab = {}, onOpenSession = {}, onNewThread = {}, onCloseChat = {},
-                    onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, imeVisible = false)
+                    onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, imeVisible = false,
+                    onDismissVoiceNotice = ::dismissNotice, onRetryReadAloud = ::retryReadAloud)
             }
         }
-        rule.onNodeWithTag("voice.stage.open").performClick()
-        rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+        if (openControls) {
+            rule.onNodeWithTag("voice.stage.open").performClick()
+            rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+        }
+    }
+
+    private fun dismissNotice() {
+        noticeDismissals++
+        companion = companion.copy(voiceNotice = null, voiceNoticeRetryAvailable = false)
+    }
+
+    private fun retryReadAloud() {
+        readRetries++
+        companion = companion.copy(voiceNotice = "Starting Read aloud…", voiceNoticeRetryAvailable = false)
+    }
+
+    @Test fun studioReadAloudFailureDark() = readAloudFailure(studio = true, dark = true)
+    @Test fun studioReadAloudFailureLight() = readAloudFailure(studio = true, dark = false)
+    @Test fun studioReadAloudFailureLargeDark() = readAloudFailure(studio = true, dark = true, scale = 1.5f)
+    @Test fun studioReadAloudFailureLargeLight() = readAloudFailure(studio = true, dark = false, scale = 1.5f)
+    @Test fun classicReadAloudFailureDark() = readAloudFailure(studio = false, dark = true)
+    @Test fun classicReadAloudFailureLight() = readAloudFailure(studio = false, dark = false)
+    @Test fun classicReadAloudFailureLargeDark() = readAloudFailure(studio = false, dark = true, scale = 1.5f)
+    @Test fun classicReadAloudFailureLargeLight() = readAloudFailure(studio = false, dark = false, scale = 1.5f)
+
+    private fun readAloudFailure(studio: Boolean, dark: Boolean, scale: Float = 1f) {
+        if (studio) mount(dark, scale) else mountClassic(dark, scale, openControls = false)
+        rule.runOnIdle {
+            companion = companion.copy(voiceStreamState = VoiceStreamState.IDLE,
+                voiceNotice = "Couldn't start Read aloud", voiceNoticeRetryAvailable = true)
+        }
+        rule.onNodeWithTag("voice.notice").assertIsDisplayed()
+        rule.onNodeWithText("Couldn't start Read aloud").assertIsDisplayed()
+        listOf("Retry", "Dismiss").forEach { label ->
+            rule.onNodeWithText(label).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
+        capture("${if (studio) "studio" else "classic"}-read-aloud-retry-${theme(dark)}-fs${(scale * 100).toInt()}")
+        rule.onNodeWithText("Retry").performClick()
+        assertEquals(1, readRetries)
+        rule.onNodeWithText("Starting Read aloud…").assertIsDisplayed()
+        rule.onNodeWithText("Retry").assertDoesNotExist()
+        rule.onNodeWithText("Dismiss").performClick()
+        assertEquals(1, noticeDismissals)
+        rule.onNodeWithTag("voice.notice").assertDoesNotExist()
+        assertEquals(0, starts + reads)
     }
 
     @Test fun classicVoiceSheetRestoresWhileCallIsActive() {

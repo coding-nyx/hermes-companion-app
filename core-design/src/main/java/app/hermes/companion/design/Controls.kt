@@ -194,7 +194,7 @@ fun ToggleRow(
 }
 
 /**
- * Error / warning banner under the header. One line, mono, optional DISMISS.
+ * Error / warning banner under the header, with optional actions and wrapping text.
  * Every tab that has no error slot of its own renders host failures here instead of swallowing them.
  */
 @Composable
@@ -204,8 +204,25 @@ fun StatusStrip(
     tone: Color = CompanionColor.Danger,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(CompanionSpace.RadiusSmall)
+    // Two actions get their own line so long notices and large text can reflow.
+    if (secondaryActionLabel != null && onSecondaryAction != null) {
+        Column(modifier.fillMaxWidth().clip(shape)
+            .drawBehind { drawLine(tone, Offset(0f, 0f), Offset(0f, size.height), 2.dp.toPx()) }
+            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm)) {
+            Text(text, style = CompanionType.Caption.copy(color = tone))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md)) {
+                if (actionLabel != null && onAction != null) {
+                    StatusStripAction(actionLabel, onAction, Modifier.weight(1f))
+                }
+                StatusStripAction(secondaryActionLabel, onSecondaryAction, Modifier.weight(1f))
+            }
+        }
+        return
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -221,16 +238,17 @@ fun StatusStrip(
             modifier = Modifier.weight(1f),
         )
         if (actionLabel != null && onAction != null) {
-            Text(
-                text = actionLabel,
-                style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clickable(role = Role.Button, onClick = onAction)
-                    .padding(vertical = 12.dp, horizontal = 4.dp),
-            )
+            StatusStripAction(actionLabel, onAction)
         }
     }
+}
+
+@Composable
+private fun StatusStripAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Text(label, style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
+        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 4.dp))
 }
 
 /**

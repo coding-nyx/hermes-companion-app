@@ -317,7 +317,8 @@ class MainActivity : FragmentActivity() {
                     },
                     onCancelDictation = { vm.cancelDictation() },
                     onReadAloud = vm::readStudioMessageAloud,
-                    onDismissVoiceNotice = vm::dismissVoiceNotice)
+                    onDismissVoiceNotice = vm::dismissVoiceNotice,
+                    onRetryReadAloud = vm::retryReadAloud)
                 else CompanionShell(
                     state = state,
                     onOriginChange = vm::onOriginChange,
@@ -349,6 +350,7 @@ class MainActivity : FragmentActivity() {
                     onToggleArchived = vm::setShowArchived,
                     onDismissError = { vm.noteError(null) },
                     onDismissVoiceNotice = vm::dismissVoiceNotice,
+                    onRetryReadAloud = vm::retryReadAloud,
                     onRequestDelete = vm::requestDelete,
                     onConfirmDelete = vm::confirmDelete,
                     onCancelDelete = vm::cancelDelete,

@@ -36,6 +36,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     onCancelDictation: () -> Unit = {},
     onReadAloud: (ChatMessage) -> Unit = {},
     onDismissVoiceNotice: () -> Unit = {},
+    onRetryReadAloud: () -> Unit = {},
 ) {
     var editor by remember(state.connection?.owner) { mutableStateOf<String?>(null) }
     var options by remember { mutableStateOf(false) }
@@ -130,6 +131,8 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         if (!state.sample) {
             companionState.voiceNotice?.let { notice ->
                 StatusStrip(notice, tone = CompanionColor.Signal, actionLabel = "Dismiss", onAction = onDismissVoiceNotice,
+                    secondaryActionLabel = if (companionState.voiceNoticeRetryAvailable) "Retry" else null,
+                    onSecondaryAction = onRetryReadAloud,
                     modifier = Modifier.padding(horizontal = CompanionSpace.Page).testTag("voice.notice")
                         .semantics { liveRegion = LiveRegionMode.Polite })
             }

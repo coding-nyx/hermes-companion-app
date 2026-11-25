@@ -253,6 +253,7 @@ fun CompanionShell(
     imeVisible: Boolean = WindowInsets.isImeVisible,
     onExploreSample: () -> Unit = onBackendConnections,
     onDismissVoiceNotice: () -> Unit = {},
+    onRetryReadAloud: () -> Unit = {},
 ) {
     if (state.origin == null) {
         // Parent takes the status bar so ConnectScreen's own inset padding doesn't double under the strip.
@@ -472,6 +473,8 @@ fun CompanionShell(
                 tone = CompanionColor.Signal,
                 actionLabel = "Dismiss",
                 onAction = onDismissVoiceNotice,
+                secondaryActionLabel = if (state.voiceNoticeRetryAvailable) "Retry" else null,
+                onSecondaryAction = onRetryReadAloud,
                 modifier = Modifier.testTag("voice.notice"),
             )
             Hairline()

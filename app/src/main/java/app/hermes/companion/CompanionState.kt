@@ -201,8 +201,10 @@ data class CompanionState(
     val voiceSpeaker: Boolean = true,
     val speechBackend: app.hermes.companion.model.SpeechBackend = app.hermes.companion.model.SpeechBackend.HOST,
     val readAloudMessageId: String? = null,
+    val readAloudPendingMessageId: String? = null,
     /** Operator-visible explanation when reading a message ends the live call. */
     val voiceNotice: String? = null,
+    val voiceNoticeRetryAvailable: Boolean = false,
     val nativeVoiceStatus: NativeVoiceStatus? = null,
     val hostVoiceSettings: app.hermes.companion.model.HostVoiceSettings? = null,
     val voiceSettingsLoading: Boolean = false,
@@ -287,6 +289,7 @@ data class CompanionState(
         relayHealth = null, connectionModeBusy = false, connectionModeError = null,
         nativeVoiceStatus = null,
         voiceNotice = null,
+        voiceNoticeRetryAvailable = false,
         rooms = emptyList(),
         roomsLoading = false,
         roomsError = null,
