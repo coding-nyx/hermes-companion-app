@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -310,7 +311,7 @@ fun CompanionShell(
         var composerSection by remember { mutableStateOf(app.hermes.companion.settings.ComposerSettingsSection.MODEL) }
         var showSessionSheet by remember(state.openSessionId) { mutableStateOf(false) }
         var showMoreSheet by rememberSaveable { mutableStateOf(false) }
-        var showVoiceControls by remember { mutableStateOf(false) }
+        var showVoiceControls by key(state.origin) { rememberSaveable { mutableStateOf(false) } }
         var showVoiceStart by remember { mutableStateOf(false) }
         var pendingVoiceChange by remember { mutableStateOf<(() -> Unit)?>(null) }
         val openVoice: () -> Unit = {

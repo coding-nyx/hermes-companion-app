@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import app.companion.backend.*
@@ -27,6 +28,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StudioVoiceRenderTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val restoration by lazy { StateRestorationTester(rule) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var coordinator: BackendCoordinator
     private var companion by mutableStateOf(CompanionState())
@@ -37,6 +39,7 @@ class StudioVoiceRenderTest {
     private var hermesTools = 0
     private var dictations = 0
     private var reads = 0
+    private var endVoiceOnDispose = false
     private lateinit var insetView: android.view.View
     private val connection = AgentConnection.create(AgentRuntime.HERMES, "http://127.0.0.1:8787", "Fixture host")
     private val knight = AgentBot("knight", "Knight", agent = "knight")
@@ -52,7 +55,8 @@ class StudioVoiceRenderTest {
         activeProfileId = "knight", voiceSessionTitle = "Knight live session", voiceStreamState = VoiceStreamState.LISTENING,
         voiceMicrophoneReady = true, voiceSpeaker = true)
 
-    private fun mount(dark: Boolean = true, scale: Float = 1f, sample: Boolean = false) {
+    private fun mount(dark: Boolean = true, scale: Float = 1f, sample: Boolean = false,
+        workspaceState: (BackendWorkspaceState) -> BackendWorkspaceState = { it }) {
         org.robolectric.RuntimeEnvironment.setFontScale(scale)
         rule.activity.actionBar?.hide()
         coordinator = BackendCoordinator(scope, PrototypeTestStore(), BackendFactory { _, _, _ ->
@@ -60,11 +64,12 @@ class StudioVoiceRenderTest {
             FixtureBackend()
         })
         if (sample) coordinator.sample() else coordinator.openConnection(connection)
-        rule.setContent {
+        restoration.setContent {
+            EndVoiceDuringRecreation()
             insetView = androidx.compose.ui.platform.LocalView.current
             val state by coordinator.state.collectAsState()
             CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
-                BackendWorkspaceScreen(state, coordinator, {}, { hermesTools++ },
+                BackendWorkspaceScreen(workspaceState(state), coordinator, {}, { hermesTools++ },
                     companionState = companion,
                     onStartOrOpenVoice = { check(!sample); starts++; companion = listening() },
                     onToggleVoiceMicrophone = { check(!sample); mutes++; companion = companion.copy(voiceMicrophoneMuted = !companion.voiceMicrophoneMuted) },
@@ -80,6 +85,91 @@ class StudioVoiceRenderTest {
             }
         }
         rule.waitUntil(5_000) { coordinator.state.value.connection != null && !coordinator.state.value.connecting }
+    }
+
+    @Composable private fun EndVoiceDuringRecreation() {
+        DisposableEffect(Unit) {
+            onDispose {
+                // The call can end while recreation has removed the UI but kept its saved state.
+                if (endVoiceOnDispose) companion = companion.copy(voiceStreamState = VoiceStreamState.IDLE)
+            }
+        }
+    }
+
+    @Test fun liveVoiceSheetRestoresInDarkTheme() = restoreVoiceSheet(dark = true)
+    @Test fun liveVoiceSheetRestoresWithLargeTextInLightTheme() = restoreVoiceSheet(dark = false, scale = 1.5f)
+    private fun restoreVoiceSheet(dark: Boolean, scale: Float = 1f) {
+        mount(dark, scale)
+        rule.onNodeWithTag("nav.voice").performClick()
+        rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+        rule.onNodeWithText("Voice · Knight live session").assertIsDisplayed()
+        assertEquals("Restoring controls must not start or stop audio", 1, starts)
+        assertEquals(0, stops)
+    }
+
+    @Test fun liveVoiceSheetDoesNotReopenIfCallEndsDuringRestoration() {
+        mount()
+        rule.onNodeWithTag("nav.voice").performClick()
+        rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+        rule.runOnIdle { endVoiceOnDispose = true }
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("voice.controls").assertDoesNotExist()
+        rule.onNodeWithTag("voice.stage").assertDoesNotExist()
+        // Clear the restored flag too, so a later call cannot reopen the old sheet.
+        rule.runOnIdle { companion = listening() }
+        rule.onNodeWithTag("voice.controls").assertDoesNotExist()
+        assertEquals(1, starts)
+        assertEquals(0, stops)
+    }
+
+    @Test fun liveVoiceSheetResetsWhenConnectionOwnerChanges() {
+        var selectedConnection by mutableStateOf(connection)
+        mount(workspaceState = { it.copy(connection = selectedConnection) })
+        rule.onNodeWithTag("nav.voice").performClick()
+        rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+        // Keep the origin and live stream unchanged, isolating the owner-key reset.
+        rule.runOnIdle { selectedConnection = connection.copy(id = "other-owner") }
+        rule.onNodeWithTag("voice.stage").assertIsDisplayed()
+        rule.onNodeWithTag("voice.controls").assertDoesNotExist()
+    }
+
+    private fun mountClassic() {
+        companion = listening()
+        rule.activity.actionBar?.hide()
+        restoration.setContent {
+            EndVoiceDuringRecreation()
+            CompanionTheme {
+                CompanionShell(companion, onOriginChange = {}, onConnect = {}, onSelectProfile = {},
+                    onTab = {}, onOpenSession = {}, onNewThread = {}, onCloseChat = {},
+                    onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, imeVisible = false)
+            }
+        }
+        rule.onNodeWithTag("voice.stage.open").performClick()
+        rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+    }
+
+    @Test fun classicVoiceSheetRestoresWhileCallIsActive() {
+        mountClassic()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+    }
+
+    @Test fun classicVoiceSheetDoesNotReopenIfCallEndsDuringRestoration() {
+        mountClassic()
+        rule.runOnIdle { endVoiceOnDispose = true }
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithTag("voice.controls").assertDoesNotExist()
+        rule.runOnIdle { companion = listening() }
+        rule.onNodeWithTag("voice.controls").assertDoesNotExist()
+    }
+
+    @Test fun classicVoiceSheetResetsWhenOriginChanges() {
+        mountClassic()
+        rule.runOnIdle { companion = companion.copy(origin = "http://127.0.0.1:8788") }
+        rule.onNodeWithTag("voice.stage").assertIsDisplayed()
+        rule.onNodeWithTag("voice.controls").assertDoesNotExist()
     }
 
     @Test fun liveVoiceLight() = voice(false)

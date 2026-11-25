@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
@@ -46,7 +47,8 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     var demoMicMuted by remember { mutableStateOf(false) }
     var demoSpeaker by remember { mutableStateOf(true) }
     var sampleInfo by remember { mutableStateOf<String?>(null) }
-    var showVoiceControls by remember(state.connection?.owner) { mutableStateOf(false) }
+    // Scope the saved flag to this owner, including restoration into another connection.
+    var showVoiceControls by key(state.connection?.owner) { rememberSaveable { mutableStateOf(false) } }
     var pendingVoiceChange by remember { mutableStateOf<(() -> Unit)?>(null) }
     val liveVoice = !state.sample && state.connection?.runtime == AgentRuntime.HERMES && state.capabilities.voice
     val voiceActive = liveVoice && companionState.isVoiceStreamActive &&
