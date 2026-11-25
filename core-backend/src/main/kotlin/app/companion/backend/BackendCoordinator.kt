@@ -28,7 +28,15 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
     private var connectionEpoch=0L
     private var selectionEpoch=0L
     private var work: Job?=null
-    private var turn: Job?=null
+    /**
+     * Turns are keyed by thread and outlive navigation: leaving a chat keeps collecting into the
+     * stored history, so returning shows the finished answer. Only Stop, delete or retiring the
+     * connection cancels one. Every write stays fenced by [connectionEpoch].
+     */
+    private val turns=mutableMapOf<String,Job>()
+    private val parkedApprovals=mutableMapOf<String,ApprovalPrompt>()
+    private fun running(threadId: String)=synchronized(turns) { turns[threadId]?.isActive==true }
+    private fun shows(epoch: Long,threadId: String)=epoch==connectionEpoch && state.value.thread?.id==threadId
     fun show() { mutable.update { it.copy(visible=true,connections=store.connections()) } }
     fun restore(): Boolean {
         val saved=store.connections().find { it.owner==store.active() } ?: return false
@@ -42,7 +50,7 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
     fun password(value: String) { mutable.update { it.copy(password=value) } }
     fun username(value: String) { mutable.update { it.copy(username=value) } }
     fun section(value: String) {
-        if(state.value.thread!=null) { selectionEpoch++;work?.cancel();turn?.cancel();mutable.update { it.copy(thread=null,busy=false,approval=null) } }
+        if(state.value.thread!=null) { selectionEpoch++;work?.cancel();mutable.update { it.copy(thread=null,busy=false,approval=null) } }
         mutable.update { it.copy(section=value) }
         if(value=="Chats") {
             val api=backend ?: return; val epoch=connectionEpoch; val bots=state.value.bots
@@ -92,13 +100,17 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
     fun open(bot: AgentBot) {
         val api=backend ?: return; val connection=state.value.connection ?: return
         selectionEpoch++; val selection=selectionEpoch; val epoch=connectionEpoch
-        turn?.cancel(); work?.cancel()
+        work?.cancel()
         mutable.update { it.copy(selectedBotId=bot.id.takeUnless { bot.group },busy=false,approval=null,error=null,loadingHistory=true) }
         work=scope.launch {
             try {
                 val thread=api.open(bot)
                 if(epoch!=connectionEpoch || selection!=selectionEpoch) return@launch
-                mutable.update { it.copy(thread=thread,selectedBotId=thread.botId.takeUnless { thread.group },messages=store.history(connection.owner,thread.id),draft=store.draft(connection.owner,thread.id),uncertain=store.pending(connection.owner,thread.id)!=null) }
+                val live=running(thread.id)
+                mutable.update { it.copy(thread=thread,selectedBotId=thread.botId.takeUnless { thread.group },messages=store.history(connection.owner,thread.id),draft=store.draft(connection.owner,thread.id),uncertain=store.pending(connection.owner,thread.id)!=null,
+                    busy=live,approval=if(live) parkedApprovals[thread.id] else null) }
+                // A turn still running in the background owns this thread's history until it ends.
+                if(live) return@launch
                 val fresh=api.history(thread)
                 val pending=store.pending(connection.owner,thread.id)
                 val history=fresh+store.history(connection.owner,thread.id).filter { it.id==pending && fresh.none { row->row.id==it.id } }
@@ -113,9 +125,12 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
     fun openThread(thread: AgentThread) {
         val api=backend ?: return; val connection=state.value.connection ?: return
         selectionEpoch++; val selection=selectionEpoch; val epoch=connectionEpoch
-        turn?.cancel(); work?.cancel()
+        work?.cancel()
+        val live=running(thread.id)
         mutable.update { it.copy(thread=thread,selectedBotId=thread.botId.takeUnless { thread.group },messages=store.history(connection.owner,thread.id),draft=store.draft(connection.owner,thread.id),
-            busy=false,approval=null,error=null,loadingHistory=true,uncertain=store.pending(connection.owner,thread.id)!=null) }
+            busy=live,approval=if(live) parkedApprovals[thread.id] else null,error=null,loadingHistory=!live,uncertain=store.pending(connection.owner,thread.id)!=null) }
+        // A turn still running in the background owns this thread's history until it ends.
+        if(live) return
         work=scope.launch { try {
             val fresh=api.history(thread)
                 val pending=store.pending(connection.owner,thread.id)
@@ -124,7 +139,8 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
         } catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(error=e.message) } }
             finally { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(loadingHistory=false) } } }
     }
-    fun back() { selectionEpoch++; work?.cancel(); turn?.cancel(); mutable.update { it.copy(thread=null,busy=false,approval=null,error=null,loadingHistory=false,section="Bots") }; refresh() }
+    /** Leaving a chat never cancels its turn; the turn keeps writing to the stored history. */
+    fun back() { selectionEpoch++; work?.cancel(); mutable.update { it.copy(thread=null,busy=false,approval=null,error=null,loadingHistory=false,section="Bots") }; refresh() }
     fun refresh() {
         val api=backend ?: return; val epoch=connectionEpoch
         scope.launch { try { val bots=api.bots(); if(epoch==connectionEpoch) mutable.update { it.copy(bots=bots,error=null,creationUncertain=false) } }
@@ -132,50 +148,83 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
     }
     fun send() {
         val st=state.value; val thread=st.thread ?: return; val connection=st.connection ?: return; val api=backend ?: return
-        val text=st.draft.trim(); if(st.busy || st.uncertain || st.loadingHistory || text.isEmpty()) return
+        val text=st.draft.trim(); if(st.busy || st.uncertain || st.loadingHistory || text.isEmpty() || running(thread.id)) return
         if(!st.capabilities.chat) { mutable.update { it.copy(error="This host did not grant chat access.") }; return }
-        val operation=UUID.randomUUID().toString(); val epoch=connectionEpoch; val selection=selectionEpoch
+        val operation=UUID.randomUUID().toString(); val epoch=connectionEpoch
         store.pending(connection.owner,thread.id,operation)
         val outgoing=ChatMessage(operation,MessageRole.USER,text,delivery=MessageDelivery.SENDING)
-        store.history(connection.owner,thread.id,st.messages+outgoing)
+        var history=st.messages+outgoing
+        store.history(connection.owner,thread.id,history)
         mutable.update { it.copy(busy=true,draft="",error=null,messages=it.messages+outgoing) }; store.draft(connection.owner,thread.id,"")
-        turn=scope.launch {
+        // Writes the turn's history to the store and, only while this thread is on screen, to the UI.
+        fun publish(update: (BackendWorkspaceState) -> BackendWorkspaceState = { it }) {
+            if(epoch!=connectionEpoch) return
+            store.history(connection.owner,thread.id,history)
+            if(shows(epoch,thread.id)) mutable.update { update(it.copy(messages=history)) }
+        }
+        val job=scope.launch(start=CoroutineStart.LAZY) {
             var admitted=false
             try {
                 api.send(thread,text,operation).collect { event ->
-                    if(epoch!=connectionEpoch || selection!=selectionEpoch) return@collect
+                    if(epoch!=connectionEpoch) return@collect
                     when(event) {
                         is AgentEvent.Message -> {
                             if(event.message.id==operation && event.message.delivery==MessageDelivery.SENT) { admitted=true; store.pending(connection.owner,thread.id,null) }
-                            mutable.update { current -> current.copy(messages=if(current.messages.any { it.id==event.message.id }) current.messages.map { if(it.id==event.message.id) event.message else it } else current.messages+event.message) }
+                            history=if(history.any { it.id==event.message.id }) history.map { if(it.id==event.message.id) event.message else it } else history+event.message
+                            publish()
                         }
-                        is AgentEvent.Approval -> mutable.update { it.copy(approval=event.prompt) }
-                        AgentEvent.Complete -> mutable.update { it.copy(busy=false,messages=it.messages.map { m -> m.copy(streaming=false) }) }
+                        is AgentEvent.Approval -> {
+                            parkedApprovals[thread.id]=event.prompt
+                            if(shows(epoch,thread.id)) mutable.update { it.copy(approval=event.prompt) }
+                        }
+                        AgentEvent.Complete -> {
+                            history=history.map { m -> m.copy(streaming=false,toolRunning=false) }
+                            parkedApprovals.remove(thread.id)
+                            publish { it.copy(busy=false) }
+                        }
                     }
-                    store.history(connection.owner,thread.id,state.value.messages)
                 }
-            } catch(e: CancellationException) { throw e }
-            catch(e: Exception) {
-                if(epoch==connectionEpoch && selection==selectionEpoch) {
+            } catch(e: CancellationException) {
+                // Stop (or delete) ends the turn; leave no row looking live in the saved history.
+                history=history.map { m -> m.copy(streaming=false,toolRunning=false) }
+                publish { it.copy(busy=false) }
+                throw e
+            } catch(e: Exception) {
+                if(epoch==connectionEpoch) {
                     val rejected=e is BackendRejected && !admitted
                     if(rejected) store.pending(connection.owner,thread.id,null)
-                    mutable.update { it.copy(error=e.message,busy=false,uncertain=!admitted && !rejected,
-                        messages=it.messages.map { m -> if(m.id==operation && !admitted) m.copy(delivery=if(rejected) MessageDelivery.FAILED else MessageDelivery.UNCERTAIN) else m.copy(streaming=false) }) }
-                    store.history(connection.owner,thread.id,state.value.messages)
+                    history=history.map { m -> if(m.id==operation && !admitted) m.copy(delivery=if(rejected) MessageDelivery.FAILED else MessageDelivery.UNCERTAIN) else m.copy(streaming=false,toolRunning=false) }
+                    publish { it.copy(error=e.message,busy=false,uncertain=!admitted && !rejected) }
                 }
-            } finally { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(busy=false) } }
+            } finally {
+                parkedApprovals.remove(thread.id)
+                val self=coroutineContext[Job]
+                synchronized(turns) { if(turns[thread.id]===self) turns.remove(thread.id) }
+                if(shows(epoch,thread.id)) mutable.update { it.copy(busy=false) }
+            }
         }
+        synchronized(turns) { turns[thread.id]=job }
+        job.start()
     }
+    /** Explicit Stop: ask the host to interrupt, then cancel this thread's turn. */
     fun interrupt() {
-        val st=state.value; val thread=st.thread ?: return; val api=backend ?: return; val epoch=connectionEpoch; val selection=selectionEpoch
-        scope.launch { try { api.interrupt(thread); if(epoch==connectionEpoch && selection==selectionEpoch) { turn?.cancel(); mutable.update { it.copy(busy=false,approval=null) } } }
-            catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(error=e.message) } } }
+        val st=state.value; val thread=st.thread ?: return; val api=backend ?: return; val epoch=connectionEpoch
+        scope.launch { try {
+                api.interrupt(thread)
+                if(epoch==connectionEpoch) {
+                    synchronized(turns) { turns[thread.id] }?.cancel()
+                    parkedApprovals.remove(thread.id)
+                    if(shows(epoch,thread.id)) mutable.update { it.copy(busy=false,approval=null) }
+                }
+            }
+            catch(e: CancellationException) { throw e } catch(e: Exception) { if(shows(epoch,thread.id)) mutable.update { it.copy(error=e.message) } } }
     }
     fun approve(choice: String) {
         val st=state.value; val thread=st.thread ?: return; val prompt=st.approval ?: return; val api=backend ?: return; val epoch=connectionEpoch; val selection=selectionEpoch
         if(st.approvalBusy) return
         mutable.update { it.copy(approvalBusy=true) }
-        scope.launch { try { api.approve(thread,prompt.requestId,choice); if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(approval=null) } }
+        scope.launch { try { api.approve(thread,prompt.requestId,choice); if(parkedApprovals[thread.id]?.requestId==prompt.requestId) parkedApprovals.remove(thread.id)
+                if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(approval=null) } }
             catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(error=e.message) } }
             finally { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(approvalBusy=false) } } }
     }
@@ -198,6 +247,60 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
         } catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch) mutable.update { it.copy(error=if(e is java.io.IOException && e !is BackendRejected) "Creation outcome is unconfirmed. Close this form and refresh the roster before trying again." else e.message,
                 busy=false,creationUncertain=e is java.io.IOException && e !is BackendRejected) } } }
     }
+    private fun threadActionsAllowed(): Boolean {
+        if(state.value.capabilities.threadActions) return true
+        mutable.update { it.copy(error="This host does not support managing chats here.") }
+        return false
+    }
+    /** Starts a fresh conversation with [bot] where the host supports more than one chat per bot. */
+    fun newThread(bot: AgentBot) {
+        val api=backend ?: return; val connection=state.value.connection ?: return
+        if(bot.group || !threadActionsAllowed()) return
+        selectionEpoch++; val selection=selectionEpoch; val epoch=connectionEpoch
+        work?.cancel()
+        mutable.update { it.copy(selectedBotId=bot.id,busy=false,approval=null,error=null,loadingHistory=true) }
+        work=scope.launch { try {
+            val thread=api.newThread(bot)
+            if(epoch!=connectionEpoch || selection!=selectionEpoch) return@launch
+            mutable.update { it.copy(thread=thread,selectedBotId=thread.botId,messages=emptyList(),draft=store.draft(connection.owner,thread.id),uncertain=false,
+                threads=listOf(thread)+it.threads.filterNot { t -> t.id==thread.id }) }
+        } catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(error=e.message ?: "Could not start a new chat.") } }
+            finally { if(epoch==connectionEpoch && selection==selectionEpoch) mutable.update { it.copy(loadingHistory=false) } } }
+    }
+    private fun replaceThread(updated: AgentThread)=mutable.update { st -> st.copy(threads=st.threads.map { if(it.id==updated.id) updated else it },
+        thread=st.thread?.let { if(it.id==updated.id) updated else it }) }
+    fun renameThread(thread: AgentThread,title: String) {
+        val api=backend ?: return; val name=title.trim()
+        if(name.isEmpty() || thread.group || !threadActionsAllowed()) return
+        val epoch=connectionEpoch
+        scope.launch { try { val renamed=api.rename(thread,name); if(epoch==connectionEpoch) replaceThread(renamed.copy(title=renamed.title.ifBlank { name })) }
+            catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch) mutable.update { it.copy(error=e.message ?: "Could not rename this chat.") } } }
+    }
+    fun pinThread(thread: AgentThread,pinned: Boolean) {
+        val api=backend ?: return
+        if(thread.group || !threadActionsAllowed()) return
+        val epoch=connectionEpoch
+        scope.launch { try { val updated=api.pin(thread,pinned); if(epoch==connectionEpoch) replaceThread(updated) }
+            catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch) mutable.update { it.copy(error=e.message ?: "Could not update this chat.") } } }
+    }
+    /** Deletes on the host first; local history, draft and any running turn go only after it succeeds. */
+    fun deleteThread(thread: AgentThread) {
+        val api=backend ?: return; val connection=state.value.connection ?: return
+        if(thread.group || !threadActionsAllowed()) return
+        val epoch=connectionEpoch
+        scope.launch { try {
+            api.delete(thread)
+            if(epoch!=connectionEpoch) return@launch
+            synchronized(turns) { turns.remove(thread.id) }?.cancel()
+            parkedApprovals.remove(thread.id)
+            store.history(connection.owner,thread.id,emptyList()); store.draft(connection.owner,thread.id,""); store.pending(connection.owner,thread.id,null)
+            val open=state.value.thread?.id==thread.id
+            if(open) { selectionEpoch++; work?.cancel() }
+            mutable.update { st -> st.copy(threads=st.threads.filterNot { it.id==thread.id },
+                thread=if(open) null else st.thread, messages=if(open) emptyList() else st.messages,
+                busy=if(open) false else st.busy, approval=if(open) null else st.approval) }
+        } catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch) mutable.update { it.copy(error=e.message ?: "Could not delete this chat.") } } }
+    }
     fun disconnect() { store.active(null); retire(); mutable.value=BackendWorkspaceState(visible=true,connections=store.connections(),runtime=state.value.runtime) }
     fun forget(connection: AgentConnection) {
         if(state.value.connection?.owner==connection.owner || backend?.connection?.owner==connection.owner) disconnect()
@@ -206,5 +309,9 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
         mutable.update { it.copy(connections=store.connections()) }
     }
     fun close() { retire() }
-    private fun retire() { connectionEpoch++; selectionEpoch++; work?.cancel(); turn?.cancel(); backend?.close(); backend=null }
+    private fun retire() {
+        connectionEpoch++; selectionEpoch++; work?.cancel()
+        synchronized(turns) { turns.values.toList().also { turns.clear() } }.forEach { it.cancel() }
+        parkedApprovals.clear(); backend?.close(); backend=null
+    }
 }
