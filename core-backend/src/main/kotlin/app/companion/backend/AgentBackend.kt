@@ -40,7 +40,9 @@ class AgentCredentials(val seed: ByteArray, val token: String = "", val password
 @Serializable
 data class AgentCapabilities(val chat: Boolean = true, val createBot: Boolean = false, val nativeGroups: Boolean = false,
     val approvals: Boolean = false, val interrupt: Boolean = false, val voice: Boolean = false,
-    val device: Boolean = false, val attachments: Boolean = false, val models: Boolean = false)
+    val device: Boolean = false, val attachments: Boolean = false, val models: Boolean = false,
+    /** New chat, rename, pin and delete for individual threads. */
+    val threadActions: Boolean = false)
 
 @Serializable
 data class AgentBot(val id: String, val name: String, val description: String = "", val preview: String = "",
@@ -75,4 +77,10 @@ interface AgentBackend : AutoCloseable {
     suspend fun approve(thread: AgentThread, request: String, decision: String)
     suspend fun createBot(name: String, description: String, agent: String): AgentBot = error("Bot creation is unavailable on this host.")
     suspend fun createGroup(name: String, members: List<AgentBot>): AgentBot = error("Native group chats are unavailable on this host.")
+    // Optional thread management, offered only when the handshake reports [AgentCapabilities.threadActions].
+    suspend fun newThread(bot: AgentBot): AgentThread = throw UnsupportedOperationException("New chats are unavailable on this host.")
+    suspend fun rename(thread: AgentThread, title: String): AgentThread = throw UnsupportedOperationException("Renaming chats is unavailable on this host.")
+    suspend fun delete(thread: AgentThread): Unit = throw UnsupportedOperationException("Deleting chats is unavailable on this host.")
+    suspend fun pin(thread: AgentThread, pinned: Boolean): AgentThread = throw UnsupportedOperationException("Pinning chats is unavailable on this host.")
+    suspend fun archive(thread: AgentThread, archived: Boolean): AgentThread = throw UnsupportedOperationException("Archiving chats is unavailable on this host.")
 }

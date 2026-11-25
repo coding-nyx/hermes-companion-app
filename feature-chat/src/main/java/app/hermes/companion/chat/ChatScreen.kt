@@ -90,6 +90,7 @@ import app.hermes.companion.model.ProfileRef
 import app.hermes.companion.model.RoomParticipant
 import app.hermes.companion.domain.DraftThread
 import app.hermes.companion.domain.Rooms
+import app.hermes.companion.domain.RewindPolicy
 import app.hermes.companion.model.ModelCatalog
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -122,8 +123,11 @@ fun ChatScreen(
     loadingOlder: Boolean = false,
     onLoadOlder: () -> Unit = {},
     rewindTargetId: String? = null,
-    onRewind: (ChatMessage) -> Unit = {},
+    /** Edit an earlier operator turn (rewind). Null hides Edit, e.g. in rooms or on runtimes without it. */
+    onRewind: ((ChatMessage) -> Unit)? = null,
     onCancelRewind: () -> Unit = {},
+    /** Regenerate the latest answer. Null hides Regenerate. */
+    onRegenerate: (() -> Unit)? = null,
     isListeningVoice: Boolean = false,
     onVoiceClick: () -> Unit = {},
     onVoiceLongClick: (() -> Unit)? = null,
@@ -184,6 +188,14 @@ fun ChatScreen(
     val roomMode = participants.isNotEmpty()
     val composerOptions = !roomMode || showComposerOptionsInRoom
     val transcript = remember(messages) { messages.distinctBy { it.id } }
+    var actionTarget by remember(threadId) { mutableStateOf<ChatMessage?>(null) }
+    var selectTarget by remember(threadId) { mutableStateOf<ChatMessage?>(null) }
+    val regenerableId = remember(transcript, streaming, roomMode, onRegenerate != null) {
+        if (streaming || roomMode || onRegenerate == null) null else RewindPolicy.regenerableAnswerId(transcript)
+    }
+    val canEdit: (ChatMessage) -> Boolean = { message ->
+        !roomMode && !streaming && onRewind != null && RewindPolicy.canTarget(message)
+    }
     val listState = remember(threadId) { LazyListState() }
     val scope = rememberCoroutineScope()
     var landed by remember(threadId) { mutableStateOf(false) }
@@ -343,11 +355,12 @@ fun ChatScreen(
             itemsIndexed(transcript, key = { _, message -> message.id }) { index, message ->
                 Column(Modifier.padding(top = transcriptGap(transcript.getOrNull(index - 1), message))) {
                     when (message.role) {
-                        MessageRole.USER -> UserRow(message, if (roomMode) ({}) else onRewind, onFetchMedia, onOpenMedia, onRetryMessage)
+                        MessageRole.USER -> UserRow(message, { actionTarget = it }, onFetchMedia, onOpenMedia, onRetryMessage)
                         MessageRole.TOOL -> Box(Modifier.padding(start = AgentRailInset)) {
                             ToolRow(message, onFetchMedia, onOpenMedia)
                         }
-                        MessageRole.ASSISTANT -> if (message.reasoning) ReasoningRow(message) else AssistantRow(message, onFetchMedia, onOpenMedia, participants, profiles, assistantName, onReadAloud, readAloudMessageId, readAloudAvailable)
+                        MessageRole.ASSISTANT -> if (message.reasoning) ReasoningRow(message) else AssistantRow(message, onFetchMedia, onOpenMedia, participants, profiles, assistantName, onReadAloud, readAloudMessageId, readAloudAvailable,
+                            onActions = { actionTarget = it }, onRegenerate = if (message.id == regenerableId) onRegenerate else null)
                     }
                 }
             }
@@ -642,18 +655,30 @@ fun ChatScreen(
                 kind = app.hermes.companion.design.ActionKind.PRIMARY, modifier = Modifier.fillMaxWidth().testTag("chat.expanded.done"))
         }
     }
+    actionTarget?.let { target ->
+        // Resolve against the live transcript so a finished stream or a new turn updates the offer.
+        val live = transcript.find { it.id == target.id } ?: target
+        MessageActionsSheet(
+            message = live,
+            onDismiss = { actionTarget = null },
+            onSelectText = { actionTarget = null; selectTarget = live },
+            onEdit = if (live.role == MessageRole.USER && canEdit(live)) ({ actionTarget = null; onRewind?.invoke(live) }) else null,
+            onRegenerate = if (live.id == regenerableId) ({ actionTarget = null; onRegenerate?.invoke() }) else null,
+        )
+    }
+    selectTarget?.let { target -> SelectTextSheet(target.text) { selectTarget = null } }
 
 }
 
 /** Tool rows and the agent rail share this inset so a turn reads as one column. */
 private val AgentRailInset = 10.dp
 
-/** Operator turns retain the same rewind action in a full-width transcript panel. */
+/** Operator turns: long-press opens the message actions (copy, share, edit). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UserRow(
     message: ChatMessage,
-    onRewind: (ChatMessage) -> Unit,
+    onActions: (ChatMessage) -> Unit,
     onFetchMedia: suspend (String) -> ByteArray?,
     onOpenMedia: (ChatBlock) -> Unit,
     onRetryMessage: (String) -> Unit,
@@ -668,7 +693,8 @@ private fun UserRow(
         .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Lg),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("You", style = CompanionType.RowTitle)
-        MessageBlocks(message, onFetchMedia, onOpenMedia, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onRewind(message) })
+        MessageBlocks(message, onFetchMedia, onOpenMedia, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .messageActions(message, onActions).testTag("chat.body.${message.id}"))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.heightIn(min = 32.dp)
                 .testTag(if (message.queued) "chat.queued" else "chat.delivery.${delivery.name.lowercase()}"),
@@ -758,6 +784,8 @@ private fun AssistantRow(
     onReadAloud: (ChatMessage) -> Unit,
     readAloudMessageId: String?,
     readAloudAvailable: Boolean,
+    onActions: (ChatMessage) -> Unit,
+    onRegenerate: (() -> Unit)?,
 ) {
     val label = Rooms.speakerLabel(message.speaker, participants, profiles, assistantName)
     val clipboard = LocalClipboardManager.current
@@ -801,6 +829,14 @@ private fun AssistantRow(
                         }) {
                         ComposerActionIcon(if (readAloudMessageId == message.id) ComposerIcon.STOP else ComposerIcon.SPEAKER, CompanionColor.TextDim)
                     }
+                    if (onRegenerate != null) IconButton(onClick = onRegenerate,
+                        modifier = Modifier.size(48.dp).testTag("chat.regenerate.${message.id}").semantics { contentDescription = "Regenerate answer" }) {
+                        ComposerActionIcon(ComposerIcon.REGENERATE, CompanionColor.TextDim)
+                    }
+                    IconButton(onClick = { onActions(message) },
+                        modifier = Modifier.size(48.dp).testTag("chat.more.${message.id}").semantics { contentDescription = "More message actions" }) {
+                        ComposerActionIcon(ComposerIcon.MORE, CompanionColor.TextDim)
+                    }
                 }
             }
             Box(
@@ -815,7 +851,9 @@ private fun AssistantRow(
                         message = message,
                         onFetchMedia = onFetchMedia,
                         onOpenMedia = onOpenMedia,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f, fill = false)
+                            .then(if (!message.streaming && message.text.isNotBlank() && !message.passed) Modifier.messageActions(message, onActions) else Modifier)
+                            .testTag("chat.body.${message.id}"),
                     )
                     if (message.streaming && LocalCompanionTokens.current.brandSignature == BrandSignature.SIGNAL) {
                         Spacer(Modifier.width(4.dp))

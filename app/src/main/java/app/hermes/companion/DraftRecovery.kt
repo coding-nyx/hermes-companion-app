@@ -54,5 +54,8 @@ internal class DraftRecovery(
         if (st.inRoom) return null
         return DraftOwner(st.origin ?: return null, st.activeProfileId ?: return null, st.openSessionId ?: return null)
     }
-    private fun contents(st: CompanionState) = ComposerDraft(st.draft, st.pendingAttachments)
+    // While an earlier turn is being edited the composer holds that turn's text; the thread's
+    // saved draft stays the operator's own, which the edit restores when it ends.
+    private fun contents(st: CompanionState) =
+        ComposerDraft(if (st.rewindTargetId != null) st.rewindDraftBackup.orEmpty() else st.draft, st.pendingAttachments)
 }

@@ -105,7 +105,11 @@ class TranscriptDesignRenderTest {
         mount(base.copy(openSessionId = null, openSessionRef = null, openRoomId = room.id, openRoom = room, messages = listOf(
             ChatMessage("known", MessageRole.ASSISTANT, "Research result", speaker = "research"),
             ChatMessage("unknown", MessageRole.ASSISTANT, "Room summary"))))
+        // The transcript lands on its newest row. At 2x text the Studio header, room bar, mentions and
+        // composer leave room for about one row, so the first row is not composed until scrolled to.
+        compose.onNodeWithTag("chat.list").performScrollToIndex(0)
         compose.onNodeWithTag("chat.speaker.known", useUnmergedTree = true).assertTextEquals(bot.title)
+        compose.onNodeWithTag("chat.list").performScrollToIndex(1)
         compose.onNodeWithTag("chat.speaker.unknown", useUnmergedTree = true).assertTextEquals(room.title)
         capture(name)
     }

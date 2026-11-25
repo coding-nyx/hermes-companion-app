@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -262,7 +264,8 @@ private fun TableBlock(block: MdBlock.Table) {
 @Composable
 private fun List<MdSpan>.toAnnotated(links: Boolean): AnnotatedString {
     val codeBackground = CompanionColor.VoidSurface
-    val linkColor = CompanionColor.Text
+    // Links read as links: accent colour plus underline, so colour is never the only cue.
+    val linkStyles = TextLinkStyles(style = SpanStyle(color = CompanionColor.Accent, textDecoration = TextDecoration.Underline))
     val monoFamily = CompanionType.Mono.fontFamily
     return buildAnnotatedString {
         forEach { span ->
@@ -272,10 +275,9 @@ private fun List<MdSpan>.toAnnotated(links: Boolean): AnnotatedString {
                 fontStyle = if (span.italic) FontStyle.Italic else null,
                 fontFamily = if (span.code) monoFamily else null,
                 background = if (span.code) codeBackground else Color.Unspecified,
-                color = if (href != null) linkColor else Color.Unspecified,
             )
             if (links && href != null) {
-                withLink(LinkAnnotation.Url(href)) {
+                withLink(LinkAnnotation.Url(href, linkStyles)) {
                     withStyle(style) { append(span.text) }
                 }
             } else {

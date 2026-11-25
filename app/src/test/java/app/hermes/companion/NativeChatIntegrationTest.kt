@@ -299,6 +299,29 @@ class NativeChatIntegrationTest {
         }
     }
 
+    @Test fun regenerateRewindsToTheLastQuestionAndResubmitsItsTextWithoutTouchingTheDraft() = runBlocking {
+        Fixture().use { f ->
+            f.rows += buildJsonObject { put("row_id", 1); put("role", "user"); put("content", "what is the plan?") }
+            f.rows += buildJsonObject { put("row_id", 2); put("role", "assistant"); put("content", "first answer") }
+            f.connect()
+            f.manager.openSession(SessionRef("existing", "coder", "Existing", 1))
+            f.await { !f.state.value.transcriptLoading && f.state.value.messages.any { it.text == "first answer" } }
+            f.state.update { it.copy(draft = "an unrelated draft") }
+            f.manager.regenerate()
+            f.await { f.submits.get() == 1 }
+            assertEquals("what is the plan?", f.receivedText)
+            assertEquals("1", f.receivedTruncate)
+            assertEquals("an unrelated draft", f.state.value.draft)
+            assertFalse(f.state.value.messages.any { it.text == "first answer" })
+            f.manager.regenerate()
+            f.finish("second answer")
+            f.await { !f.state.value.streaming && f.state.value.messages.any { it.text == "second answer" } }
+            assertEquals(1, f.submits.get())
+            assertEquals(listOf("what is the plan?"), f.state.value.messages.filter { it.role == MessageRole.USER }.map { it.text })
+            assertEquals("an unrelated draft", f.state.value.draft)
+        }
+    }
+
     private class Fixture(val legacy: Boolean = false, recovery: Boolean = false) : AutoCloseable {
         val server = MockWebServer()
         val http = OkHttpClient()
@@ -321,6 +344,7 @@ class NativeChatIntegrationTest {
         val rows = CopyOnWriteArrayList<JsonObject>()
         @Volatile var socket: WebSocket? = null
         @Volatile var receivedText = ""
+        @Volatile var receivedTruncate: String? = null
         @Volatile var loseAck = false
         @Volatile var holdFirstHistory = false
         @Volatile var resumeRunning = false
@@ -346,7 +370,7 @@ class NativeChatIntegrationTest {
                                 "session.create" -> setOf("profile", "title", "model", "idempotency_key")
                                 "session.resume" -> setOf("profile", "session_id", "omit_messages", "defer_history", "inline_images")
                                 "session.history" -> setOf("profile", "session_id")
-                                "prompt.submit" -> setOf("profile", "session_id", "text") +
+                                "prompt.submit" -> setOf("profile", "session_id", "text", "truncate_before_row_id", "confirm_truncate", "confirm_empty_truncate") +
                                     if (legacy) setOf("model", "parts", "client_id") else emptySet()
                                 "file.attach" -> setOf("profile", "session_id", "data_url", "name")
                                 else -> emptySet()
@@ -381,6 +405,8 @@ class NativeChatIntegrationTest {
                                     submits.incrementAndGet()
                                     receivedText = p["text"]!!.jsonPrimitive.content
                                     receivedParts = p["parts"]?.toString().orEmpty()
+                                    receivedTruncate = p["truncate_before_row_id"]?.jsonPrimitive?.content
+                                    receivedTruncate?.toInt()?.let { cut -> rows.removeAll { it["row_id"]!!.jsonPrimitive.int >= cut } }
                                     rows += buildJsonObject { put("row_id", rows.size + 1); put("role", "user"); put("content", receivedText) }
                                     if (loseAck) webSocket.close(1001, "ack lost")
                                     else result(id, """{"status":"streaming","user_row_id":1}""")

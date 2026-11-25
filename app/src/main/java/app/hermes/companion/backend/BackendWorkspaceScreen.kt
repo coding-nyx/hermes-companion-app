@@ -95,11 +95,16 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 if (state.thread != null) ProfileSwitchAction({ profiles = true }, !state.connecting && profileBots.isNotEmpty())
                 if(state.thread!=null && state.busy && state.capabilities.interrupt) IconButton(onClick=coordinator::interrupt,
                     modifier=Modifier.size(48.dp).testTag("backend.chat.stop").semantics {contentDescription="Stop agent turn"}) {ControlIcon(ControlGlyph.CLOSE,CompanionColor.Warn)}
-                if(state.thread==null && state.section in setOf("Bots","Chats") && (state.capabilities.createBot || state.capabilities.nativeGroups)) Box {
+                val chatBot=state.bots.find { it.id==state.selectedBotId && !it.group } ?: profileBots.firstOrNull()
+                val canStartChat=state.capabilities.threadActions && chatBot!=null
+                if(state.thread==null && state.section in setOf("Bots","Chats") && (state.capabilities.createBot || state.capabilities.nativeGroups || canStartChat)) Box {
                     IconButton(onClick={options=true},modifier=Modifier.size(48.dp).testTag("backend.new").semantics {contentDescription="New conversation"}) { if (state.section == "Chats") MaterialSymbol("edit", CompanionColor.Text) else ControlIcon(ControlGlyph.PLUS) }
                     DropdownMenu(options,{options=false},containerColor=CompanionColor.VoidElevated) {
+                        if(canStartChat && chatBot!=null) DropdownMenuItem(text={Text(if(profileBots.size>1) "New chat with ${chatBot.name}" else "New chat")},
+                            onClick={options=false;changeConversation { coordinator.newThread(chatBot) }},modifier=Modifier.testTag("backend.new.chat"))
                         if(state.capabilities.createBot) DropdownMenuItem(text={Text("New bot")},onClick={options=false;changeConversation { editor="bot" }},modifier=Modifier.testTag("backend.new.bot"))
                         if(state.capabilities.nativeGroups) DropdownMenuItem(text={Text("New group")},onClick={options=false;changeConversation { editor="group" }},modifier=Modifier.testTag("backend.new.group"))
+                        if(!state.capabilities.createBot && !state.capabilities.nativeGroups && !canStartChat) DropdownMenuItem(text={Text("Create agents on this host, then refresh")},onClick={options=false})
                     }
                 }
                 if (state.thread == null && state.section == "Device") IconButton(onClick = { sampleInfo = if (state.sample) "Hands owns mobile permissions and phone control. The sample workspace never controls this phone." else "Hands owns mobile permissions and phone control. Open full Hermes controls to manage this connection." },
@@ -170,7 +175,8 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
             Box(Modifier.weight(1f)) {
                 when(state.section) {
                     "Bots" -> BackendRoster(state,{ bot -> changeConversation { coordinator.open(bot) } },coordinator::refresh,searchVisible=searchVisible)
-                    "Chats" -> BackendThreadRoster(state,{ thread -> changeConversation { coordinator.openThread(thread) } },searchVisible=searchVisible)
+                    "Chats" -> BackendThreadRoster(state,{ thread -> changeConversation { coordinator.openThread(thread) } },searchVisible=searchVisible,
+                        actions=if(state.capabilities.threadActions) ThreadRosterActions(coordinator::renameThread,coordinator::pinThread,coordinator::deleteThread) else null)
                     "Connections" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Text("Connected to ${connection.name}",style=CompanionType.Title)
                         Text(if(state.sample) "Explore the shared bot, chat and group flows with local sample data." else connection.endpoint,style=CompanionType.Caption)

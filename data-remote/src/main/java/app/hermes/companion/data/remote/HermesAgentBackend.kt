@@ -40,7 +40,8 @@ class HermesAgentBackend(override val connection: AgentConnection,private val cl
         // speechAvailable and live.available describe host speech / realtime only; the voice loop
         // can use on-device speech. Keep voice enabled without a signal; unsupported host speech
         // routes use call-time 404/405 fallback. Use a host capability signal if Hermes adds one.
-        return AgentHandshake(connection.name,AgentCapabilities(createBot=nativeAvailable,nativeGroups=caps?.canCreate==true,approvals=true,interrupt=true,voice=true),status.version)
+        return AgentHandshake(connection.name,AgentCapabilities(createBot=nativeAvailable,nativeGroups=caps?.canCreate==true,approvals=true,interrupt=true,voice=true,
+            threadActions=true),status.version)
     }
     override suspend fun bots(): List<AgentBot> {
         val bots=if(nativeAvailable) native.roster(owner).bots.also { botRows=it }.map { AgentBot(it.owner.profile,it.title,it.description,it.preview,model=it.model) }
@@ -49,7 +50,10 @@ class HermesAgentBackend(override val connection: AgentConnection,private val cl
         return bots+groups.map(::groupBot)
     }
     override suspend fun threads(bot: AgentBot): List<AgentThread> = if(bot.group) listOf(AgentThread(bot.id,bot.id,bot.name,true))
-        else api.listSessions(connection.endpoint,bot.id).map { AgentThread(it.id,bot.id,if(it.title=="Bot Chat") bot.name else it.title) }
+        else api.listSessions(connection.endpoint,bot.id).map { thread(it,bot) }
+    private fun thread(session: SessionRef,bot: AgentBot)=AgentThread(session.id,bot.id,when(session.title) { "Bot Chat" -> bot.name; "", "new thread" -> "New chat"; else -> session.title },
+        preview=session.preview,messageCount=session.messageCount,pinned=session.pinned,archived=session.archived)
+    private fun session(thread: AgentThread)=SessionRef(thread.id,thread.botId,thread.title,0,pinned=thread.pinned,archived=thread.archived)
     override suspend fun open(bot: AgentBot): AgentThread {
         if(bot.group) return AgentThread(bot.id,bot.id,bot.name,true)
         val row=botRows.firstOrNull { it.owner.profile==bot.id }
@@ -99,17 +103,8 @@ class HermesAgentBackend(override val connection: AgentConnection,private val cl
             }
             emit(AgentEvent.Complete); return@flow
         }
-        val reply=StringBuilder(); val answer="answer-$operation"
-        api.streamTurn(connection.endpoint,thread.id,thread.botId,text).collect { event -> when(event) {
-            is ChatEvent.Accepted -> emit(AgentEvent.Message(ChatMessage(operation,MessageRole.USER,text,delivery=MessageDelivery.SENT)))
-            is ChatEvent.AssistantDelta -> { reply.append(event.text); emit(AgentEvent.Message(ChatMessage(answer,MessageRole.ASSISTANT,reply.toString(),streaming=true,speaker=thread.botId))) }
-            is ChatEvent.Final -> { if(event.error.isNotBlank()) error(event.error); if(event.text.isNotBlank()) { reply.clear(); reply.append(event.text) }; emit(AgentEvent.Message(ChatMessage(answer,MessageRole.ASSISTANT,reply.toString(),speaker=thread.botId))) }
-            is ChatEvent.ToolStarted -> emit(AgentEvent.Message(ChatMessage("tool-$operation-${event.name}",MessageRole.TOOL,"",toolName=event.name,toolDetail=event.detail,toolRunning=true)))
-            is ChatEvent.ToolCompleted -> emit(AgentEvent.Message(ChatMessage("tool-$operation-${event.name}",MessageRole.TOOL,event.detail,toolName=event.name)))
-            is ChatEvent.Approval -> emit(AgentEvent.Approval(event.prompt))
-            ChatEvent.Completed -> emit(AgentEvent.Complete)
-            else -> Unit
-        } }
+        val turn=HermesTurnStream(operation,text,thread.botId)
+        api.streamTurn(connection.endpoint,thread.id,thread.botId,text).collect { event -> turn.map(event).forEach { emit(it) } }
     }
     override suspend fun interrupt(thread: AgentThread) { if(thread.group) native.stop(owner,thread.id,UUID.randomUUID().toString()) else api.interruptTurn(connection.endpoint,thread.id,thread.botId) }
     override suspend fun approve(thread: AgentThread,request: String,decision: String) {
@@ -129,6 +124,28 @@ class HermesAgentBackend(override val connection: AgentConnection,private val cl
             members=members.map { NativeGroupMember(UUID.randomUUID().toString(),it.id,it.id,it.name) }))
         groups=groups.filterNot { it.id==group.id }+group
         return groupBot(group)
+    }
+    override suspend fun newThread(bot: AgentBot): AgentThread {
+        require(!bot.group) { "Group chats have one conversation." }
+        val created=api.createSession(connection.endpoint,bot.id,idempotencyKey=UUID.randomUUID().toString())
+        return thread(created,bot)
+    }
+    override suspend fun rename(thread: AgentThread,title: String): AgentThread {
+        require(!thread.group) { "Rename group chats in the full Hermes controls." }
+        val updated=api.updateSession(connection.endpoint,session(thread),title=title)
+        return thread.copy(title=updated.title.ifBlank { title })
+    }
+    override suspend fun delete(thread: AgentThread) {
+        require(!thread.group) { "Disband group chats in the full Hermes controls." }
+        api.deleteSession(connection.endpoint,thread.id,thread.botId)
+    }
+    override suspend fun pin(thread: AgentThread,pinned: Boolean): AgentThread {
+        require(!thread.group) { "Group chats cannot be pinned here." }
+        return thread.copy(pinned=api.updateSession(connection.endpoint,session(thread),pinned=pinned).pinned)
+    }
+    override suspend fun archive(thread: AgentThread,archived: Boolean): AgentThread {
+        require(!thread.group) { "Group chats cannot be archived here." }
+        return thread.copy(archived=api.updateSession(connection.endpoint,session(thread),archived=archived).archived)
     }
     override fun close() { clients.existing(connection.endpoint)?.closeBotSockets() }
 }

@@ -3,6 +3,7 @@ package app.hermes.companion.backend
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -50,10 +51,16 @@ fun BackendRoster(state: BackendWorkspaceState,onOpen:(AgentBot)->Unit,onRefresh
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Host-backed chat management. Null on runtimes that cannot rename, pin or delete chats. */
+class ThreadRosterActions(val rename:(AgentThread,String)->Unit,val pin:(AgentThread,Boolean)->Unit,val delete:(AgentThread)->Unit)
+
+@OptIn(ExperimentalLayoutApi::class,ExperimentalMaterial3Api::class)
 @Composable
-fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,searchVisible:Boolean=false) {
+fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,searchVisible:Boolean=false,actions:ThreadRosterActions?=null) {
     var search by remember { mutableStateOf("") }
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<AgentThread?>(null) }
+    var deleting by remember { mutableStateOf<AgentThread?>(null) }
     var filter by remember { mutableStateOf("All") }
     val visible=state.threads.filter { thread ->
         (when(filter) { "Unread" -> thread.unreadCount>0; "Rooms" -> thread.group; "Archived" -> thread.archived; else -> !thread.archived }) &&
@@ -78,12 +85,49 @@ fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,
                     }
                     items(section,key={it.id}) { thread ->
                         val bot=state.bots.find {it.id==thread.botId}
-                        BackendRosterRow(thread.title,thread.preview.ifBlank {bot?.preview.orEmpty()},thread.group,"",thread.timestamp,
-                            Modifier.testTag("backend.thread.${thread.id}"),unreadCount=thread.unreadCount,messageCount=thread.messageCount,onClick={onOpen(thread)})
+                        val manageable=actions!=null && !thread.group
+                        Box {
+                            BackendRosterRow(thread.title,thread.preview.ifBlank {bot?.preview.orEmpty()},thread.group,"",thread.timestamp,
+                                Modifier.testTag("backend.thread.${thread.id}"),unreadCount=thread.unreadCount,messageCount=thread.messageCount,onClick={onOpen(thread)},
+                                onLongClick=if(manageable) ({ menuFor=thread.id }) else null)
+                            if(manageable) DropdownMenu(menuFor==thread.id,{ menuFor=null },containerColor=CompanionColor.VoidElevated,
+                                modifier=Modifier.testTag("backend.thread.menu")) {
+                                DropdownMenuItem(text={Text("Rename")},onClick={ menuFor=null; renaming=thread },modifier=Modifier.testTag("backend.thread.rename"))
+                                DropdownMenuItem(text={Text(if(thread.pinned) "Unpin" else "Pin")},onClick={ menuFor=null; actions?.pin(thread,!thread.pinned) },modifier=Modifier.testTag("backend.thread.pin"))
+                                DropdownMenuItem(text={Text("Delete",color=CompanionColor.Danger)},onClick={ menuFor=null; deleting=thread },modifier=Modifier.testTag("backend.thread.delete"))
+                            }
+                        }
                     }
                 }
             }
             if(visible.isEmpty()) item { Text(if(state.threads.isEmpty()) "Open a bot to start a conversation, then return here to browse its chats." else "No matching conversations",style=CompanionType.Caption,modifier=Modifier.padding(CompanionSpace.Page)) }
+        }
+    }
+    renaming?.let { thread -> RenameThreadSheet(thread,{ title -> actions?.rename(thread,title); renaming=null },{ renaming=null }) }
+    deleting?.let { thread ->
+        AlertDialog(onDismissRequest={ deleting=null },containerColor=CompanionColor.VoidElevated,modifier=Modifier.testTag("backend.delete.dialog"),
+            title={ Text("Delete this chat?") },
+            text={ Text("\u201c${thread.title}\u201d and its messages will be deleted from ${state.connection?.name ?: "this host"}. This can\u2019t be undone.",style=CompanionType.Body) },
+            confirmButton={ TextButton(onClick={ actions?.delete(thread); deleting=null },modifier=Modifier.heightIn(min=48.dp).testTag("backend.delete.confirm")) {
+                Text("Delete",color=CompanionColor.Danger) } },
+            dismissButton={ TextButton(onClick={ deleting=null },modifier=Modifier.heightIn(min=48.dp).testTag("backend.delete.cancel")) { Text("Cancel") } })
+    }
+}
+
+/** Forms live in sheets in Studio, so the field rides above the keyboard with a full-width action. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RenameThreadSheet(thread:AgentThread,onRename:(String)->Unit,onDismiss:()->Unit) {
+    var title by remember(thread.id) { mutableStateOf(thread.title) }
+    val ready=title.isNotBlank() && title.trim()!=thread.title
+    ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+        containerColor=CompanionColor.Void,contentColor=CompanionColor.Text) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal=CompanionSpace.Page).padding(bottom=16.dp)
+            .testTag("backend.rename.dialog"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            SheetHeading("Rename chat",onDismiss)
+            HairlineField(title,{ title=it },label="Chat name",keyboardType=androidx.compose.ui.text.input.KeyboardType.Text,
+                onDone={ if(ready) onRename(title) },modifier=Modifier.testTag("backend.rename.field"))
+            ActionButton("Rename",{ onRename(title) },enabled=ready,kind=ActionKind.PRIMARY,modifier=Modifier.fillMaxWidth().testTag("backend.rename.confirm"))
         }
     }
 }
@@ -98,11 +142,14 @@ private fun RosterTab(label:String,active:Boolean,onClick:()->Unit,modifier:Modi
 }
 
 /** Full-width editorial row. Meta moves below the title when text grows. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun BackendRosterRow(title:String,preview:String,group:Boolean,host:String,stamp:String,
-    modifier:Modifier=Modifier,unreadCount:Int=0,messageCount:Int=0,onClick:()->Unit) {
+    modifier:Modifier=Modifier,unreadCount:Int=0,messageCount:Int=0,onClick:()->Unit,onLongClick:(()->Unit)?=null) {
     val largeText=LocalDensity.current.fontScale>=1.3f
-    Row(modifier.fillMaxWidth().heightIn(min=66.dp).clickable(role=Role.Button,onClick=onClick)
+    Row(modifier.fillMaxWidth().heightIn(min=66.dp)
+        .then(if(onLongClick==null) Modifier.clickable(role=Role.Button,onClick=onClick)
+            else Modifier.combinedClickable(role=Role.Button,onClick=onClick,onLongClick=onLongClick,onLongClickLabel="Chat actions"))
         .semantics { stateDescription=if(unreadCount>0) "Unread, $unreadCount new" else "Read" }
         .padding(horizontal=CompanionSpace.Page,vertical=14.dp),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
         val shape=LocalCompanionTokens.current.shapes.shape(8.dp)
