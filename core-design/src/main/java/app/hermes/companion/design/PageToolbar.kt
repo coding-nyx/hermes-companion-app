@@ -30,7 +30,11 @@ fun PageToolbar(title: String, subtitle: String, modifier: Modifier = Modifier,
             .then(if (onTitleClick != null) Modifier.clickable(role = Role.Button, onClick = onTitleClick) else Modifier),
             verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, style = if (compactTitle) CompanionType.BarTitle else CompanionType.Title)
+                // Conversation titles can be long; one line keeps the transcript, not the header, in view.
+                Text(title, style = if (compactTitle) CompanionType.BarTitle else CompanionType.Title,
+                    maxLines = if (compactTitle) 1 else Int.MAX_VALUE,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
                 if (titleSuffix.isNotBlank()) Text(titleSuffix, style = CompanionType.Meta)
             }
             if (context == null && subtitle.isNotBlank()) {

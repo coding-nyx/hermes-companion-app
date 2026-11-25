@@ -246,7 +246,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         onConversation = { showVoiceControls = false; onReturnToVoiceConversation() })
     if (showMore) {
         NavigationMoreSheet(CompanionState(),
-            onTab = { tab -> coordinator.section(moreDestinations.find { it.tab == tab }?.label ?: "Connections") },
+            onTab = { tab -> coordinator.section((moreDestinations + hostsDestination).find { it.tab == tab }?.label ?: "Connections") },
             onSettings = { coordinator.section("Settings") }, onDismiss = { showMore = false },
             onAppearance = { showAppearance = true }, onConnections = { coordinator.section("Connections") },
             modifier = Modifier.testTag("backend.more"), connectionsModifier = Modifier.testTag("backend.more.connections"))

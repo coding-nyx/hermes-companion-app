@@ -120,7 +120,10 @@ fun ThreadsScreen(
     val agentName = activeProfileName?.takeIf { it.isNotBlank() } ?: activeProfileId?.takeIf { it.isNotBlank() }
     // TELEGRAM is a pure view filter (screen-local, like the text filter); ARCHIVED changes the host query.
     var telegramOnly by rememberSaveable { mutableStateOf(false) }
-    val scoped = if (telegramOnly) SessionLists.bySource(sessions, SessionLists.SOURCE_TELEGRAM) else sessions
+    var showScheduled by rememberSaveable { mutableStateOf(false) }
+    val hiddenScheduled = if (showScheduled) 0 else sessions.count(SessionLists::isScheduled)
+    val scoped = SessionLists.scheduledVisible(
+        if (telegramOnly) SessionLists.bySource(sessions, SessionLists.SOURCE_TELEGRAM) else sessions, showScheduled)
     val q = query.trim()
     val filtered = scoped.filter { q.isBlank() || displayTitle(it).contains(q, ignoreCase = true) || it.title.contains(q, ignoreCase = true)
         || it.id.contains(q, ignoreCase = true) || it.source.contains(q, ignoreCase = true) || it.preview.contains(q, ignoreCase = true)
@@ -168,6 +171,8 @@ fun ThreadsScreen(
                 onToggleArchived = onToggleArchived,
                 telegramOnly = telegramOnly,
                 onToggleTelegram = { telegramOnly = it },
+                showScheduled = showScheduled,
+                onToggleScheduled = { showScheduled = it },
             )
             val showRooms = rooms.isNotEmpty() || !roomsError.isNullOrBlank() || (roomsLoading && sessions.isNotEmpty())
             pendingDelete?.let { target ->
@@ -200,6 +205,19 @@ fun ThreadsScreen(
                 FetchSkeleton()
                 return@Column
             }
+            if (filtered.isEmpty() && !showRooms && hiddenScheduled > 0 && q.isBlank() && !telegramOnly) {
+                FetchPane(
+                    label = "No conversations yet",
+                    hint = "${scheduledRunsLabel(hiddenScheduled)} hidden. Start a chat, or show them.",
+                    scanning = false,
+                    retryLabel = "Show scheduled runs",
+                    onRetry = { showScheduled = true },
+                    actionLabel = "New chat",
+                    onAction = onNew,
+                    modifier = Modifier.weight(1f).testTag("threads.onlyScheduled"),
+                )
+                return@Column
+            }
             if (filtered.isEmpty() && !showRooms) {
                 FetchPane(
                     label = "No matching conversations",
@@ -209,7 +227,7 @@ fun ThreadsScreen(
                     ).joinToString(" · "),
                     scanning = false,
                     retryLabel = "Clear filters",
-                    onRetry = { query = ""; telegramOnly = false },
+                    onRetry = { query = ""; telegramOnly = false; showScheduled = true },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("threads.nomatch"),
@@ -254,6 +272,15 @@ fun ThreadsScreen(
                                 onOpen = onOpen,
                                 onDeleteRequest = onDeleteRequest,
                             )
+                        }
+                    }
+                }
+                if (hiddenScheduled > 0 && filtered.isNotEmpty()) item(key = "scheduled-hidden") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page, vertical = 8.dp).testTag("threads.scheduled.hidden"),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("${scheduledRunsLabel(hiddenScheduled)} hidden", style = CompanionType.Caption, modifier = Modifier.weight(1f))
+                        androidx.compose.material3.TextButton({ showScheduled = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("Show", style = CompanionType.Label, color = CompanionColor.Text)
                         }
                     }
                 }
@@ -339,6 +366,7 @@ private fun SortRow(
     sort: ThreadSort, onSort: (ThreadSort) -> Unit,
     showArchived: Boolean, onToggleArchived: (Boolean) -> Unit,
     telegramOnly: Boolean, onToggleTelegram: (Boolean) -> Unit,
+    showScheduled: Boolean = true, onToggleScheduled: (Boolean) -> Unit = {},
 ) {
     var sorting by remember { mutableStateOf(false) }
     var filtering by remember { mutableStateOf(false) }
@@ -362,14 +390,18 @@ private fun SortRow(
                     telegramOnly && showArchived -> "Telegram + archived"
                     telegramOnly -> "Telegram only"
                     showArchived -> "Including archived"
-                    else -> "All conversations"
+                    showScheduled -> "All conversations"
+                    else -> "Your conversations"
                 } + " ▾", { filtering = true },
                 modifier = Modifier.testTag("threads.filter.menu").semantics {
-                    stateDescription = listOfNotNull(if (telegramOnly) "Telegram only" else "All sources", if (showArchived) "Archived included" else null).joinToString(", ")
+                    stateDescription = listOfNotNull(if (telegramOnly) "Telegram only" else "All sources", if (showArchived) "Archived included" else null,
+                        if (showScheduled) "Scheduled runs shown" else "Scheduled runs hidden").joinToString(", ")
                 })
             DropdownMenu(filtering, { filtering = false }, containerColor = CompanionColor.VoidElevated) {
                 DropdownMenuItem(text = { Text("Telegram only") }, leadingIcon = { Box(Modifier.size(24.dp)) { if (telegramOnly) app.hermes.companion.design.StudioSymbol("check", CompanionColor.Text) } },
                     onClick = { filtering = false; onToggleTelegram(!telegramOnly) }, modifier = Modifier.testTag("threads.filter.telegram"))
+                DropdownMenuItem(text = { Text("Show scheduled runs") }, leadingIcon = { Box(Modifier.size(24.dp)) { if (showScheduled) app.hermes.companion.design.StudioSymbol("check", CompanionColor.Text) } },
+                    onClick = { filtering = false; onToggleScheduled(!showScheduled) }, modifier = Modifier.testTag("threads.filter.scheduled"))
                 DropdownMenuItem(text = { Text("Include archived") }, leadingIcon = { Box(Modifier.size(24.dp)) { if (showArchived) app.hermes.companion.design.StudioSymbol("check", CompanionColor.Text) } },
                     onClick = { filtering = false; onToggleArchived(!showArchived) }, modifier = Modifier.testTag("threads.filter.archived"))
             }
@@ -409,7 +441,10 @@ private fun ThreadRow(
     val meta = buildList {
         if (session.messageCount > 0) add("${session.messageCount} msgs")
         if (session.source.isNotBlank()) add(session.source.lowercase())
+        // State joins the meta line instead of costing every row a third line.
+        if (session.archived) add("Archived") else if (session.ended) add("Ended")
     }.joinToString(" · ")
+    val preview = app.hermes.companion.domain.MessagePreview.plain(session.preview)
     var optionsOpen by remember(session.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp)
         .combinedClickable(role = Role.Button, onClick = { onOpen(session) },
@@ -425,14 +460,15 @@ private fun ThreadRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, style = CompanionType.RowTitle.copy(fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold),
+                    maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
-                if (unread) Box(Modifier.size(6.dp).background(CompanionColor.Signal, CircleShape))
+                // Bold title plus the "N new" count already say unread; a dot only costs title width.
             }
-            if (session.preview.isNotBlank() || meta.isNotBlank()) Text(app.hermes.companion.domain.MessagePreview.plain(session.preview).ifBlank { meta }, style = CompanionType.Secondary,
-                color = if (unread) CompanionColor.Text else CompanionColor.TextDim,
+            if (preview.isNotBlank() || meta.isNotBlank()) Text(preview.ifBlank { meta }, style = CompanionType.Secondary,
+                color = if (unread) CompanionColor.Text else CompanionColor.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("threads.meta.${session.id}"))
-            if (session.archived) Text("Archived", style = CompanionType.Caption, modifier = Modifier.testTag("threads.archived.${session.id}"))
-            else if (session.ended) Text("Ended", style = CompanionType.Caption, modifier = Modifier.testTag("threads.ended.${session.id}"))
+            if (preview.isNotBlank() && (session.archived || session.ended)) Text(if (session.archived) "Archived" else "Ended",
+                style = CompanionType.Caption, modifier = Modifier.testTag(if (session.archived) "threads.archived.${session.id}" else "threads.ended.${session.id}"))
             if (largeText) {
                 if (stamp.isNotBlank()) Text(stamp, style = CompanionType.Caption, modifier = Modifier.testTag("threads.time.${session.id}"))
                 if (unread) UnreadCount(Modifier.testTag("threads.unread.${session.id}"), count)
@@ -576,3 +612,5 @@ private fun DeleteStrip(session: SessionRef, onConfirm: () -> Unit, onCancel: ()
         }
     }
 }
+
+private fun scheduledRunsLabel(count: Int) = if (count == 1) "1 scheduled run" else "$count scheduled runs"

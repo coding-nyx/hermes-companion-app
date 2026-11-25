@@ -119,7 +119,7 @@ class VoiceSessionController(
                             busy = nowBusy
                         }
                     }
-                    update { it.copy(voiceSessionTitle = session.title.ifBlank { "Voice conversation" }) }
+                    update { it.copy(voiceSessionTitle = session.title.takeUnless { it.isBlank() || it == "new thread" } ?: "Voice conversation") }
                     val origin = requireNotNull(selected.origin)
                     val profile = requireNotNull(selected.activeProfileId)
                     val api = app.clientFor(origin)

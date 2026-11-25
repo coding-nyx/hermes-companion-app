@@ -1,5 +1,6 @@
 package app.hermes.companion.settings
 
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.clickable
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -81,15 +82,19 @@ internal fun AppearanceDestination(onDismiss: () -> Unit) {
 @Composable
 internal fun CompanionSystemBars(window: android.view.Window) {
     val dark = LocalCompanionTokens.current.dark
+    // Paint the bars with the page colour: some devices (One UI) never draw a full-screen dialog
+    // under them, so a transparent bar shows the dialog's grey dim layer instead.
+    val background = CompanionColor.Void.toArgb()
     SideEffect {
+        window.setDimAmount(0f)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
         @Suppress("DEPRECATION")
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.statusBarColor = background
         @Suppress("DEPRECATION")
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = background
     }
 }
 

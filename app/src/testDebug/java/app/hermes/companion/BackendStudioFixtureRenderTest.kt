@@ -151,7 +151,7 @@ class BackendStudioFixtureRenderTest {
     private fun more(dark: Boolean) {
         mount(dark)
         rule.onNodeWithTag("nav.more").performClick()
-        listOf("Appearance", "Connections", "Hosts", "Code review", "Schedules", "Coding agents", "Agent profiles", "Settings")
+        listOf("Appearance", "Agent apps", "Hosts", "Code review", "Schedules", "Coding agents", "Agent profiles", "Settings")
             .forEach { rule.onNodeWithText(it).assertExists() }
         rule.onNodeWithContentDescription("Close").assertExists()
         rule.onNodeWithTag("backend.more.connections").assertExists()

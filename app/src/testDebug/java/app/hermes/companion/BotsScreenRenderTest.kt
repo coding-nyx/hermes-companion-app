@@ -112,7 +112,7 @@ class BotsScreenRenderTest {
                 onCloseChat = {}, onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, imeVisible = false)
         } }
         compose.onNodeWithTag("bots.screen").assertIsDisplayed()
-        compose.onNodeWithTag("toolbar.signature", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("header.context", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithTag("nav.bots").assertIsSelected()
         capture("full-shell")
     }

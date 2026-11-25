@@ -1,5 +1,6 @@
 package app.hermes.companion
 
+import app.hermes.companion.domain.MessagePreview
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +50,8 @@ fun BotsScreen(
     onHostSwitch: () -> Unit = onGateways, onSettings: () -> Unit = {},
     onChats: () -> Unit = {},
     onConnections: (() -> Unit)? = null,
+    /** Shared status and host control, so Bots heads like every other tab. */
+    context: (@Composable () -> Unit)? = null,
     onProfiles: (() -> Unit)? = null, profilesEnabled: Boolean = true,
     composerBottomControls: (@Composable () -> Unit)? = null,
 ) {
@@ -70,15 +73,17 @@ fun BotsScreen(
     LaunchedEffect(state.savedBotVersion) { if (state.savedBotVersion > 0) { createBot = false; editing = null } }
 
     Column(modifier.fillMaxSize().background(CompanionColor.Void).testTag("bots.screen")) {
+        val roster = state.selected == null
         PageToolbar(state.selected?.group?.name ?: "Bots",
-            if (state.selected == null) "$hostName ▾" else if (!state.groupVerified) "Syncing…" else if (state.selected.working) "Working" else if (state.selected.blocked) "Needs attention" else "${state.selected.group.members.size} members · $hostName",
+            if (roster) (if (context == null) "$hostName ▾" else "") else if (!state.groupVerified) "Syncing…" else if (state.selected.working) "Working" else if (state.selected.blocked) "Needs attention" else "${state.selected.group.members.size} members · $hostName",
             titleModifier = Modifier.testTag(if (state.selected == null) "context.host" else "bots.group.title"),
-            onTitleClick = if (state.selected == null) onHostSwitch else null,
+            onTitleClick = if (roster && context == null) onHostSwitch else null,
+            context = if (roster) context else null,
             titleSuffix = if (state.selected == null) (state.bots.count { showHidden || !it.hidden } + state.groups.size).toString() else "",
             leading = if (state.selected == null) null else ({ IconButton(onClick = onCloseGroup, modifier = Modifier.testTag("bots.group.back").semantics { contentDescription = "All bots" }) { ControlIcon(ControlGlyph.BACK) } }),
             actions = {
                 if (state.selected == null && !state.unsupported) IconButton(onClick = { searchVisible = !searchVisible }, modifier = Modifier.size(48.dp).testTag("bots.search.toggle").semantics { contentDescription = "Search bots and groups" }) { StudioSymbol("search", color = CompanionColor.Text) }
-                onProfiles?.let { ProfileSwitchAction(it, profilesEnabled) }
+                if (!roster || context == null) onProfiles?.let { ProfileSwitchAction(it, profilesEnabled) }
                 if (state.selected == null && !state.unsupported) Box {
                     IconButton(onClick = { newMenu = true }, modifier = Modifier.testTag("bots.new").semantics { contentDescription = "Create bot or group" }) { ControlIcon(ControlGlyph.PLUS) }
                     DropdownMenu(newMenu, { newMenu = false }, containerColor = CompanionColor.VoidElevated) {
@@ -159,9 +164,10 @@ fun BotsScreen(
                         .sortedWith(compareByDescending<NativeBot> { it.pinned }.thenBy { it.section }.thenByDescending { it.updatedAt }).let { if (reverseSort) it.reversed() else it }
                     items(bots, key = { "bot:${it.owner.profile}" }) { bot ->
                         var editMenu by remember { mutableStateOf(false) }
-                        ConversationRow(bot.title, bot.preview.ifBlank { bot.description }.ifBlank { "@${if (bot.owner.profile == "default") "hermes" else bot.owner.profile} · ${bot.model.ifBlank { "Profile model" }}" },
+                        // The host heads the page; repeating it on every row is noise.
+                        ConversationRow(bot.title, MessagePreview.plain(bot.preview.ifBlank { bot.description }).ifBlank { "@${if (bot.owner.profile == "default") "hermes" else bot.owner.profile} · ${bot.model.ifBlank { "Profile model" }}" },
                             bot.owner.profile, false, Modifier.testTag("bots.open.${bot.owner.profile}"),
-                            meta = "Hermes · $hostName", stamp = rosterTime(bot.updatedAt), enabled = !busy, onClick = { onOpenBot(bot) }, trailing = {
+                            stamp = rosterTime(bot.updatedAt), enabled = !busy, onClick = { onOpenBot(bot) }, trailing = {
                                 Box {
                                     IconButton(onClick = { editMenu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "Options for ${bot.title}" }) { ControlIcon(ControlGlyph.MORE) }
                                     DropdownMenu(editMenu, { editMenu = false }, containerColor = CompanionColor.VoidElevated) {
@@ -272,7 +278,8 @@ private fun ConversationRow(title: String, preview: String, identity: String, gr
                 if (meta.isNotBlank()) Text(meta, style = CompanionType.Meta)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(preview, style = CompanionType.Secondary, color = CompanionColor.TextDim, modifier = Modifier.weight(1f))
+                Text(preview, style = CompanionType.Secondary, color = CompanionColor.TextDim, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (!largeText && stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta, color = CompanionColor.TextDim)
             }
             if (largeText && stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta, color = CompanionColor.TextDim)

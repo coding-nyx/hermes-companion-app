@@ -239,13 +239,14 @@ private fun RailDestination(state: CompanionState, destination: NavigationDestin
 }
 
 internal data class MoreDestination(val tab: MainTab, val label: String, val description: String)
+/** Everyday destinations first; host setup sits with Appearance and Settings below. */
 internal val moreDestinations = listOf(
-    MoreDestination(MainTab.GATEWAY, "Hosts", "Connection status, alerts and saved hosts"),
-    MoreDestination(MainTab.REVIEW, "Code review", "Changes, files and commits"),
+    MoreDestination(MainTab.PROFILES, "Agent profiles", "Choose your Hermes assistant"),
     MoreDestination(MainTab.REMINDERS, "Schedules", "Scheduled jobs and reminders"),
     MoreDestination(MainTab.CONSOLE, "Coding agents", "Agent terminals and coding sessions"),
-    MoreDestination(MainTab.PROFILES, "Agent profiles", "Choose your Hermes assistant"),
+    MoreDestination(MainTab.REVIEW, "Code review", "Changes, files and commits"),
 )
+internal val hostsDestination = MoreDestination(MainTab.GATEWAY, "Hosts", "Connection status, alerts and saved hosts")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -259,15 +260,18 @@ internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit
         Box(modifier) { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp)
             .padding(bottom = 24.dp).testTag("navigation.more")) {
             app.hermes.companion.design.SheetHeading("More", onDismiss, modifier = Modifier.padding(horizontal = 16.dp))
-            MoreRow("Appearance", "System, light or dark", "nav.appearance", false) { onDismiss(); onAppearance() }
-            Box(connectionsModifier.clickable(role = Role.Button) { onDismiss(); onConnections() }) { MoreRow("Connections", "This workspace and saved hosts", "nav.connections", false) { onDismiss(); onConnections() } }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = CompanionColor.Line)
-            moreDestinations.forEach { destination ->
-                val selected = state.tab == destination.tab && state.openSessionId == null && !state.inRoom
-                MoreRow(destination.label, destination.description, "nav.${destination.tab.name.lowercase()}", selected) {
-                    onDismiss(); onTab(destination.tab)
-                }
+            @Composable fun DestinationRow(item: MoreDestination) {
+                val selected = state.tab == item.tab && state.openSessionId == null && !state.inRoom
+                MoreRow(item.label, item.description, "nav.${item.tab.name.lowercase()}", selected) { onDismiss(); onTab(item.tab) }
             }
+            moreDestinations.forEach { DestinationRow(it) }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = CompanionColor.Line)
+            DestinationRow(hostsDestination)
+            // Distinct from Hosts: this opens the multi-runtime workspace (Hermes, OpenClaw, Codync).
+            Box(connectionsModifier.clickable(role = Role.Button) { onDismiss(); onConnections() }) {
+                MoreRow("Agent apps", "Hermes, OpenClaw and Codync connections", "nav.connections", false) { onDismiss(); onConnections() }
+            }
+            MoreRow("Appearance", "System, light or dark", "nav.appearance", false) { onDismiss(); onAppearance() }
             MoreRow("Settings", "App preferences and speech", "nav.settings", false) { onDismiss(); onSettings() }
         } }
     }
@@ -277,7 +281,8 @@ internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit
 private fun MoreRow(label: String, description: String, tag: String, selected: Boolean, onClick: () -> Unit) {
     val icon = when (tag) {
         "nav.appearance" -> "palette"
-        "nav.connections", "nav.gateway" -> "computer"
+        "nav.gateway" -> "computer"
+        "nav.connections" -> "smart_toy"
         "nav.review" -> "description"
         "nav.reminders" -> "schedule"
         "nav.console" -> "terminal"
@@ -290,7 +295,7 @@ private fun MoreRow(label: String, description: String, tag: String, selected: B
         MaterialSymbol(icon, CompanionColor.TextDim)
         Column(Modifier.weight(1f)) {
             Text(label, style = CompanionType.Button)
-            if (tag in setOf("nav.appearance", "nav.connections")) Text(description, style = CompanionType.Meta)
+            Text(description, style = CompanionType.Meta)
         }
         if (tag == "nav.appearance") Text(app.hermes.companion.settings.LocalAppearancePreferences.current.mode.wireValue.replaceFirstChar { it.titlecase() },
             style = CompanionType.Meta)

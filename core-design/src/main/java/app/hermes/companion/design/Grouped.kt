@@ -32,17 +32,26 @@ fun GroupedSection(
     }
 }
 
+/**
+ * Horizontal inset of rows inside a group. Plated groups (Classic) inset rows from their border;
+ * flat groups align rows with the section header and the page's own text instead.
+ */
+val LocalGroupRowInset = androidx.compose.runtime.compositionLocalOf { 16.dp }
+
 @Composable
 fun GroupSurface(modifier: Modifier = Modifier, padded: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val tokens = LocalCompanionTokens.current
     val shape = tokens.shapes.shape(tokens.shapes.medium)
-    val chrome = if (tokens.brandSignature == BrandSignature.SIGNAL)
+    val plated = tokens.brandSignature == BrandSignature.SIGNAL
+    val chrome = if (plated)
         Modifier.clip(shape).background(CompanionColor.VoidElevated).border(1.dp, CompanionColor.CardBorder, shape)
         else Modifier
-    Column(modifier.fillMaxWidth().then(chrome)
-        .then(if (padded) Modifier.padding(vertical = 12.dp) else Modifier),
-        verticalArrangement = if (padded) Arrangement.spacedBy(12.dp) else Arrangement.Top,
-        content = content)
+    androidx.compose.runtime.CompositionLocalProvider(LocalGroupRowInset provides if (plated) 16.dp else 0.dp) {
+        Column(modifier.fillMaxWidth().then(chrome)
+            .then(if (padded) Modifier.padding(vertical = 12.dp) else Modifier),
+            verticalArrangement = if (padded) Arrangement.spacedBy(12.dp) else Arrangement.Top,
+            content = content)
+    }
 }
 
 /** Label and supporting text stay together. A long value moves below them at large text. */
@@ -61,7 +70,7 @@ fun PreferenceRow(
     Column(Modifier.fillMaxWidth()) {
         Row(modifier.fillMaxWidth().heightIn(min = 64.dp)
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            .padding(horizontal = LocalGroupRowInset.current, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             leading?.invoke()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = CompanionType.RowTitle, color = if (enabled) CompanionColor.Text else CompanionColor.TextMute)
@@ -81,7 +90,7 @@ fun PreferenceRow(
 fun PreferenceToggle(title: String, on: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier,
     summary: String? = null, enabled: Boolean = true) {
     Column(Modifier.fillMaxWidth()) {
-        ToggleRow(title, on, onToggle, hint = summary, enabled = enabled, modifier = modifier.padding(horizontal = 16.dp))
+        ToggleRow(title, on, onToggle, hint = summary, enabled = enabled, modifier = modifier.padding(horizontal = LocalGroupRowInset.current))
         HorizontalDivider(color = CompanionColor.Line)
     }
 }

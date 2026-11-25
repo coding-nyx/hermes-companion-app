@@ -590,6 +590,7 @@ fun ChatScreen(
             bottomControls = composerBottomControls,
             onEditingChange = { composerActive = it },
             onExpand = { expandedDraft = true },
+            modelLabel = composerModelLabel(modelOverride, modelCatalog),
             leadingControls = {
             if (composerOptions && (attachmentsAvailable || commandsAvailable)) {
                 Row {
@@ -633,9 +634,11 @@ fun ChatScreen(
                     streaming && !roomMode -> ComposerIcon.STEER
                     else -> ComposerIcon.SEND
                 }
+                // Send reads as available only when there is something to send.
+                val hasContent = draft.isNotBlank() || pendingAttachments.isNotEmpty()
                 ComposerButton(
                     label, "chat.send", if (interrupting) onInterrupt else onSend,
-                    enabled = !busy && (sendAvailable || interrupting),
+                    enabled = !busy && ((sendAvailable && hasContent) || interrupting),
                     foreground = if (interrupting) CompanionColor.Warn else CompanionColor.OnAccent,
                     background = if (interrupting) CompanionColor.Warn.copy(alpha = 0.2f) else CompanionColor.Signal,
                     border = if (interrupting) CompanionColor.Warn else Color.Transparent,
@@ -1472,3 +1475,7 @@ private fun RoomFloorStrip(room: RoomRef, onContinue: (Int) -> Unit) {
         )
     }
 }
+
+/** "gpt-6.1-terra" rather than "openai/gpt-6.1-terra"; blank keeps the generic chip label. */
+internal fun composerModelLabel(override: String, catalog: ModelCatalog?): String =
+    override.ifBlank { catalog?.currentModel.orEmpty() }.substringAfterLast('/').take(24)

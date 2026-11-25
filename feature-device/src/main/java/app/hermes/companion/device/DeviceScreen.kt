@@ -180,7 +180,7 @@ fun DeviceScreen(
                     stateDescription = if (externalHandsArmed) "Control on" else "Control off"
                 })
             }
-            if (externalHands) Text("Method: ${externalHandsBackend.ifBlank { "see Hands" }} · Target: ${externalHandsTarget.ifBlank { "see Hands" }}", style = CompanionType.Caption)
+            if (externalHands) handsMethodLabel(externalHandsBackend, externalHandsTarget)?.let { Text(it, style = CompanionType.Caption) }
             if (needsHandsApp) {
                 Text("To get Hands, ask whoever set up your Hermes for the Hands app and install it on this phone. Then come back here and tap “I've installed Hands” to connect it.",
                     style = CompanionType.Caption, modifier = Modifier.testTag("device.hands.get"))
@@ -301,4 +301,22 @@ private fun PermissionAccessRow(label: String, purpose: String, granted: Boolean
     val status = if (granted) "Allowed" else "Not allowed"
     PreferenceRow(label, purpose, value = status, selected = granted, onClick = onClick,
         modifier = Modifier.testTag(tag).semantics { stateDescription = status })
+}
+
+/** "Uses Accessibility · Works on a background screen", or null when Hands has not said. */
+internal fun handsMethodLabel(backend: String, target: String): String? {
+    val method = when (backend.lowercase()) {
+        "" -> null
+        "accessibility", "a11y" -> "Uses Accessibility"
+        "shizuku" -> "Uses Shizuku"
+        "root" -> "Uses root access"
+        else -> "Uses ${backend.replaceFirstChar { it.titlecase() }}"
+    }
+    val screen = when (target.lowercase()) {
+        "", "auto" -> null
+        "virtual", "virtual_display", "background" -> "Works on a background screen"
+        "main", "display", "foreground" -> "Works on your screen"
+        else -> null
+    }
+    return listOfNotNull(method, screen).joinToString(" · ").ifBlank { null }
 }

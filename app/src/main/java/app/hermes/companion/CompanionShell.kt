@@ -608,7 +608,12 @@ fun CompanionShell(
                     }) else null,
                     onProfiles = { showProfileSheet = true }, profilesEnabled = state.origin != null && state.profiles.isNotEmpty() && !state.loading,
                     onHostSwitch = { showHostSheet = true }, onSettings = { showSettingsSheet = true }, onConnections = onBackendConnections,
-                    onChats = { onTab(MainTab.THREADS) })
+                    onChats = { onTab(MainTab.THREADS) },
+                    context = {
+                        ConnectionContext(connectionStatus(state), state.hostName.ifBlank { state.origin.orEmpty().substringAfter("://") },
+                            state.chatAgentName, { showHostSheet = true }, { showProfileSheet = true },
+                            agentEnabled = state.origin != null && state.profiles.isNotEmpty() && !state.loading)
+                    })
                 MainTab.THREADS -> ThreadsScreen(
                     showToolbar = false,
                     sessions = state.visibleSessions,
@@ -1091,7 +1096,7 @@ internal fun connectionStatus(state: CompanionState): ConnectionStatus = when {
 /** Status label plus explicit host and agent controls, each a full 48dp target with a spoken name. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConnectionContext(status: ConnectionStatus, host: String, agent: String,
+private fun ConnectionContext(status: ConnectionStatus, host: String, agent: String?,
     onHost: () -> Unit, onAgent: () -> Unit, agentEnabled: Boolean) {
     FlowRow(Modifier.fillMaxWidth().testTag("header.context"), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.Center) {
@@ -1108,7 +1113,7 @@ private fun ConnectionContext(status: ConnectionStatus, host: String, agent: Str
             Text(status.label, style = CompanionType.Caption, color = CompanionColor.TextDim, maxLines = 1)
         }
         ContextChip("computer", host.ifBlank { "Host" }, "Host: ${host.ifBlank { "none" }}. Switch host", "context.host", onHost)
-        ContextChip("smart_toy", agent, "Agent: $agent. Switch agent", "context.agent", onAgent, agentEnabled)
+        if (agent != null) ContextChip("smart_toy", agent, "Agent: $agent. Switch agent", "context.agent", onAgent, agentEnabled)
     }
 }
 

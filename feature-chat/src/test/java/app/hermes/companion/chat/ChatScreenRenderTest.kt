@@ -325,8 +325,9 @@ class ChatScreenRenderTest {
         assertTrue(draft.width > attach.width * 3)
         rule.onNodeWithTag("chat.attach").performClick()
         rule.onNodeWithTag("chat.voice").performClick()
-        rule.onNodeWithTag("chat.send").performClick()
-        assertTrue(actions == listOf("attach", "voice", "send"))
+        // Nothing typed yet: Send reads as unavailable instead of an orange button that does nothing.
+        rule.onNodeWithTag("chat.send").assertIsNotEnabled()
+        assertTrue(actions == listOf("attach", "voice"))
         snap("14-vertical-composer-controls")
     }
 

@@ -103,6 +103,8 @@ fun MarkdownComposer(
     placeholder: String = "Message…",
     editingControls: (@Composable () -> Unit)? = null,
     bottomControls: (@Composable () -> Unit)? = null,
+    /** The model the next turn uses, so the chip says what it controls instead of a generic label. */
+    modelLabel: String = "",
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val focusManager = LocalFocusManager.current
@@ -248,7 +250,7 @@ fun MarkdownComposer(
         if (!compactLayout) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             leadingControls?.invoke()
-            if (onOpenModelSettings != null) ComposerSettingsChip("Model ▾", {
+            if (onOpenModelSettings != null) ComposerSettingsChip("${modelLabel.ifBlank { "Model" }} ▾", {
                 focusManager.clearFocus(); keyboard?.hide(); onOpenModelSettings()
             }, enabled = modelSettingsEnabled, modifier = Modifier.testTag("$tagPrefix.model.chip"))
             if (onOpenReasoningSettings != null) ComposerSettingsChip("Reasoning ▾", {

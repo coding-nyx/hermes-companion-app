@@ -167,6 +167,25 @@ class ThreadsScreenRenderTest {
         assertEquals(0, confirmed)
     }
 
+    @Test fun scheduledRunsAreHiddenByDefaultAndOneTapAway() {
+        val cron = (1..5).map { rows.first().copy(id = "cron-$it", title = "mogsme-checkin $it", source = "cron") }
+        rule.setContent { CompanionTheme { ThreadsScreen(sessions = listOf(rows.first()) + cron, nowMs = now) } }
+        rule.onNodeWithTag("threads.row.cron-1").assertDoesNotExist()
+        rule.onNodeWithTag("threads.filter.menu").assertTextContains("Your conversations ▾")
+        rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.scheduled.hidden"))
+        rule.onNodeWithText("5 scheduled runs hidden").assertExists()
+        rule.onNodeWithText("Show").performClick()
+        rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.row.cron-1"))
+        rule.onNodeWithTag("threads.filter.menu").assertTextContains("All conversations ▾")
+    }
+
+    @Test fun onlyScheduledRunsStillOfferANewChat() {
+        val cron = (1..3).map { rows.first().copy(id = "cron-$it", source = "cron") }
+        rule.setContent { CompanionTheme { ThreadsScreen(sessions = cron, nowMs = now) } }
+        rule.onNodeWithTag("threads.onlyScheduled").assertExists()
+        rule.onNodeWithText("New chat").assertExists()
+    }
+
     @Test fun unreadConversationHasTextStatusNotOnlyAColorStripe() {
         rule.setContent { CompanionTheme { ThreadsScreen(sessions = listOf(rows.first().copy(unread = true)), nowMs = now) } }
         rule.onNodeWithTag("threads.unread.old", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("1 new")
@@ -335,7 +354,8 @@ class ThreadsScreenRenderTest {
             }
         }
         rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.row.arch"))
-        rule.onNodeWithTag("threads.archived.arch", useUnmergedTree = true).assertTextEquals("Archived")
+        // With no preview, the archived state joins the meta line rather than adding a row.
+        rule.onNodeWithTag("threads.meta.arch", useUnmergedTree = true).assertTextContains("Archived", substring = true)
         rule.onNodeWithTag("threads.filter.menu").performClick()
         rule.onNodeWithTag("threads.filter.telegram").performClick()
         assertEquals(listOf("old", "arch"), tagsWithPrefix("threads.row."))

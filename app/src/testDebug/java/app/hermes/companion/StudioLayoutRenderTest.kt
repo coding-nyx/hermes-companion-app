@@ -82,7 +82,7 @@ class StudioLayoutRenderTest {
                 app.hermes.companion.chat.ChatScreen(
                     messages = listOf(ChatMessage("studio-user", MessageRole.USER, "Review the launch plan."),
                         ChatMessage("studio-reply", MessageRole.ASSISTANT, "Ready to review.", speaker = "Coder")),
-                    draft = "", streaming = false, error = null, approval = null,
+                    draft = "Review it", streaming = false, error = null, approval = null,
                     onDraftChange = {}, onSend = { actions += "send" }, onInterrupt = {}, onApproval = {},
                     onToggleAttach = { actions += "attach" }, onVoiceClick = { actions += "dictate" },
                     onOpenModelPicker = { actions += "model" }, onOpenReasoningPicker = { actions += "reasoning" },
