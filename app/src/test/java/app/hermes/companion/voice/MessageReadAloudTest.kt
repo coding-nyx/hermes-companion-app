@@ -1,5 +1,6 @@
 package app.hermes.companion.voice
 
+import app.hermes.companion.CompanionState
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -27,6 +28,29 @@ class MessageReadAloudTest {
         val audio = Audio().apply { granted = false }; val errors = mutableListOf<String>()
         MessageReadAloud(audio, {}, errors::add).play("a", "text") { fail("must not initialize"); Output(it) }
         assertEquals(1, errors.size); assertEquals(0, audio.releases)
+    }
+    @Test fun successfulPlaybackClearsTheStaleActiveCallError() {
+        val audio = Audio().apply { granted = false }; var state = CompanionState()
+        val controller = MessageReadAloud(audio, { state = state.withReadAloudPlayback(it) }, { state = state.copy(error = it) })
+        controller.play("a", "text") { fail("must not initialize"); Output(it) }
+        assertEquals("Finish the active call before reading aloud", state.error)
+        audio.granted = true
+        controller.play("a", "text") { Output(it) }
+        assertEquals("a", state.readAloudMessageId)
+        assertNull(state.error)
+        controller.stop()
+    }
+    @Test fun successfulPlaybackPreservesOtherErrors() {
+        var state = CompanionState(error = "Connection unavailable")
+        val controller = MessageReadAloud(Audio(), { state = state.withReadAloudPlayback(it) }, { fail(it) })
+        controller.play("a", "text") { Output(it) }
+        assertEquals("a", state.readAloudMessageId)
+        assertEquals("Connection unavailable", state.error)
+        controller.stop()
+    }
+    @Test fun stoppingPlaybackDoesNotClearTheActiveCallError() {
+        val state = CompanionState(error = ACTIVE_CALL_READ_ALOUD_ERROR).withReadAloudPlayback(null)
+        assertEquals(ACTIVE_CALL_READ_ALOUD_ERROR, state.error)
     }
     @Test fun synchronousFactoryFailureCannotLeaveAnOutputOrAudioLeaseAlive() {
         val audio = Audio(); val errors = mutableListOf<String>(); lateinit var output: Output

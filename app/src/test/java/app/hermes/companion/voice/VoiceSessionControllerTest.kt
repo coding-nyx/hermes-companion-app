@@ -21,6 +21,49 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31], application = Application::class)
 class VoiceSessionControllerTest {
+    @Test fun readingAloudWaitsForTheCallsAsynchronousAudioRelease() = runBlocking {
+        Fixture().use { f ->
+            // Null and already-finished release jobs are both safe to await.
+            f.voice.awaitReleased()
+            f.start()
+            val stoppedInput = CompletableDeferred<Unit>()
+            f.mic.stoppedInput = stoppedInput
+            val events = mutableListOf<String>()
+            val errors = mutableListOf<String>()
+            val playbackAudio = Audio { !f.audio.held }
+            val reader = MessageReadAloud(playbackAudio, { id ->
+                if (id != null) events += "playing:$id"
+            }, errors::add)
+            endVoiceForReadAloud(f.voice.isActive, {
+                f.voice.stopStream(); events += "stopped"
+            }, events::add)
+            val handoff = launch {
+                playAfterVoiceRelease(f.voice::awaitReleased, { true }) {
+                    reader.play("answer", "Read this answer") { object : SpeechOutput {
+                        override fun feedToken(delta: String) = Unit
+                        override fun finishFeed() = Unit
+                        override fun stop() = Unit
+                        override fun shutdown() = Unit
+                    } }
+                }
+            }
+            yield()
+            assertTrue(handoff.isActive)
+            assertTrue(f.audio.held)
+            assertFalse(playbackAudio.held)
+            assertEquals(listOf("stopped", "Voice ended so this message can be read aloud."), events)
+
+            stoppedInput.complete(Unit)
+            withTimeout(10_000) { handoff.join() }
+            assertFalse(f.audio.held)
+            assertTrue(playbackAudio.held)
+            assertEquals("playing:answer", events.last())
+            assertTrue(errors.isEmpty())
+            f.voice.awaitReleased()
+            reader.stop()
+        }
+    }
+
     @Test fun readingAloudEndsTheActiveCallAndRetainsTheVisibleReason() = runBlocking {
         Fixture().use { f ->
             f.start()
@@ -100,6 +143,7 @@ class VoiceSessionControllerTest {
         val state: MutableStateFlow<CompanionState>
         val chat = Conversation()
         val mic = Capture()
+        val audio = Audio()
         val outputs = mutableListOf<Output>()
         val voice: VoiceSessionController
         init {
@@ -113,7 +157,7 @@ class VoiceSessionControllerTest {
             server.start()
             state = MutableStateFlow(CompanionState(origin = server.url("/").toString().trimEnd('/'), activeProfileId = "fixture",
                 openSessionId = "s", openSessionRef = SessionRef("s", "fixture", "Voice", 0), speechBackend = SpeechBackend.HOST))
-            voice = VoiceSessionController(app, state, chat, audioFactory = { Audio() }, captureFactory = { mic },
+            voice = VoiceSessionController(app, state, chat, audioFactory = { audio }, captureFactory = { mic },
                 speechOutputFactory = { _, _, cb, _ -> Output(cb).also(outputs::add) })
         }
         suspend fun start() { voice.start(); withTimeout(10000) { state.first { it.voiceMicrophoneReady } } }
@@ -136,15 +180,17 @@ class VoiceSessionControllerTest {
         override var muted = false
         @Volatile var starts = 0
         var utterance: (ByteArray) -> Unit = {}
+        var stoppedInput: Job? = null
         override fun start(scope: CoroutineScope, onReady: (Boolean) -> Unit, onSpeech: () -> Unit, onUtterance: (ByteArray) -> Unit, onError: (String) -> Unit) {
             utterance = { onSpeech(); onUtterance(it) }; onReady(!muted); starts++
         }
-        override fun stop(): Job? = null
+        override fun stop(): Job? = stoppedInput
     }
-    private class Audio : VoiceAudioSessionControl {
-        override fun acquire(onLost: () -> Unit) = true
-        override fun useSpeaker(enabled: Boolean) = true
-        override fun release() = Unit
+    private class Audio(private val available: () -> Boolean = { true }) : VoiceAudioSessionControl {
+        var held = false
+        override fun acquire(onLost: () -> Unit): Boolean { held = available(); return held }
+        override fun useSpeaker(enabled: Boolean) = held
+        override fun release() { held = false }
     }
     private class Output(val callbacks: SpeechCallbacks) : SpeechOutput {
         val tokens = mutableListOf<String>(); val finals = mutableListOf<String>(); var finishes = 0

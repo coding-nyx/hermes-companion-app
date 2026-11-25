@@ -105,9 +105,10 @@ class CompanionViewModel(
     }
     private var dictationInput: SpeechInput? = null
     private val readAloud = MessageReadAloud(VoiceAudioSession(runtime),
-        { id -> _state.update { it.copy(readAloudMessageId = id) } },
+        { id -> _state.update { it.withReadAloudPlayback(id) } },
         { error -> noteError(error) }, { action -> runtime.mainExecutor.execute(action) })
     private var readAloudConversationEpoch = 0L
+    private var readAloudHandoffJob: Job? = null
     private val voiceStream = runtime.voiceController ?: VoiceSessionController(runtime, _state, chat).also { runtime.voiceController = it }
 
     private fun transport(st: CompanionState): StreamingSpeechTransport {
@@ -189,20 +190,34 @@ class CompanionViewModel(
         }
     }
     fun readMessageAloud(message: ChatMessage) {
-        if (_state.value.messages.none { it.id == message.id && it.text == message.text }) return
-        playMessageAloud(message)
+        val snapshot = _state.value
+        if (snapshot.messages.none { it.id == message.id && it.text == message.text }) return
+        val epoch = chat.conversationEpoch
+        playMessageAloud(message) {
+            classicReadAloudStillCurrent(message, snapshot, _state.value, epoch, chat.conversationEpoch,
+                voiceStream.isActive)
+        }
     }
 
-    private fun playMessageAloud(message: ChatMessage) {
+    private fun playMessageAloud(message: ChatMessage, isStillCurrent: () -> Boolean) {
+        // A second tap must not bypass the pending release now that voice is inactive.
+        if (readAloudHandoffJob?.isActive == true) return
         if (_state.value.readAloudMessageId == message.id) { readAloud.stop(); return }
         if (message.streaming || message.reasoning || message.text.isBlank()) return
         cancelDictation()
-        endVoiceForReadAloud(voiceStream.isActive, voiceStream::stopStream) { notice ->
+        val voiceActive = voiceStream.isActive
+        endVoiceForReadAloud(voiceActive, voiceStream::stopStream) { notice ->
             _state.update { it.copy(voiceNotice = notice) }
         }
         val snapshot = _state.value
-        readAloudConversationEpoch = chat.conversationEpoch
-        readAloud.play(message.id, message.text) { cb -> speechOutput(snapshot, cb) }
+        val play = {
+            readAloudConversationEpoch = chat.conversationEpoch
+            readAloud.play(message.id, message.text) { cb -> speechOutput(snapshot, cb) }
+        }
+        if (!voiceActive) { if (isStillCurrent()) play(); return }
+        readAloudHandoffJob = viewModelScope.launch {
+            playAfterVoiceRelease(voiceStream::awaitReleased, isCurrent = isStillCurrent, play = play)
+        }
     }
 
     fun dismissVoiceNotice() { _state.update { it.copy(voiceNotice = null) } }
@@ -272,7 +287,9 @@ class CompanionViewModel(
         if (studioAudioJob?.isActive == true) return
         prepareStudioAudio { target ->
             if (target.stillSelected(backendWorkspace.state.value) &&
-                backendWorkspace.state.value.messages.any { it.id == message.id && it.text == message.text }) playMessageAloud(message)
+                backendWorkspace.state.value.messages.any { it.id == message.id && it.text == message.text }) playMessageAloud(message) {
+                studioReadAloudStillCurrent(message, target, backendWorkspace.state.value, voiceStream.isActive)
+            }
         }
     }
 

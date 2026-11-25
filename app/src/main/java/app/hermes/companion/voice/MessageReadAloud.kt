@@ -12,7 +12,7 @@ class MessageReadAloud(
     fun play(id: String, text: String, factory: (SpeechCallbacks) -> SpeechOutput) {
         stop()
         val epoch = generation
-        if (!audio.acquire { dispatch { if (epoch == generation) stop() } }) { onError("Finish the active call before reading aloud"); return }
+        if (!audio.acquire { dispatch { if (epoch == generation) stop() } }) { onError(ACTIVE_CALL_READ_ALOUD_ERROR); return }
         if (!audio.useSpeaker(true)) { stop(); onError("Speaker route unavailable"); return }
         onPlaying(id)
         try {

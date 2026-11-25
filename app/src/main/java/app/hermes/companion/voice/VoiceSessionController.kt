@@ -353,12 +353,16 @@ class VoiceSessionController(
         output?.shutdown(); output = null
         val oldPeer = peer; peer = null
         val oldAudio = audio; audio = null
-        releaseJob = scope.launch { stoppedInput?.join(); oldPeer?.close(); oldAudio?.release() }
+        val previousRelease = releaseJob
+        releaseJob = scope.launch { previousRelease?.join(); stoppedInput?.join(); oldPeer?.close(); oldAudio?.release() }
         waiting = false; suppressed = false; awaitingSteerFinal = false; delegation = null; snapshot = null; callSettings = null
         liveText.clear()
         update { it.copy(voiceStreamState = VoiceStreamState.IDLE, voiceCallPhase = NativeCallPhase.ENDED,
             voiceMicrophoneReady = false, voiceMicrophoneMuted = false) }
     }
+    /** Main-thread callers can wait for capture, peer and the exclusive audio lease to close. */
+    suspend fun awaitReleased() { releaseJob?.join() }
+
     fun shutdown() = stopStream()
     private fun fail(message: String) {
         stopStream()
