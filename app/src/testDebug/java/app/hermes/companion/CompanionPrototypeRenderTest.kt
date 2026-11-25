@@ -53,7 +53,7 @@ class CompanionPrototypeRenderTest {
         mount();capture("$name-setup-hermes")
         compose.onNodeWithText("Sign in with a password").scrollToIfPossible().performClick()
         compose.onNodeWithTag("backend.username").scrollToIfPossible().assertHeightIsAtLeast(48.dp);capture("$name-hermes-sign-in")
-        compose.onNodeWithText("Hide sign-in fields").scrollToIfPossible().performClick()
+        compose.onNodeWithText("Hide password sign-in").scrollToIfPossible().performClick()
         compose.onNodeWithTag("backend.kind.OPENCLAW").scrollToIfPossible().performClick();capture("$name-setup-openclaw")
         compose.onNodeWithTag("backend.token").scrollToIfPossible().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("Use a gateway password").scrollToIfPossible().performClick()

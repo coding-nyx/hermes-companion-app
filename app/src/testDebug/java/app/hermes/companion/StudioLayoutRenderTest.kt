@@ -110,7 +110,7 @@ class StudioLayoutRenderTest {
         rule.activity.actionBar?.hide()
         rule.setContent { CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) { BootScreen() } }
         rule.onNodeWithText("Companion").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Companion icon, placeholder").assertExists()
+        rule.onNodeWithContentDescription("Companion logo").assertExists()
         rule.onNodeWithText("COMPANION / ESTABLISHING LINK").assertDoesNotExist()
         capture("boot-${if (dark) "dark" else "light"}")
     }
@@ -175,7 +175,7 @@ class StudioLayoutRenderTest {
         } }
         rule.onNodeWithTag("connect.go").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         capture("connect-${if (dark) "dark" else "light"}-fs150-top")
-        val helper = rule.onNodeWithText("Use your native dashboard or Companion relay. Existing Hermes connections stay available.")
+        val helper = rule.onNodeWithText(app.hermes.companion.connect.ConnectHelperText)
         helper.performScrollTo().assertIsDisplayed()
         val helperBounds = helper.fetchSemanticsNode().boundsInRoot
         val ctaBounds = rule.onNodeWithTag("connect.go").fetchSemanticsNode().boundsInRoot

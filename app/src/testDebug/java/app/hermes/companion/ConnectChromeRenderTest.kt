@@ -61,7 +61,7 @@ class ConnectChromeRenderTest {
         rule.onNodeWithTag(cta).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag(sample).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         if (scale <= 1.5f) {
-            val headline = rule.onNodeWithText("Connect an agent host").fetchSemanticsNode().boundsInRoot
+            val headline = rule.onNodeWithText("Connect to your Hermes").fetchSemanticsNode().boundsInRoot
             val runtime = rule.onNodeWithTag(if (backend) "backend.kind.HERMES" else "connect.runtime.Hermes").fetchSemanticsNode().boundsInRoot
             assertTrue("Studio headline stays above the pinned runtime picker", headline.bottom <= runtime.top)
         }
