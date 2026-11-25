@@ -428,7 +428,7 @@ private fun ThreadRow(
                     modifier = Modifier.weight(1f, fill = false))
                 if (unread) Box(Modifier.size(6.dp).background(CompanionColor.Signal, CircleShape))
             }
-            if (session.preview.isNotBlank() || meta.isNotBlank()) Text(session.preview.ifBlank { meta }, style = CompanionType.Secondary,
+            if (session.preview.isNotBlank() || meta.isNotBlank()) Text(app.hermes.companion.domain.MessagePreview.plain(session.preview).ifBlank { meta }, style = CompanionType.Secondary,
                 color = if (unread) CompanionColor.Text else CompanionColor.TextDim,
                 modifier = Modifier.testTag("threads.meta.${session.id}"))
             if (session.archived) Text("Archived", style = CompanionType.Caption, modifier = Modifier.testTag("threads.archived.${session.id}"))

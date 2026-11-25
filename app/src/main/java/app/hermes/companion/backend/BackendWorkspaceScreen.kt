@@ -82,7 +82,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 val bot = state.bots.find { it.id == headerThread.botId }
                 if (headerThread.group) bot?.members.orEmpty().mapNotNull { id -> state.bots.find { it.id == id }?.name }.joinToString(" · ")
                 else bot?.description.orEmpty()
-            } else "${connection.name} · ${connection.runtime.label}") else "",
+            } else connectionLabel(connection)) else "",
             titleSuffix = if (state.thread == null) when(state.section) { "Bots" -> state.bots.size.toString(); "Chats" -> state.threads.size.toString(); else -> "" } else "",
             leading=if(state.thread==null) null else ({ IconButton(onClick=back,modifier=Modifier.size(48.dp).testTag("backend.chat.back").semantics {contentDescription="Back to bots"}) {ControlIcon(ControlGlyph.BACK)} }),
             actions={
@@ -116,16 +116,17 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 Row(Modifier.fillMaxWidth().heightIn(min = if (state.section == "Device" && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f) 36.dp else 48.dp)
                     .then(if (state.section in setOf("Bots", "Chats")) Modifier.testTag("backend.connections")
                         .clickable(role = Role.Button) { coordinator.section("Connections") }
-                        .semantics { contentDescription = "Connections" } else Modifier)
+                        .semantics { contentDescription = "Connections, ${connectionLabel(connection)}" } else Modifier)
                     .padding(horizontal = CompanionSpace.Page, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(6.dp).background(CompanionColor.TextMute, CircleShape))
+                    // An icon, not a status dot: this row switches connections and does not report health.
+                    MaterialSymbol("computer", CompanionColor.TextDim, size = 16.dp)
                     Text(if (state.sample) when (state.section) {
                         "Bots" -> "Sample workspace · no requests reach your hosts"
                         "Chats" -> "Sample workspace · Recent activity"
                         "Device" -> "This phone · Sample workspace"
                         else -> "Sample workspace · local only"
-                    } else "${connection.name} · ${connection.runtime.label}", style = CompanionType.Meta,
+                    } else connectionLabel(connection), style = CompanionType.Meta,
                         modifier = Modifier.weight(1f).testTag("toolbar.signature"))
                     if (state.section in setOf("Bots", "Chats")) MaterialSymbol("chevron_right", size = 16.dp)
                 }
@@ -281,3 +282,8 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         Text(if(available) "Available" else "Not enabled",style=CompanionType.Caption.copy(color=if(available) CompanionColor.Text else CompanionColor.TextDim))
     }
 }
+
+/** "Lab · Hermes", or just "Hermes" when the connection is named after its runtime. */
+internal fun connectionLabel(connection: app.companion.backend.AgentConnection): String =
+    if (connection.name.equals(connection.runtime.label, ignoreCase = true)) connection.name
+    else "${connection.name} · ${connection.runtime.label}"

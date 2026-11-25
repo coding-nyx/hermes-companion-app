@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import app.hermes.companion.domain.MessagePreview
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -42,8 +43,9 @@ fun BackendRoster(state: BackendWorkspaceState,onOpen:(AgentBot)->Unit,onRefresh
         val visible=state.bots.filter { (filter!="Bots" || !it.group) && (filter!="Groups" || it.group) && "${it.name} ${it.description} ${it.preview}".contains(search.trim(),true) }.let { if(reverse) it.reversed() else it }
         LazyColumn(Modifier.weight(1f).testTag("backend.roster"),contentPadding=PaddingValues(bottom=12.dp)) {
             items(visible,key={it.id}) { bot ->
-                BackendRosterRow(bot.name,bot.preview.ifBlank { bot.description },bot.group,
-                    if(bot.group) "Group · ${bot.members.size}" else if(state.sample) bot.description else "${state.runtime.label} · ${state.connection?.name.orEmpty()}",bot.timestamp,
+                // The connection already heads the roster; repeating it on every row is noise.
+                BackendRosterRow(bot.name,MessagePreview.plain(bot.preview.ifBlank { bot.description }),bot.group,
+                    if(bot.group) "Group · ${bot.members.size}" else if(state.sample) bot.description else "",bot.timestamp,
                     Modifier.testTag("backend.bot.${bot.id}"),onClick={onOpen(bot)})
             }
             if(visible.isEmpty()) item { Text(if(search.isNotBlank()) "No matching conversations" else "No bots returned by this host. Refresh or create one where supported.",style=CompanionType.Caption,modifier=Modifier.padding(CompanionSpace.Page)) }
@@ -87,7 +89,7 @@ fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,
                         val bot=state.bots.find {it.id==thread.botId}
                         val manageable=actions!=null && !thread.group
                         Box {
-                            BackendRosterRow(thread.title,thread.preview.ifBlank {bot?.preview.orEmpty()},thread.group,"",thread.timestamp,
+                            BackendRosterRow(thread.title,MessagePreview.plain(thread.preview.ifBlank {bot?.preview.orEmpty()}),thread.group,"",thread.timestamp,
                                 Modifier.testTag("backend.thread.${thread.id}"),unreadCount=thread.unreadCount,messageCount=thread.messageCount,onClick={onOpen(thread)},
                                 onLongClick=if(manageable) ({ menuFor=thread.id }) else null)
                             if(manageable) DropdownMenu(menuFor==thread.id,{ menuFor=null },containerColor=CompanionColor.VoidElevated,

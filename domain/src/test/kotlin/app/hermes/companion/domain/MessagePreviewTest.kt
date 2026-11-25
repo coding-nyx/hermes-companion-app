@@ -1,0 +1,28 @@
+package app.hermes.companion.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class MessagePreviewTest {
+    @Test fun markdownMarkersBecomePlainText() {
+        assertEquals("Personal · mail.me@example.com · 0 unread None. Side · work",
+            MessagePreview.plain("## Personal · `mail.me@example.com` · **0 unread**\nNone. ## Side · work"))
+        assertEquals("Issue #42 is fixed", MessagePreview.plain("Issue #42 is fixed"))
+    }
+
+    @Test fun linksListsQuotesAndCodeFencesAreFlattened() {
+        assertEquals("See the docs first step quoted val x = 1",
+            MessagePreview.plain("See [the docs](https://x.invalid)\n- first step\n> quoted\n```kotlin\nval x = 1\n```"))
+    }
+
+    @Test fun reasoningIsHiddenAndLongPreviewsAreTrimmed() {
+        assertEquals("Answer", MessagePreview.plain("<think>secret</think>Answer"))
+        val long = MessagePreview.plain("word ".repeat(100), limit = 20)
+        assertEquals(20, long.length)
+        assertEquals('…', long.last())
+    }
+
+    @Test fun snakeCaseAndArithmeticAreLeftAlone() {
+        assertEquals("run mobile_status then 2 * 3", MessagePreview.plain("run mobile_status then 2 * 3"))
+    }
+}
