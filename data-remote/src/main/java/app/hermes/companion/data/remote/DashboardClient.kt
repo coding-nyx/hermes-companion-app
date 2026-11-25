@@ -102,6 +102,8 @@ class DashboardClient internal constructor(
     @Volatile
     var gated: Boolean = false
 
+    @Volatile private var sessionGeneration = 0L
+
     private val bootstrapRefreshLock = Mutex()
     private val credentialScope = HostCredentialScope()
     private val cookies = MemoryCookieJar(credentialScope::permits)
@@ -455,13 +457,29 @@ class DashboardClient internal constructor(
         speechSupport.clear()
     }
 
+    /** Local logout: forget dashboard authentication without a server call or Device unpairing. */
+    @Synchronized fun clearSession() {
+        sessionGeneration++
+        sessionToken = null
+        cookies.clear()
+        closeRpc()
+        closeBotSockets()
+        speechSupport.clear()
+    }
+
     /** Loopback dashboards inject an ephemeral token into the SPA. Adopt it. */
-    suspend fun adoptLoopbackToken(origin: String): String? {
-        if (gated) return null
+    suspend fun adoptLoopbackToken(origin: String): String? = adoptLoopbackToken(origin, sessionGeneration)
+
+    private suspend fun adoptLoopbackToken(origin: String, generation: Long): String? {
+        if (gated || generation != sessionGeneration) return null
         val html = runCatching { getHtml(hostMachine(origin, "/")) }.getOrNull() ?: return null
         val token = TOKEN_RE.find(html)?.groupValues?.getOrNull(1)
-        if (!token.isNullOrBlank()) sessionToken = token
-        return token
+        return synchronized(this) {
+            if (generation != sessionGeneration) null else {
+                if (!token.isNullOrBlank()) sessionToken = token
+                token
+            }
+        }
     }
 
     suspend fun passwordLogin(
@@ -1589,6 +1607,8 @@ class DashboardClient internal constructor(
             .followRedirects(false)
             .followSslRedirects(false)
             .cookieJar(cookies)
+            // Forget must also discard Set-Cookie from a login already in flight.
+            .addInterceptor { chain -> cookies.withinSession { chain.proceed(chain.request()) } }
             // Cleartext only toward LAN / Tailscale hosts. The manifest network-security config
             // cannot express IP ranges, so the policy lives in OriginPolicy and is enforced here
             // for REST, WebSocket (wsHttp derives from this client) and ntfy SSE alike.
@@ -1635,6 +1655,7 @@ class DashboardClient internal constructor(
     private suspend fun <T> get(url: String, parse: (String) -> T): T = getRead(url, true, parse)
 
     private suspend fun <T> getRead(url: String, mayRecover: Boolean, parse: (String) -> T): T = withContext(Dispatchers.IO) {
+        val generation = sessionGeneration
         val request = Request.Builder().url(url).header("Accept", "application/json").get().build()
         val (code, body, sentToken) = http.newCall(request).execute().use { response ->
             Triple(response.code, response.body?.string().orEmpty(), response.request.header("X-Hermes-Session-Token"))
@@ -1642,7 +1663,7 @@ class DashboardClient internal constructor(
         if (code !in 200..299) {
             val origin = credentialScope.nativeReadOrigin(request.url)
             if (code == 401 && mayRecover && attachToken && !gated && !sentToken.isNullOrBlank() && origin != null &&
-                recoverBootstrapToken(origin, sentToken)) {
+                recoverBootstrapToken(origin, sentToken, generation)) {
                 return@withContext getRead(url, false, parse)
             }
             throw httpError(code, body, url)
@@ -1651,11 +1672,11 @@ class DashboardClient internal constructor(
     }
 
     /** Coalesce successful rotation recovery. Never re-login or replay POST/DELETE/RPC mutations. */
-    private suspend fun recoverBootstrapToken(origin: String, rejected: String?): Boolean = bootstrapRefreshLock.withLock {
-        if (gated) return@withLock false
+    private suspend fun recoverBootstrapToken(origin: String, rejected: String?, generation: Long): Boolean = bootstrapRefreshLock.withLock {
+        if (gated || generation != sessionGeneration) return@withLock false
         val current = sessionToken
         if (!current.isNullOrBlank() && current != rejected) return@withLock true
-        val fresh = adoptLoopbackToken(origin)
+        val fresh = adoptLoopbackToken(origin, generation)
         !fresh.isNullOrBlank() && fresh != rejected
     }
 

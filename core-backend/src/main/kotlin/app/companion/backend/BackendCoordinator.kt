@@ -20,7 +20,8 @@ data class BackendWorkspaceState(val visible: Boolean=false,val runtime: AgentRu
 }
 
 /** Each operation captures the connection and selection epoch. A retired socket cannot repaint another host. */
-class BackendCoordinator(private val scope: CoroutineScope,private val store: BackendStore,private val factory: BackendFactory) {
+class BackendCoordinator(private val scope: CoroutineScope,private val store: BackendStore,private val factory: BackendFactory,
+    private val onForget: (AgentConnection) -> Unit = {}) {
     private val mutable=MutableStateFlow(BackendWorkspaceState(connections=store.connections()))
     val state=mutable.asStateFlow()
     private var backend: AgentBackend?=null
@@ -198,7 +199,12 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
                 busy=false,creationUncertain=e is java.io.IOException && e !is BackendRejected) } } }
     }
     fun disconnect() { store.active(null); retire(); mutable.value=BackendWorkspaceState(visible=true,connections=store.connections(),runtime=state.value.runtime) }
-    fun forget(connection: AgentConnection) { if(state.value.connection?.owner==connection.owner) disconnect(); store.forget(connection); mutable.update { it.copy(connections=store.connections()) } }
+    fun forget(connection: AgentConnection) {
+        if(state.value.connection?.owner==connection.owner || backend?.connection?.owner==connection.owner) disconnect()
+        onForget(connection)
+        store.forget(connection)
+        mutable.update { it.copy(connections=store.connections()) }
+    }
     fun close() { retire() }
     private fun retire() { connectionEpoch++; selectionEpoch++; work?.cancel(); turn?.cancel(); backend?.close(); backend=null }
 }

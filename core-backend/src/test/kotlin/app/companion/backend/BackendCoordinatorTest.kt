@@ -11,6 +11,41 @@ import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackendCoordinatorTest {
+    @Test fun forgetRetiresAnInFlightConnectionBeforeCleaningUpItsSession() = runTest {
+        val ready=CompletableDeferred<Unit>();val store=MemoryStore();var closed=false;var cleaned=false
+        val fake=object:FakeBackend() {
+            override suspend fun connect():AgentHandshake = withContext(NonCancellable) { ready.await();super.connect() }
+            override fun close() {closed=true}
+        }
+        store.save(fake.connection)
+        val c=BackendCoordinator(backgroundScope,store,BackendFactory {_,_,_->fake},onForget={
+            assertTrue(closed);cleaned=true
+        })
+        c.openConnection(fake.connection);runCurrent();assertTrue(c.state.value.connecting)
+        c.forget(fake.connection)
+        assertTrue(cleaned);assertFalse(c.state.value.connecting)
+        ready.complete(Unit);runCurrent()
+        assertNull(c.state.value.connection);assertTrue(store.connections().isEmpty())
+        c.close()
+    }
+    @Test fun forgetRunsCleanupForActiveAndSavedConnectionsBeforeRemovingTheVaultEntry() = runTest {
+        for(active in listOf(false,true)) {
+            val store=MemoryStore();var closed=false;val forgotten=mutableListOf<AgentConnection>()
+            val fake=object:FakeBackend() { override fun close() {closed=true} }
+            store.save(fake.connection)
+            val c=BackendCoordinator(backgroundScope,store,BackendFactory {_,_,_->fake},onForget={ connection ->
+                assertTrue(store.connections().contains(connection))
+                if(active) assertTrue(closed)
+                forgotten+=connection
+            })
+            if(active) { c.openConnection(fake.connection);runCurrent() }
+            c.forget(fake.connection)
+            assertEquals(listOf(fake.connection),forgotten)
+            assertTrue(store.connections().isEmpty());assertTrue(c.state.value.connections.isEmpty())
+            assertNull(c.state.value.connection)
+            c.close()
+        }
+    }
     @Test fun individualBotRemainsSelectedAcrossWorkspaceSections() = runTest {
         val fake=FakeBackend()
         val c=BackendCoordinator(backgroundScope,MemoryStore(),BackendFactory {_,_,_->fake})

@@ -5,7 +5,6 @@ import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.hermes.companion.data.local.DeviceCredStore
-import app.hermes.companion.data.local.OperatorCred
 import app.hermes.companion.data.local.OperatorCredStore
 import app.hermes.companion.data.local.OutboxStore
 import app.hermes.companion.data.local.StickyStore
@@ -240,6 +239,7 @@ class CompanionViewModel(
         approve = bots::approve, retry = bots::retry, recover = bots::recover)
 
     private val backendVault = app.hermes.companion.backend.BackendVault(runtime)
+    private val dashboardSessions = DashboardSessionCredentials(clients, operatorCreds)
     val backendWorkspace = app.companion.backend.BackendCoordinator(viewModelScope, backendVault,
         app.companion.backend.BackendFactory { connection, secret, pairing ->
             when (connection.runtime) {
@@ -256,7 +256,7 @@ class CompanionViewModel(
                 }
                 app.companion.backend.AgentRuntime.CODYNC -> app.companion.backend.codync.CodyncBackend(connection, secret, pairing)
             }
-        })
+        }, onForget = { connection -> dashboardSessions.forgetStudioConnection(connection, ::stopForgottenOriginWork) })
     fun showBackendConnections() {
         cancelDictation(); readAloud.stop(); voiceStream.stopStream()
         backendWorkspace.show()
@@ -264,7 +264,21 @@ class CompanionViewModel(
     fun openHermesControls(origin: String) { backendWorkspace.hide(); connect(origin) }
 
     private var studioAudioJob: Job? = null
+    private var studioAudioOrigin: String? = null
     private var studioDictationTarget: StudioVoiceTarget? = null
+
+    private fun stopForgottenOriginWork(origin: String) {
+        if (studioAudioOrigin == origin) studioAudioJob?.cancel()
+        if (OriginPolicy.canonicalize(_state.value.originInput) == origin) connectJob?.cancel()
+        if (_state.value.origin?.let(OriginPolicy::canonicalize) != origin) return
+        studioAudioJob?.cancel()
+        readAloudHandoffJob?.cancel()
+        profileJob?.cancel(); sessionsJob?.cancel()
+        stopVoiceStream(clearError = false)
+        sync.stopAll(); chat.cancelAll()
+        // Force any later audio preparation to authenticate again instead of trusting this origin.
+        _state.update { it.dropHostScoped().copy(origin = null, loading = false, sessionsLoading = false) }
+    }
 
     /** Caller owns RECORD_AUDIO permission. Never hide Studio or route through full Hermes controls. */
     fun startStudioVoice() {
@@ -294,6 +308,7 @@ class CompanionViewModel(
     }
 
     private fun prepareStudioAudio(start: (StudioVoiceTarget) -> Unit) {
+        studioAudioOrigin = backendWorkspace.state.value.connection?.endpoint?.let(OriginPolicy::canonicalize)
         studioAudioJob = launchStudioAudio(viewModelScope, { backendWorkspace.state.value }, { _state.value },
             connect = { origin -> connect(origin, reuseAuthenticatedSession = true); connectJob?.join() },
             selectProfile = ::selectProfile, openSession = ::openSession,
@@ -1099,27 +1114,10 @@ class CompanionViewModel(
                         }
                         return@launch
                     }
-                    api.passwordLogin(origin, user, pass, provider)
-                    operatorCreds.save(
-                        OperatorCred(
-                            origin = origin,
-                            username = user,
-                            password = pass,
-                            sessionToken = api.sessionToken.orEmpty(),
-                            authMode = "password",
-                        )
-                    )
+                    dashboardSessions.passwordLogin(origin, user, pass, provider, reuseAuthenticatedSession)
                     _state.update { it.copy(password = "") }
                 } else if (!status.authRequired) {
-                    api.useLoopback()
-                    api.adoptLoopbackToken(origin)
-                    operatorCreds.save(
-                        OperatorCred(
-                            origin = origin,
-                            sessionToken = api.sessionToken.orEmpty(),
-                            authMode = "token",
-                        )
-                    )
+                    dashboardSessions.adoptLoopbackToken(origin, reuseAuthenticatedSession)
                 }
                 val profiles = authenticatedProfiles ?: api.listProfiles(origin)
                 val active = ProfileScope.resolveActive(profiles, sticky.profileFor(origin))
