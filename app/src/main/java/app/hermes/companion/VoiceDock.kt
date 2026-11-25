@@ -74,6 +74,12 @@ internal fun voiceStageLabel(state: CompanionState): String = if (state.isVoiceS
     VoiceStreamState.MUTED -> "Microphone muted"
 }.let { if (state.voiceMicrophoneMuted && state.voiceStreamState != VoiceStreamState.MUTED) "$it · Mic muted" else it }
 
+internal fun voiceEmptyTranscriptPrompt(state: CompanionState): String = when {
+    state.voiceMicrophoneMuted -> "Your mic is muted."
+    state.voiceStreamState == VoiceStreamState.LISTENING && !state.voiceMicrophoneReady -> "Getting the mic ready…"
+    else -> "Speak when you are ready."
+}
+
 @Composable
 internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> Unit, onStop: () -> Unit, compact: Boolean = false) {
     val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.medium)
@@ -151,7 +157,7 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                         color = if (muted) CompanionColor.Text else CompanionColor.Signal,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
-                if (state.voiceTranscript.isEmpty()) Text("Speak when you are ready.", style = CompanionType.VoiceCaption)
+                if (state.voiceTranscript.isEmpty()) Text(voiceEmptyTranscriptPrompt(state), style = CompanionType.VoiceCaption)
                 state.voiceTranscript.takeLast(6).forEach { caption ->
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (caption.role == "user") "You" else state.activeProfile?.displayName ?: "Companion", style = CompanionType.Meta)

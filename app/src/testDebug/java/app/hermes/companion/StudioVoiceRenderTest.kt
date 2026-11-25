@@ -110,6 +110,8 @@ class StudioVoiceRenderTest {
         capture("voice-${theme(dark)}-fs${(scale * 100).toInt()}")
         rule.onNodeWithTag("voice.controls.mute").performClick()
         assertEquals(1, mutes)
+        rule.onNodeWithText("Speak when you are ready.").assertDoesNotExist()
+        rule.onNodeWithText("Your mic is muted.").assertIsDisplayed()
         rule.onNodeWithTag("voice.stage.speaker").performClick()
         rule.onNodeWithText("Speaker off").assertIsDisplayed()
         assertEquals(1, speakers)
