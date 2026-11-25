@@ -80,6 +80,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import app.hermes.companion.design.HairlineField
 import androidx.compose.ui.text.input.KeyboardType
 import app.hermes.companion.model.ChatMessage
@@ -217,6 +218,11 @@ fun ChatScreen(
     // Checking "am I exactly at the end?" per frame is not enough — a growing row is taller than
     // the remaining space by the time the check runs, so the view silently stopped following.
     var followTail by remember(threadId) { mutableStateOf(true) }
+    val density = LocalDensity.current
+    var latestPillHeight by remember { mutableStateOf(48.dp) }
+    // Reserve the jump control even when hidden: making room only after it appears would leave
+    // the last row underneath it until the operator scrolls again. Measure it for large text.
+    val transcriptBottomPadding = latestPillHeight + CompanionSpace.Md * 2
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { interaction ->
             when (interaction) {
@@ -224,6 +230,23 @@ fun ChatScreen(
                 is DragInteraction.Stop, is DragInteraction.Cancel -> if (!listState.canScrollForward) followTail = true
             }
         }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.canScrollForward to listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { (canScrollForward, scrolling) ->
+                // A fling can reach the tail after DragInteraction.Stop has already fired.
+                if (!canScrollForward && !scrolling) followTail = true
+            }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.viewportSize }
+            .distinctUntilChanged()
+            .collect { viewport ->
+                // The IME (or a growing composer) can shrink the list without changing messages.
+                // Preserve the operator's tail-follow intent rather than sampling the new bounds.
+                if (viewport.height > 0 && followTail) listState.scrollToEnd()
+            }
     }
     LaunchedEffect(threadId, messages.lastOrNull()?.id, messages.lastOrNull()?.text, messages.size, streaming) {
         if (messages.isEmpty()) return@LaunchedEffect
@@ -299,7 +322,10 @@ fun ChatScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("chat.list"),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                top = 8.dp,
+                bottom = transcriptBottomPadding,
+            ),
         ) {
             if (loading) {
                 item(key = "history.loading") {
@@ -363,6 +389,7 @@ fun ChatScreen(
                     .background(CompanionColor.VoidElevated, LocalCompanionTokens.current.shapes.shape(8.dp))
                     .border(1.dp, CompanionColor.LineStrong, LocalCompanionTokens.current.shapes.shape(8.dp))
                     .heightIn(min = 48.dp)
+                    .onSizeChanged { latestPillHeight = with(density) { it.height.toDp() } }
                     .clickable {
                         followTail = true
                         scope.launch {
@@ -1130,7 +1157,9 @@ private suspend fun LazyListState.scrollToEnd() {
     withFrameNanos { }
     val last2 = (layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
     val item = layoutInfo.visibleItemsInfo.lastOrNull() ?: return
-    val viewport = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset
+    // An oversized final row must clear the bottom reserve too, not just the viewport edge.
+    val viewport = layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset -
+        layoutInfo.beforeContentPadding - layoutInfo.afterContentPadding
     val extra = item.size - viewport
     if (item.index >= last2 && extra > 0) {
         scrollToItem(last2, extra)
