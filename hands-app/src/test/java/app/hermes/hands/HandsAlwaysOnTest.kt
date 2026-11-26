@@ -98,6 +98,6 @@ class HandsAlwaysOnUiTest {
         assertEquals(false, toggledTo)
         rule.onNodeWithTag("hands.always_on.battery").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(1, batteryClicks)
-        rule.onNodeWithTag("hands.tab.recorder").assertDoesNotExist()
+        rule.onTab("Recorder").assertDoesNotExist()
     }
 }

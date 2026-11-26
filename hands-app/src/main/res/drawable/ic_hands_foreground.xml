@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Hands pointing hand in Studio colours, paired with Companion's robot: warm white on ink, one orange tap arc. Safe zone is the centre 66 dp of the 108 dp canvas. -->
+<!-- Hands pointing hand in Studio colours, paired with Companion's robot: warm white on ink, one orange tap arc. Safe zone is the centre 66 dp of the 108 dp canvas; the tap arc peaks at 32.5 dp from centre. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,7 +7,7 @@
     android:viewportHeight="108">
     <!-- tap -->
     <path
-        android:pathData="M45,25a10,10 0 0,1 16,0"
+        android:pathData="M45,27a10,10 0 0,1 16,0"
         android:strokeWidth="3"
         android:strokeColor="#F59A52"
         android:strokeLineCap="round" />

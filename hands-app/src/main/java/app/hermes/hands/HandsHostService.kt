@@ -3,7 +3,6 @@ package app.hermes.hands
 import android.app.*
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
@@ -98,7 +97,7 @@ class HandsHostService : Service(), AgentScreenHost {
         startForeground(ID, notification())
         runtime.screenHost = this
         try { runtime.startServer() }
-        catch (_: Exception) { runtime.message("Could not open the local API. Another controller may already be using port 8765."); stopSelf(); return }
+        catch (_: Exception) { runtime.message("Couldn't start Hands. Another app may be using its local port (8765)."); stopSelf(); return }
         HandsAlwaysOn.clearResumeNotification(this)
         registerNetworkMonitor()
         main.post(tick)
@@ -160,10 +159,10 @@ class HandsHostService : Service(), AgentScreenHost {
         val stopSharing = PendingIntent.getService(this, 3, Intent(this, HandsHostService::class.java).setAction("hands.STOP_NOTIFICATIONS"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val st = runtime.state.value
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_hands)
-            .setContentTitle(if (st.consent) "Hands · ${if (st.target == "agent") "agent screen" else "phone screen"}" else "Hands · control off")
-            .setContentText(if (st.armed) st.client else if (st.consent) "Waiting for a controller · tap Stop to revoke"
+            .setContentTitle(if (st.armed) "Hands · agent in control" else if (st.consent) "Hands · ready" else "Hands · on")
+            .setContentText(if (st.armed) "${st.client} · ${if (st.target == "agent") "separate screen" else "your screen"}" else if (st.consent) "Waiting for an agent · tap Stop control to end"
                 else if (runtime.notifications.state.value.enabled) "Notification sharing on · tap Stop sharing to pause"
-                else if (runtime.remoteAccess.value.enabled) "Local and network API running · ready for a controller" else "Local API running · ready for a controller")
+                else if (runtime.remoteAccess.value.enabled) "Ready for an agent · remote access on" else "Ready for an agent on this phone")
             .setOngoing(true).setContentIntent(open).addAction(0, "Stop control", stop)
             .also { if (runtime.notifications.state.value.enabled) it.addAction(0, "Stop sharing", stopSharing) }.build()
     }
@@ -245,7 +244,7 @@ class HandsHostService : Service(), AgentScreenHost {
                 .coerceAtMost((metrics.widthPixels - (16 * scale).toInt()).coerceAtLeast(1))
             val root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.rgb(17, 17, 16))
+                setBackgroundColor(getColor(R.color.studio_background))
                 setPadding(2, 2, 2, 2)
                 contentDescription = "Independent agent screen"
             }
@@ -260,7 +259,7 @@ class HandsHostService : Service(), AgentScreenHost {
             }
             val title = TextView(this).apply {
                 text = "Agent screen · drag"
-                setTextColor(Color.rgb(237, 237, 235)); textSize = 12f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(getColor(R.color.studio_text)); textSize = 12f; typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER; minHeight = (48 * scale).toInt()
             }
             var initialY = 0; var downY = 0f; var initialX = 0; var downX = 0f
@@ -280,7 +279,7 @@ class HandsHostService : Service(), AgentScreenHost {
             val buttons = LinearLayout(this)
             fun button(label: String, onClick: (Button) -> Unit) = Button(this).apply {
                 text = label; textSize = 11f; isAllCaps = false
-                setTextColor(Color.rgb(237, 237, 235)); setBackgroundColor(Color.rgb(35, 34, 32))
+                setTextColor(getColor(R.color.studio_text)); setBackgroundColor(getColor(R.color.studio_surface_muted))
                 minWidth = (48 * scale).toInt(); minimumHeight = (48 * scale).toInt()
                 setPadding(2, 0, 2, 0); setOnClickListener { onClick(this) }
             }

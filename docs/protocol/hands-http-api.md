@@ -17,7 +17,7 @@ credentials, Android permissions, service availability, screen selection and sto
    A pin-aware TLS library may replace CA/hostname validation with this explicit
    identity check, scoped to this one connection. Disabling validation without
    the pre-request pin check is unsafe.
-3. Tap **Pair remote agent** on the phone. It pauses existing control before
+3. Tap **Pair an agent** on the phone. It pauses existing control before
    showing a single-use eight-digit code, valid for 120 seconds.
 4. Send one request over the verified TLS connection:
 

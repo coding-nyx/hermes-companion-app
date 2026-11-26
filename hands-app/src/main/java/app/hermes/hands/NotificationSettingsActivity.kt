@@ -7,17 +7,21 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hermes.companion.design.ActionButton
@@ -25,12 +29,14 @@ import app.hermes.companion.design.ActionKind
 import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
+import app.hermes.companion.design.ControlGlyph
+import app.hermes.companion.design.ControlIcon
 import app.hermes.companion.design.GroupSurface
 import app.hermes.companion.design.GroupedSection
 import app.hermes.companion.design.PageToolbar
 import app.hermes.companion.design.PreferenceToggle
-import app.hermes.companion.design.SheetHeading
 import app.hermes.companion.design.StatusStrip
+import app.hermes.companion.design.TopScrollEdge
 import app.hermes.hands.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -98,10 +104,10 @@ class NotificationSettingsActivity : ComponentActivity() {
                             .safeDrawingPadding(),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        PageToolbar("Notification sharing", "Local approval")
+                        PageToolbar("Notification sharing", "")
                         Column(Modifier.padding(horizontal = CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text(failure ?: "Stopping control before approval…", style = CompanionType.Body)
-                            ActionButton("Cancel", { finish() })
+                            Text(failure ?: "Stopping control before you choose…", style = CompanionType.Body)
+                            ActionButton("Cancel", { finish() }, kind = ActionKind.TERTIARY)
                         }
                     }
                 } else {
@@ -191,6 +197,7 @@ private fun NotificationConsentContent(
 
     val hasValidRecipient = clients.any { it.id == recipient }
     val canSave = !enabled || (accessGranted && packages.isNotEmpty() && hasValidRecipient)
+    val scroll = remember(choosingApps) { ScrollState(0) }
 
     Column(
         Modifier
@@ -203,20 +210,33 @@ private fun NotificationConsentContent(
             packages = specificApps
             choosingApps = false
         }
-        SheetHeading(
-            title = if (choosingApps) "Choose apps" else "Notification sharing",
-            onClose = if (choosingApps) closeApps else onClose,
-            modifier = Modifier.padding(start = CompanionSpace.Page, end = 4.dp, top = 4.dp),
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(start = CompanionSpace.Page, end = 4.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(if (choosingApps) "Choose apps" else "Notification sharing", style = CompanionType.TitleSmall)
+                if (choosingApps) Text(
+                    when (specificApps.size) { 0 -> "No apps selected"; 1 -> "1 app selected"; else -> "${specificApps.size} apps selected" },
+                    style = CompanionType.Meta,
+                    modifier = Modifier.testTag("device.stream.apps.count"),
+                )
+            }
+            IconButton(
+                onClick = if (choosingApps) closeApps else onClose,
+                modifier = Modifier.size(48.dp).semantics { contentDescription = if (choosingApps) "Done choosing apps" else "Close" },
+            ) { ControlIcon(ControlGlyph.CLOSE) }
+        }
+        TopScrollEdge(scroll.value > 0)
         Column(
             Modifier
                 .weight(1f)
                 .clipToBounds()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = CompanionSpace.Page, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-
             if (choosingApps) {
                 HandsNotificationAppPicker(
                     selected = specificApps,
@@ -224,28 +244,24 @@ private fun NotificationConsentContent(
                         specificApps = if (selected) specificApps + pkg else specificApps - pkg
                         packages = specificApps
                     },
-                    onDone = {
-                        packages = specificApps
-                        choosingApps = false
-                    },
+                    onDone = closeApps,
                 )
             } else {
                 Text(
-                    text = "Choose exactly who receives notifications and what they may read. Agents cannot expand this approval.",
+                    text = "Choose who receives notifications and what they may read. Agents can't widen this.",
                     style = CompanionType.Secondary,
                 )
 
-                // Shortcut when notification access is not granted in Android settings
                 if (!accessGranted) {
-                    StatusStrip(
-                        "Allow notification access in Android settings before notifications can be shared.",
-                        tone = CompanionColor.Warn,
-                        actionLabel = "Open settings",
-                        onAction = {
+                    NoticeRow(
+                        "Allow notification access in Android settings first.",
+                        "Open settings",
+                        {
                             runCatching {
                                 context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             }
                         },
+                        Modifier.testTag("hands.notifications.access"),
                     )
                 }
 
@@ -254,7 +270,7 @@ private fun NotificationConsentContent(
                         title = "Share notifications",
                         on = enabled,
                         onToggle = { enabled = !enabled },
-                        summary = "Stream incoming notifications to the chosen agent.",
+                        summary = "Send new notifications to the agent you choose.",
                         modifier = Modifier.testTag("hands.notifications.enabled"),
                     )
                 }
@@ -262,7 +278,7 @@ private fun NotificationConsentContent(
                 GroupedSection("Recipient") {
                     if (clients.isEmpty()) {
                         Text(
-                            text = "No approved client. Connect an app or agent from the Clients tab first.",
+                            text = "No agents yet. Connect one on the Clients tab first.",
                             style = CompanionType.Secondary,
                             modifier = Modifier.padding(vertical = 4.dp),
                         )
@@ -270,8 +286,10 @@ private fun NotificationConsentContent(
                         clients.forEach { client ->
                             ChoiceRow(
                                 title = client.label,
+                                detail = agentEnding(client.id),
                                 selected = recipient == client.id,
                                 onClick = { recipient = client.id },
+                                trailingRadio = true,
                                 modifier = Modifier.testTag("hands.notifications.client.${client.id}"),
                             )
                         }
@@ -279,52 +297,52 @@ private fun NotificationConsentContent(
                 }
 
                 val isAllApps = "*" in packages
-                GroupedSection("Scope") {
+                GroupedSection("Apps") {
                     ChoiceRow(
-                        title = "All notifications",
-                        detail = "Every app except protected and suppressed apps",
+                        title = "All apps",
+                        detail = "Except protected apps",
                         selected = isAllApps,
                         onClick = { packages = setOf("*") },
+                        trailingRadio = true,
                         modifier = Modifier.testTag("hands.notifications.scope.all"),
                     )
-
                     ChoiceRow(
-                        title = "Specific apps only",
-                        detail = if (isAllApps) {
-                            if (specificApps.isEmpty()) "Tap to choose apps" else "${specificApps.size} apps chosen"
-                        } else {
-                            if (packages.isEmpty()) "Choose at least 1 app" else "${packages.size} selected"
+                        title = "Only apps I choose",
+                        detail = when {
+                            isAllApps && specificApps.isEmpty() -> "Choose apps"
+                            isAllApps -> "${specificApps.size} ${if (specificApps.size == 1) "app" else "apps"} chosen"
+                            packages.isEmpty() -> "Choose at least 1 app"
+                            else -> "${packages.size} ${if (packages.size == 1) "app" else "apps"} chosen"
                         },
                         selected = !isAllApps,
                         onClick = {
-                            if (isAllApps) {
-                                packages = specificApps
-                            }
+                            if (isAllApps) packages = specificApps
                             choosingApps = true
                         },
+                        trailingRadio = true,
                         modifier = Modifier.testTag("hands.notifications.apps"),
                     )
                 }
 
-                GroupedSection("Allowed content") {
+                GroupedSection("What agents can read") {
                     listOf(
-                        "metadata" to "App and event only",
-                        "title" to "Include title",
-                        "full" to "Include title and message",
+                        "metadata" to "App and time only",
+                        "title" to "Title",
+                        "full" to "Title and message",
                     ).forEach { (mode, label) ->
                         ChoiceRow(
                             title = label,
                             selected = content == mode,
                             onClick = { content = mode },
+                            trailingRadio = true,
                             modifier = Modifier.testTag("hands.notifications.content.$mode"),
                         )
                     }
-                    HorizontalDivider(color = CompanionColor.Line)
                     PreferenceToggle(
                         title = "Call notifications",
                         on = calls,
                         onToggle = { calls = !calls },
-                        summary = "Call alerts only; not call audio or complete call state.",
+                        summary = "Incoming call alerts only. Never call audio.",
                     )
                 }
 
@@ -334,58 +352,45 @@ private fun NotificationConsentContent(
                             title = "$minutes minutes",
                             selected = retention == minutes,
                             onClick = { retention = minutes },
+                            trailingRadio = true,
                         )
                     }
                 }
 
                 Text(
-                    text = "The inbox is passive and bounded. No agent wakes or chat injection happens automatically. Hands and Companion service events and Telegram clients are excluded. Changing approval discards queued events.",
-                    style = CompanionType.Caption,
+                    text = "Agents read shared notifications when they choose; nothing wakes an agent or posts into a chat. " +
+                        "Hands, Companion and Telegram are never shared. Changing these settings clears waiting notifications.",
+                    style = CompanionType.Meta,
                 )
 
-                failure?.let {
-                    StatusStrip(it, tone = CompanionColor.Danger)
-                }
+                failure?.let { StatusStrip(it, tone = CompanionColor.Danger) }
 
-                // Explanatory guidance if Save is disabled while sharing is toggled ON
                 if (enabled && !canSave) {
                     InsetWell {
-                        Text(
-                            text = "To start sharing",
-                            style = CompanionType.BodyEmphasis,
-                        )
-                        if (!accessGranted) {
-                            Text("• Allow notification access above", style = CompanionType.Secondary.copy(color = CompanionColor.Text))
-                        }
-                        if (clients.isEmpty()) {
-                            Text("• Connect an agent on the Clients tab", style = CompanionType.Secondary.copy(color = CompanionColor.Text))
-                        } else if (!hasValidRecipient) {
-                            Text("• Choose a recipient above", style = CompanionType.Secondary.copy(color = CompanionColor.Text))
-                        }
-                        if (packages.isEmpty()) {
-                            Text("• Choose at least 1 app, or All notifications", style = CompanionType.Secondary.copy(color = CompanionColor.Text))
-                        }
+                        Text(text = "To start sharing", style = CompanionType.BodyEmphasis)
+                        if (!accessGranted) Text("Allow notification access above", style = CompanionType.Secondary)
+                        if (clients.isEmpty()) Text("Connect an agent on the Clients tab", style = CompanionType.Secondary)
+                        else if (!hasValidRecipient) Text("Choose a recipient", style = CompanionType.Secondary)
+                        if (packages.isEmpty()) Text("Choose at least 1 app, or All apps", style = CompanionType.Secondary)
                     }
                 }
-
-                // Action Buttons
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    ActionButton(
-                        label = "Save sharing",
-                        onClick = { onSave(NotificationChoices(enabled, recipient, packages, content, retention, calls)) },
-                        modifier = Modifier.testTag("hands.notifications.save"),
-                        kind = ActionKind.PRIMARY,
-                        enabled = canSave,
-                    )
-                    ActionButton(
-                        label = "Cancel",
-                        onClick = onClose,
-                    )
-                }
+            }
+        }
+        if (!choosingApps) {
+            HorizontalDivider(color = CompanionColor.Line)
+            Row(
+                Modifier.fillMaxWidth().background(CompanionColor.Void).padding(horizontal = CompanionSpace.Page, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ActionButton(
+                    label = "Save",
+                    onClick = { onSave(NotificationChoices(enabled, recipient, packages, content, retention, calls)) },
+                    modifier = Modifier.testTag("hands.notifications.save"),
+                    kind = ActionKind.PRIMARY,
+                    enabled = canSave,
+                )
+                ActionButton(label = "Cancel", onClick = onClose, kind = ActionKind.TERTIARY)
             }
         }
     }

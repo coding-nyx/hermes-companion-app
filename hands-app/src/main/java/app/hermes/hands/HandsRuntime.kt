@@ -236,7 +236,7 @@ class HandsRuntime(
     }
 
     private fun requirePairingReady() {
-        check(remoteAccess.value.enabled) { "Enable LAN / Tailscale access first." }
+        check(remoteAccess.value.enabled) { "Turn on remote access first." }
         check(isScreenOn() && !isLocked() && !DevicePrivacy.active) { "Unlock the phone before pairing an agent." }
     }
 
@@ -601,7 +601,7 @@ class HandsRuntime(
             activeClientId = client.id
             controllerLabel = client.label
             observation = null
-            refresh("Controller connected. Stop at any time.")
+            refresh("You can stop control at any time here or from the notification.")
             check(pairingBoundary.epoch == pairingEpoch && !pairingBoundary.isProtected) { "pairing_active" }
             lease.require(owner, acquired.id)
             check(tokens.clients().any { it.id == client.id }) { "unauthorized" }

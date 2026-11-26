@@ -286,7 +286,7 @@ internal fun SecureEntryScreen(
                 ActionButton("Leave access paused", onLeave, modifier = Modifier.testTag("privateEntry.leave"))
             } else {
                 Text("No private entry is active", style = CompanionType.TitleSmall)
-                Text("An agent can request a private field fill while Hands is armed. You enter the value here on this phone.", style = CompanionType.Body)
+                Text("While an agent is in control it can ask you to fill a private field. You type the value here, on this phone.", style = CompanionType.Body)
                 ActionButton("Close", onLeave, modifier = Modifier.testTag("privateEntry.close"))
             }
         }

@@ -18,7 +18,6 @@ import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
 import app.hermes.companion.design.PageToolbar
-import app.hermes.hands.ui.HandsSection
 import app.hermes.hands.ui.HandsTheme
 
 /** Disabled stub while `:hands-recorder` is detached from app compilation. */
@@ -35,10 +34,10 @@ class RecorderSettingsActivity : ComponentActivity() {
                         .safeDrawingPadding(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    PageToolbar("Hands", "Recorder off")
-                    HandsSection("Recorder disabled", Modifier.padding(horizontal = CompanionSpace.Page), divider = false) {
+                    PageToolbar("Recorder", "")
+                    Column(Modifier.padding(horizontal = CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(
-                            "On-device audio recording and transcription are disabled in this build.",
+                            "Recording and transcription aren't available in this version of Hands.",
                             style = CompanionType.Body,
                         )
                         ActionButton("Close", ::finish)

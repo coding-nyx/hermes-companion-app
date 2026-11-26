@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Notification glyph: the launcher hand cropped to its bounds, white so the system can tint it. -->
+<!-- Notification glyph: the launcher hand scaled to 86% and centred, so it keeps a 2dp margin like other status icons. White so the system can tint it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="64"
     android:viewportHeight="64">
-    <group android:translateX="-22" android:translateY="-20">
+    <group android:pivotX="54" android:pivotY="52" android:scaleX="0.86" android:scaleY="0.86" android:translateX="-22" android:translateY="-20">
         <path
-            android:pathData="M45,25a10,10 0 0,1 16,0"
+            android:pathData="M45,27a10,10 0 0,1 16,0"
             android:strokeWidth="3.5"
             android:strokeColor="#FFFFFF"
             android:strokeLineCap="round" />

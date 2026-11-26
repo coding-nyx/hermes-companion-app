@@ -2,9 +2,11 @@ package app.hermes.hands.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -13,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -71,152 +72,85 @@ internal fun HandsNotificationAppGrid(
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(apps, query) { filterNotificationApps(apps, query) }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "${selected.size} ${if (selected.size == 1) "app" else "apps"} selected",
-                style = CompanionType.TitleSmall,
-                modifier = Modifier.testTag("device.stream.apps.count"),
-            )
-            Text(
-                text = "Only selected apps are observed. Protected apps and built-in echo exclusions still take priority. Removing an app discards its pending notifications.",
-                style = CompanionType.Caption,
-            )
-        }
-
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Only these apps are shared. Protected apps are always left out, and removing an app clears its waiting notifications.",
+            style = CompanionType.Secondary,
+        )
         SearchField(
             value = query,
             onValueChange = { query = it },
             placeholder = "Search apps",
             modifier = Modifier.testTag("device.stream.apps.search"),
         )
+        if (!loaded) Text("Loading apps…", style = CompanionType.Secondary)
+        else if (filtered.isEmpty()) Text("No matching apps", style = CompanionType.Secondary)
 
-        if (!loaded) {
-            Text("Loading apps…", style = CompanionType.Secondary)
-        } else if (filtered.isEmpty()) {
-            Text("No matching apps", style = CompanionType.Secondary)
-        }
-
-        val fontScale = LocalDensity.current.fontScale
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = if (maxWidth >= 340.dp && fontScale < 1.4f) 2 else 1
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                filtered.chunked(columns).forEach { row ->
-                    Row(
-                        modifier = Modifier.height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        row.forEach { app ->
-                            val chosen = app.packageName in selected
-                            HandsAppCard(
-                                app = app,
-                                chosen = chosen,
-                                onToggle = { onSelect(app.packageName, it) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("device.stream.app.${app.packageName}"),
-                            )
-                        }
-                        if (row.size < columns) {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
+        Column(Modifier.fillMaxWidth()) {
+            filtered.forEachIndexed { index, app ->
+                if (index > 0) HorizontalDivider(Modifier.padding(start = 52.dp), color = CompanionColor.Line)
+                HandsAppRow(
+                    app = app,
+                    chosen = app.packageName in selected,
+                    onToggle = { onSelect(app.packageName, it) },
+                    modifier = Modifier.testTag("device.stream.app.${app.packageName}"),
+                )
             }
         }
 
         ActionButton(
-            label = "Done · ${selected.size} selected",
+            label = "Done",
             onClick = onDone,
             kind = ActionKind.PRIMARY,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp)
-                .testTag("hands.notifications.apps.done"),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("hands.notifications.apps.done"),
         )
     }
 }
 
 @Composable
-private fun HandsAppCard(
+private fun HandsAppRow(
     app: NotificationApp,
     chosen: Boolean,
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalCompanionTokens.current
-    val cardShape = tokens.shapes.shape(tokens.shapes.medium)
     val iconShape = tokens.shapes.shape(tokens.shapes.small)
-
-    Column(
+    Row(
         modifier = modifier
-            .clip(cardShape)
-            .background(if (chosen) CompanionColor.AccentDim else CompanionColor.VoidElevated)
-            .border(if (chosen) 1.5.dp else 1.dp, if (chosen) CompanionColor.Accent else CompanionColor.Line, cardShape)
-            .toggleable(
-                value = chosen,
-                role = Role.Checkbox,
-                onValueChange = onToggle,
-            )
-            .padding(14.dp)
-            .defaultMinSize(minHeight = 90.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .toggleable(value = chosen, role = Role.Checkbox, onValueChange = onToggle)
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val icon = app.icon
-            if (icon != null) {
-                Image(
-                    bitmap = icon.asImageBitmap(),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(iconShape),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(iconShape)
-                        .background(CompanionColor.VoidSurface),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = app.label.take(1).uppercase(),
-                        style = CompanionType.BodyEmphasis,
-                    )
-                }
+        val icon = app.icon
+        if (icon != null) {
+            Image(bitmap = icon.asImageBitmap(), contentDescription = null, modifier = Modifier.size(40.dp).clip(iconShape))
+        } else {
+            Box(Modifier.size(40.dp).clip(iconShape).background(CompanionColor.VoidSurface), contentAlignment = Alignment.Center) {
+                Text(text = app.label.take(1).uppercase(), style = CompanionType.BodyEmphasis)
             }
-
-            StatusChip(
-                text = if (chosen) "Selected" else "Not selected",
-                tone = if (chosen) StatusTone.ACTIVE else StatusTone.NEUTRAL,
-            )
         }
-
-        Spacer(Modifier.height(8.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = app.label,
-                style = CompanionType.BodyEmphasis,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(text = app.label, style = CompanionType.RowTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 text = app.packageName,
-                style = CompanionType.Caption,
+                style = CompanionType.Meta,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { contentDescription = app.packageName },
             )
         }
+        Checkbox(
+            checked = chosen,
+            onCheckedChange = null,
+            colors = CheckboxDefaults.colors(
+                checkedColor = CompanionColor.Accent,
+                uncheckedColor = CompanionColor.LineStrong,
+                checkmarkColor = CompanionColor.OnAccent,
+            ),
+        )
     }
 }

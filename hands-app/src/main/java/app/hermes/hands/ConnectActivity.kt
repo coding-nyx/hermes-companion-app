@@ -65,18 +65,19 @@ class ConnectActivity : ComponentActivity() {
                 }
             }
             Column(Modifier.fillMaxSize().background(CompanionColor.Void).safeDrawingPadding()) {
-                PageToolbar("Connect to Hands", "Local approval")
+                PageToolbar("Connect to Hands", "")
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (preparing) Text("Stopping control before local approval…", style = CompanionType.Body)
+                        if (preparing) Text("Stopping control before you decide…", style = CompanionType.Body)
                         else {
                             Text("Allow $label to connect?", style = CompanionType.TitleSmall)
-                            Text("$caller will receive its own revocable client token. It can request control while the Hands service is running. You can stop the service or revoke its access at any time.", style = CompanionType.Body)
-                            if (incomingProtection.isNotEmpty()) Text("Add this client's ${incomingProtection.size} protected apps to Hands. Existing protection rules stay in place.", style = CompanionType.Body)
+                            Text("It gets its own key that you can remove at any time, and can ask for control only while Hands is running.", style = CompanionType.Body)
+                            Text(caller, style = CompanionType.Meta)
+                            if (incomingProtection.isNotEmpty()) Text("It also adds ${incomingProtection.size} protected ${if (incomingProtection.size == 1) "app" else "apps"}. Your existing protected apps stay.", style = CompanionType.Body)
                         }
                     }
                     failure?.let { Text(it, style = CompanionType.Body.copy(color = CompanionColor.Danger)) }
-                    if (!preparing) ActionButton("Allow connection", {
+                    if (!preparing) ActionButton("Allow", {
                         var issuedClientId: String? = null
                         runCatching {
                             val id = checkNotNull(approvalId) { "approval_cancelled" }
@@ -91,7 +92,7 @@ class ConnectActivity : ComponentActivity() {
                             failure = it.message ?: "Could not create this connection."
                         }
                     }, kind = ActionKind.PRIMARY, enabled = approvalId != null && currentApproval == approvalId)
-                    ActionButton("Cancel", { setResult(Activity.RESULT_CANCELED); finish() })
+                    ActionButton("Cancel", { setResult(Activity.RESULT_CANCELED); finish() }, kind = ActionKind.TERTIARY)
                 }
             }
         } }
