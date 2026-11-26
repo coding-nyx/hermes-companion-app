@@ -42,6 +42,7 @@ import app.hermes.companion.design.ActionKind
 import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
+import app.hermes.companion.design.GroupSurface
 import app.hermes.companion.design.GroupedSection
 import app.hermes.companion.design.IdentityAvatar
 import app.hermes.companion.design.LocalCompanionTokens
@@ -204,7 +205,7 @@ class MainActivity : ComponentActivity() {
                     onPair = { lifecycleScope.launch { actSuspend { withContext(Dispatchers.IO) { runtime.openRemotePairing() } } } },
                     onCopyFingerprint = {
                         getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("Hands phone fingerprint", remote.fingerprint))
+                            .setPrimaryClip(ClipData.newPlainText("Fingerprint", remote.fingerprint))
                     },
                     onRevokeClient = runtime::revokeClient,
                     permissions = grants,
@@ -224,47 +225,15 @@ class MainActivity : ComponentActivity() {
                 )
 
                 if (pairing.open || pairing.pending != null) {
-                    Dialog(
-                        onDismissRequest = runtime::closePairingDialog,
-                        properties = DialogProperties(
-                            usePlatformDefaultWidth = false,
-                            decorFitsSystemWindows = false,
-                            securePolicy = SecureFlagPolicy.SecureOn,
-                            dismissOnClickOutside = false,
-                        ),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(LocalCompanionTokens.current.colors.scrim)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = runtime::closePairingDialog,
-                                )
-                                .padding(horizontal = 20.dp, vertical = 24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { /* prevent backdrop dismiss on card click */ },
-                                    )
-                            ) {
-                                RemotePairingPanel(
-                                    pairing = pairing,
-                                    remote = remote,
-                                    onApprove = runtime.remotePairing::approve,
-                                    onDeny = runtime.remotePairing::deny,
-                                    onClose = runtime::closePairingDialog,
-                                    onShare = ::sharePrompt,
-                                    onCopyPrompt = ::copyPrompt,
-                                )
-                            }
-                        }
-                    }
+                    PairingDialog(
+                        pairing = pairing,
+                        remote = remote,
+                        onApprove = runtime.remotePairing::approve,
+                        onDeny = runtime.remotePairing::deny,
+                        onClose = runtime::closePairingDialog,
+                        onShare = ::sharePrompt,
+                        onCopyPrompt = ::copyPrompt,
+                    )
                 }
 
                 token?.let { (approvalId, secret) ->
@@ -382,8 +351,8 @@ class MainActivity : ComponentActivity() {
 
 /** The one status word in the header. The safety state (an agent in control) always wins. */
 internal fun headerStatus(state: HandsState, privacyActive: Boolean): Pair<String, StatusTone> = when {
-    privacyActive -> "Private entry" to StatusTone.CAUTION
     state.armed -> "Agent in control" to StatusTone.LIVE
+    privacyActive -> "Private entry" to StatusTone.CAUTION
     state.serving -> "Ready" to StatusTone.READY
     else -> "Off" to StatusTone.IDLE
 }
@@ -393,7 +362,8 @@ internal fun sessionNotice(state: HandsState): String? =
     state.message.takeUnless { it.isBlank() || it in statusOnlyMessages }
 
 private val statusOnlyMessages = setOf(HandsState().message, "Control is off.",
-    "Ready for a controller while the service is running.")
+    "Ready for a controller while the service is running.",
+    "Private entry active. Remote access is paused until you finish on this phone.")
 
 /** Alerts row value, derived from state so it can never contradict the switch. */
 internal fun sharingSummary(sharing: HandsNotificationState): String {
@@ -559,11 +529,10 @@ private fun ControlTab(
     GroupedSection("Session") {
         Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // The header chip already says Off / Ready; this line only adds who or why.
-            when {
-                privacyActive -> Text("Remote access is paused until you finish private entry.", style = CompanionType.BodyEmphasis)
-                state.armed -> Text("${state.client} is in control.", style = CompanionType.BodyEmphasis,
-                    modifier = Modifier.testTag("hands.controller"))
-            }
+            if (state.armed) Text("${state.client} is in control.", style = CompanionType.BodyEmphasis,
+                modifier = Modifier.testTag("hands.controller"))
+            if (privacyActive) Text("Remote access is paused until you finish private entry.", style = CompanionType.BodyEmphasis,
+                modifier = Modifier.testTag("hands.private"))
             sessionNotice(state)?.let { Text(it, style = CompanionType.Secondary, modifier = Modifier.testTag("hands.message")) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (privacyActive) ActionButton("Finish private entry", onPrivateEntry, kind = ActionKind.PRIMARY)
@@ -628,7 +597,8 @@ private fun ControlTab(
         HorizontalDivider(color = CompanionColor.Line)
         PreferenceRow("Shizuku", summary = engine.message.takeUnless { it == ShizukuStatus().message },
             value = shizukuValue(engine),
-            onClick = if (engine.running) onShizuku else onOpenShizuku,
+            // Connected opens the Shizuku app; running but not allowed or not bound asks or connects; otherwise open or get it.
+            onClick = if (engine.running && !(engine.permissionGranted && engine.bound)) onShizuku else onOpenShizuku,
             modifier = Modifier.testTag("hands.shizuku.status"))
         PreferenceRow("Floating preview", value = if (granted("overlay")) "Allowed" else "Allow", onClick = onOverlay)
         PreferenceRow("Notifications", value = if (granted("service_notifications")) "Allowed" else "Allow", onClick = onNotifications)
@@ -689,7 +659,7 @@ private fun ClientsTab(
         }
     }
 
-    GroupedSection("Remote access") {
+    GroupSurface {
         PreferenceToggle(
             "Remote access",
             remote.enabled,
@@ -697,6 +667,7 @@ private fun ClientsTab(
             Modifier.testTag("hands.remote.enable"),
             summary = when {
                 remote.starting -> "Starting…"
+                !state.serving && remote.autoStart -> "Turns on when Hands starts. Accepts paired agents over Wi-Fi or Tailscale."
                 else -> "Accept paired agents over Wi-Fi or Tailscale. Encrypted."
             },
             enabled = remote.enabled || (state.serving && !remote.starting),
@@ -704,17 +675,17 @@ private fun ClientsTab(
         // Only failures add a sentence; "on" and "off" are already said by the switch.
         val failure = remote.message.takeIf { !remote.enabled && !remote.starting && it != RemoteAccessState().message }
         failure?.let { Text(it, style = CompanionType.Secondary.copy(color = CompanionColor.Danger), modifier = Modifier.padding(top = 8.dp)) }
-        if (!state.serving && !remote.enabled) {
+        if (!state.serving && !remote.enabled && !remote.autoStart) {
             Text("Start the service on the Control tab first.", style = CompanionType.Meta, modifier = Modifier.padding(top = 8.dp))
         }
         if (remote.enabled) {
             Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Addresses", style = CompanionType.Meta)
                 if (remote.endpoints.isEmpty()) Text("No network address yet. Connect to Wi-Fi or Tailscale.", style = CompanionType.Secondary)
-                remote.endpoints.forEach { CopyableValue(it, "Copy address") }
+                remote.endpoints.forEach { CopyableValue(it, "Address", "Copy address $it") }
                 Spacer(Modifier.height(8.dp))
                 Text("Phone fingerprint", style = CompanionType.Meta)
-                CopyableValue(remote.fingerprint.chunked(4).joinToString(" "), "Copy fingerprint",
+                CopyableValue(remote.fingerprint.chunked(4).joinToString(" "), "Fingerprint", "Copy fingerprint",
                     style = CompanionType.MonoSmall, onCopy = onCopyFingerprint, singleLine = false)
             }
         }
@@ -876,6 +847,47 @@ private fun AlertsTab(
 
 private fun expiry(seconds: Long): String = "%d:%02d".format(seconds.coerceAtLeast(0) / 60, seconds.coerceAtLeast(0) % 60)
 
+/**
+ * Secure pairing window over a scrim. While a request is pending only Allow, Deny or the close
+ * button decide it: a stray tap on the scrim or Back must never deny someone's agent.
+ */
+@Composable
+fun PairingDialog(
+    pairing: PairingState,
+    remote: RemoteAccessState,
+    onApprove: () -> Unit,
+    onDeny: () -> Unit,
+    onClose: () -> Unit,
+    onShare: ((String) -> Unit)? = null,
+    onCopyPrompt: ((String) -> Unit)? = null,
+) {
+    val dismiss = { if (pairing.pending == null) onClose() }
+    Dialog(
+        onDismissRequest = dismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            securePolicy = SecureFlagPolicy.SecureOn,
+            dismissOnClickOutside = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(LocalCompanionTokens.current.colors.scrim)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = dismiss)
+                .testTag("hands.pair.scrim")
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClick = { /* taps on the card never reach the scrim */ })) {
+                RemotePairingPanel(pairing, remote, onApprove, onDeny, onClose, onShare, onCopyPrompt)
+            }
+        }
+    }
+}
+
 /** Secure live pairing dialog: give the code to an agent, then approve its request here. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -936,11 +948,11 @@ fun RemotePairingPanel(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Addresses", style = CompanionType.Meta)
-                    remote.endpoints.forEach { CopyableValue(it, "Copy address", style = CompanionType.MonoSmall) }
+                    remote.endpoints.forEach { CopyableValue(it, "Address", "Copy address $it", style = CompanionType.MonoSmall) }
                     Spacer(Modifier.height(6.dp))
                     Text("Check this phone's fingerprint before sending the code", style = CompanionType.Meta)
-                    CopyableValue(remote.fingerprint.chunked(4).joinToString(" "), "Copy fingerprint", style = CompanionType.MonoSmall,
-                        singleLine = false)
+                    CopyableValue(remote.fingerprint.chunked(4).joinToString(" "), "Fingerprint", "Copy fingerprint",
+                        style = CompanionType.MonoSmall, copyValue = remote.fingerprint, singleLine = false)
                 }
             }
             Text("Pairing closes when this sheet closes.", style = CompanionType.Meta)

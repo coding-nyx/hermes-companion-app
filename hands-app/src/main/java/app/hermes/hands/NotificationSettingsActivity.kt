@@ -218,7 +218,7 @@ private fun NotificationConsentContent(
             Column(Modifier.weight(1f)) {
                 Text(if (choosingApps) "Choose apps" else "Notification sharing", style = CompanionType.TitleSmall)
                 if (choosingApps) Text(
-                    "${specificApps.size} ${if (specificApps.size == 1) "app" else "apps"} selected",
+                    when (specificApps.size) { 0 -> "No apps selected"; 1 -> "1 app selected"; else -> "${specificApps.size} apps selected" },
                     style = CompanionType.Meta,
                     modifier = Modifier.testTag("device.stream.apps.count"),
                 )

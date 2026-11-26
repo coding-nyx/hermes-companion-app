@@ -107,7 +107,7 @@ fun AllowedState(modifier: Modifier = Modifier, onManage: (() -> Unit)? = null) 
     Row(
         modifier
             .heightIn(min = 48.dp)
-            .then(if (onManage != null) Modifier.clickable(role = Role.Button, onClick = onManage) else Modifier)
+            .then(if (onManage != null) Modifier.clickable(onClickLabel = "Manage", role = Role.Button, onClick = onManage) else Modifier)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -168,9 +168,12 @@ fun NoticeRow(text: String, actionLabel: String, onAction: () -> Unit, actionMod
 @Composable
 fun CopyableValue(
     value: String,
-    copyLabel: String,
+    clipLabel: String,
+    description: String,
     modifier: Modifier = Modifier,
     style: TextStyle = CompanionType.Mono,
+    /** What lands on the clipboard; grouped display text copies the raw value. */
+    copyValue: String = value,
     onCopy: (() -> Unit)? = null,
     singleLine: Boolean = true,
 ) {
@@ -185,9 +188,9 @@ fun CopyableValue(
             onClick = {
                 if (onCopy != null) onCopy()
                 else context.getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText(copyLabel, value))
+                    .setPrimaryClip(ClipData.newPlainText(clipLabel, copyValue))
             },
-            modifier = Modifier.size(48.dp).semantics { contentDescription = copyLabel },
+            modifier = Modifier.size(48.dp).semantics { contentDescription = description },
         ) { MaterialSymbol("content_copy", CompanionColor.TextDim, size = 20.dp) }
     }
 }
