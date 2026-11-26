@@ -99,7 +99,12 @@ class NavigationFlowDeviceTest {
                 compose.waitUntil(5_000) { state.value.openSessionId == DraftThread.ID }
                 assertEquals("Local **bold** draft", state.value.draft)
                 guarded { compose.onNodeWithTag("chat.back").performClick() }
-                guarded { compose.onNodeWithTag("threads.new").performClick() }
+                guarded {
+                    compose.onNodeWithTag("threads.new").performClick()
+                    // With agent rooms available "+" is a small menu; choose New chat from it.
+                    if (compose.onAllNodesWithTag("threads.new.chat").fetchSemanticsNodes().isNotEmpty())
+                        compose.onNodeWithTag("threads.new.chat").performClick()
+                }
                 assertEquals(1, newRequests); assertEquals(0, voiceRequests)
                 assertEquals("Local **bold** draft", drafts.load(local).text)
                 assertEquals("Thread `code` draft", drafts.load(local.copy(session = session.id)).text)

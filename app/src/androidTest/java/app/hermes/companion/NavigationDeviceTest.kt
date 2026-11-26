@@ -113,12 +113,16 @@ class NavigationDeviceTest {
         i.runOnMainSync { screen = screen.copy(companionAvailability = app.hermes.companion.model.CompanionAvailability.AVAILABLE) }
         compose.onNodeWithTag("nav.threads").performClick()
         compose.onNodeWithTag("threads.new").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithTag("threads.new").assertTextContains("New chat")
+            .assertContentDescriptionContains("New chat", substring = true)
         compose.onNodeWithTag("threads.newroom").assertDoesNotExist()
+        // Main pages have no page menu; with rooms available "+" offers New chat and New agent room.
+        compose.onNodeWithTag("header.options").assertDoesNotExist()
         screenshot(i, "navigation-device-chat-list.png")
-        compose.onNodeWithTag("header.options").performClick()
+        compose.onNodeWithTag("threads.new").performClick()
+        compose.onNodeWithTag("threads.new.chat").assertIsDisplayed()
         compose.onNodeWithText("New agent room").assertIsDisplayed()
         screenshot(i, "navigation-device-chat-options.png")
+        i.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         i.runOnMainSync { screen = screen.copy(openSessionId = session.id, openSessionRef = session, chatMinimized = false) }
         compose.onNodeWithTag("chat.model.settings").assertDoesNotExist()
         compose.onNodeWithTag("chat.draft").performClick()

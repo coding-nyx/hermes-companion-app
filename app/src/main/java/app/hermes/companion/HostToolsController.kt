@@ -83,8 +83,9 @@ class HostToolsController(
         val origin = _state.value.origin ?: return
         scope.launch {
             applyIfOrigin(origin) { it.copy(cronLoading = true) }
-            val jobs = runCatching { client(origin).getCronJobs(origin) }.getOrDefault(emptyList())
-            applyIfOrigin(origin) { it.copy(cronJobs = jobs, cronLoading = false) }
+            val result = runCatching { client(origin).getCronJobs(origin) }
+            // A failed refresh keeps the last list and says so; it never turns into "No schedules yet".
+            applyIfOrigin(origin) { it.withCronResult(result) }
         }
     }
 
@@ -153,8 +154,8 @@ class HostToolsController(
         val origin = _state.value.origin ?: return
         scope.launch {
             _state.update { it.copy(gitLoading = true) }
-            val st = runCatching { client(origin).getGitStatus(origin) }.getOrNull()
-            _state.update { it.copy(gitStatus = st, gitLoading = false) }
+            val result = runCatching { client(origin).getGitStatus(origin) }
+            _state.update { it.withGitResult(result) }
         }
     }
 

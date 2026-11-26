@@ -20,32 +20,37 @@ fun RemindersScreen(
     onTriggerJob: (String) -> Unit, onToggleJob: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onStartChat: (() -> Unit)? = null,
+    /** A failed refresh: shown as one line above the kept list, or instead of an empty state. */
+    error: String? = null,
 ) {
     var selectedId by remember { mutableStateOf<String?>(null) }
     var runRequest by remember { mutableStateOf<CronJob?>(null) }
     val selected = jobs.firstOrNull { it.id == selectedId }
     Column(modifier.fillMaxSize().testTag("reminders.screen")) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${jobs.count { it.enabled }} active · ${jobs.size} total", style = CompanionType.Caption, modifier = Modifier.weight(1f))
-            ActionButton(if (isLoading) "Refreshing…" else "Refresh", onRefresh, enabled = !isLoading, modifier = Modifier.testTag("reminders.refresh"))
-        }
-        if (jobs.isEmpty()) FetchPane(if (isLoading) "Loading schedules…" else "No schedules yet",
+        // No summary line or Refresh button: the sections carry their counts and refresh is a pull.
+        if (!error.isNullOrBlank() && jobs.isNotEmpty()) StatusStrip(error, modifier = Modifier.testTag("reminders.error"))
+        app.hermes.companion.design.PullRefresh(isLoading, onRefresh, Modifier.weight(1f).testTag("reminders.refresh")) {
+        if (jobs.isEmpty() && !error.isNullOrBlank() && !isLoading) FetchPane("Couldn’t load schedules", hint = error,
+            retryLabel = "Retry", onRetry = onRefresh, modifier = Modifier.fillMaxSize().testTag("reminders.failed"))
+        else if (jobs.isEmpty()) FetchPane(if (isLoading) "Loading schedules…" else "No schedules yet",
             hint = if (isLoading) "Reading scheduled work from this host."
                 else "To create one, ask an agent in a chat, for example “Every morning at 8, summarise my inbox.” It will show up here.",
             actionLabel = if (isLoading) null else onStartChat?.let { "Start a chat" }, onAction = if (isLoading) null else onStartChat,
-            scanning = isLoading, modifier = Modifier.weight(1f).testTag(if (isLoading) "reminders.loading" else "reminders.empty"))
-        else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            if (isLoading) item { FetchRow("Refreshing schedules…", modifier = Modifier.testTag("reminders.loading")) }
+            // FetchPane scrolls itself, which is also what lets an empty list be pulled to refresh.
+            scanning = isLoading, modifier = Modifier.fillMaxSize().testTag(if (isLoading) "reminders.loading" else "reminders.empty"))
+        else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             listOf(true to "Active", false to "Paused").forEach { (enabled, label) ->
                 val group = jobs.filter { it.enabled == enabled }
                 if (group.isNotEmpty()) item(key = label) {
-                    GroupedSection(label) {
+                    // The section says Active or Paused, so rows don't repeat it.
+                    GroupedSection("$label · ${group.size}") {
                         group.forEach { job -> PreferenceRow(job.name.ifBlank { job.id }, job.scheduleDisplay,
-                            value = if (job.enabled) "Active" else "Paused", onClick = { selectedId = job.id },
+                            onClick = { selectedId = job.id },
                             modifier = Modifier.testTag("reminders.job.${job.id}")) }
                     }
                 }
             }
+        }
         }
     }
     if (selected != null) ModalBottomSheet(onDismissRequest = { selectedId = null },

@@ -56,11 +56,16 @@ fun BotsScreen(
     context: (@Composable () -> Unit)? = null,
     onProfiles: (() -> Unit)? = null, profilesEnabled: Boolean = true,
     composerBottomControls: (@Composable () -> Unit)? = null,
+    /** Profile id of a bot whose editor should open (asked for from the bot's own chat menu). */
+    editRequest: String? = null, onEditRequestHandled: () -> Unit = {},
 ) {
     var editing by remember(state.owner) { mutableStateOf<NativeBot?>(null) }
+    LaunchedEffect(editRequest, state.bots) {
+        val wanted = editRequest ?: return@LaunchedEffect
+        state.bots.firstOrNull { it.owner.profile == wanted }?.let { editing = it; onEditRequestHandled() }
+    }
     var createBot by remember(state.owner) { mutableStateOf(false) }
     var createGroup by remember(state.owner) { mutableStateOf(false) }
-    var showHidden by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var searchVisible by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("All") }
@@ -80,7 +85,6 @@ fun BotsScreen(
             titleModifier = Modifier.testTag(if (state.selected == null) "context.host" else "bots.group.title"),
             onTitleClick = if (roster && context == null) onHostSwitch else null,
             context = if (roster) context else null,
-            titleSuffix = if (state.selected == null) (state.bots.count { showHidden || !it.hidden } + state.groups.size).toString() else "",
             leading = if (state.selected == null) null else ({ IconButton(onClick = onCloseGroup, modifier = Modifier.testTag("bots.group.back").semantics { contentDescription = "All bots" }) { ControlIcon(ControlGlyph.BACK) } }),
             actions = {
                 if (state.selected == null && !state.unsupported) IconButton(onClick = { searchVisible = !searchVisible }, modifier = Modifier.size(48.dp).testTag("bots.search.toggle").semantics { contentDescription = "Search bots and groups" }) { StudioSymbol("search", color = CompanionColor.Text) }
@@ -92,21 +96,15 @@ fun BotsScreen(
                         DropdownMenuItem(text = { Text("New group chat") }, onClick = { newMenu = false; createGroup = true }, enabled = !busy && state.capabilities?.canCreate == true, modifier = Modifier.testTag("bots.group.create"))
                     }
                 }
-                Box {
-                    IconButton(onClick = { options = true }, modifier = Modifier.testTag("bots.options").semantics { contentDescription = if (state.selected == null) "Bot options" else "Group options" }) { ControlIcon(ControlGlyph.MORE) }
+                // The roster has no page menu: refresh is a pull, and routines, connections, hosts and
+                // settings live in More. Only an open group keeps its own actions.
+                if (state.selected != null) Box {
+                    IconButton(onClick = { options = true }, modifier = Modifier.testTag("bots.options").semantics { contentDescription = "Group options" }) { ControlIcon(ControlGlyph.MORE) }
                     DropdownMenu(options, { options = false }, containerColor = CompanionColor.VoidElevated) {
                         DropdownMenuItem(text = { Text("Refresh") }, onClick = { options = false; onRefresh() })
-                        if (state.selected == null) {
-                            DropdownMenuItem(text = { Text(if (showHidden) "Hide hidden bots" else "Show hidden bots") }, onClick = { options = false; showHidden = !showHidden })
-                            DropdownMenuItem(text = { Text("Routines") }, onClick = { options = false; onSchedules() })
-                            if (onConnections != null) DropdownMenuItem(text = { Text("Connections") }, onClick = { options = false; onConnections() }, modifier = Modifier.testTag("bots.connections"))
-                            DropdownMenuItem(text = { Text("Manage hosts") }, onClick = { options = false; onGateways() })
-                            DropdownMenuItem(text = { Text("Settings") }, onClick = { options = false; onSettings() }, modifier = Modifier.testTag("header.settings"))
-                        } else {
-                            DropdownMenuItem(text = { Text("Rename") }, onClick = { options = false; rename = true }, enabled = !busy && "groups.rename" in state.capabilities?.methods.orEmpty())
-                            DropdownMenuItem(text = { Text("Stop") }, onClick = { options = false; onStop() }, enabled = !busy && "groups.stop" in state.capabilities?.methods.orEmpty())
-                            DropdownMenuItem(text = { Text("Disband") }, onClick = { options = false; disband = true }, enabled = !busy && "groups.disband" in state.capabilities?.methods.orEmpty())
-                        }
+                        DropdownMenuItem(text = { Text("Rename") }, onClick = { options = false; rename = true }, enabled = !busy && "groups.rename" in state.capabilities?.methods.orEmpty())
+                        DropdownMenuItem(text = { Text("Stop") }, onClick = { options = false; onStop() }, enabled = !busy && "groups.stop" in state.capabilities?.methods.orEmpty())
+                        DropdownMenuItem(text = { Text("Disband") }, onClick = { options = false; disband = true }, enabled = !busy && "groups.disband" in state.capabilities?.methods.orEmpty())
                     }
                 }
             })
@@ -124,21 +122,26 @@ fun BotsScreen(
             }
         } else if (state.selected == null) {
             if (searchVisible) SearchField(query, { query = it }, placeholder = "Search bots and groups", modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = 4.dp).testTag("bots.search"))
-            // Filters only when groups exist or can be made; counts never appear here.
-            val filtersShown = state.groups.isNotEmpty() || state.capabilities?.canCreate == true
-            // A hidden filter row must not leave the roster stuck on Groups or Bots.
-            LaunchedEffect(filtersShown) { if (!filtersShown) filter = "All" }
+            // Chips only for what exists: Groups when there are groups, Hidden when bots are hidden.
+            // Counts never appear here, and creating a group stays in the "+" menu.
+            val hiddenCount = state.bots.count { it.hidden }
+            val filters = listOfNotNull("All", "Bots", if (state.groups.isNotEmpty()) "Groups" else null, if (hiddenCount > 0) "Hidden" else null)
+            val filtersShown = filters.size > 2
+            // A chip that disappears must not leave the roster stuck on it.
+            LaunchedEffect(filters) { if (filter !in filters || !filtersShown) filter = "All" }
             if (filtersShown)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf("All", "Bots", "Groups").forEach { label ->
+                    filters.forEach { label ->
                         FilterChip(label, filter == label, { filter = label }, Modifier.testTag("bots.filter.${label.lowercase()}"), role = Role.Tab)
                     }
                 }
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("bots.loading"))
             val listState = rememberLazyListState()
+            val is24Hour = app.hermes.companion.design.rememberIs24Hour()
             TopScrollEdge(listState.canScrollBackward)
-            LazyColumn(Modifier.weight(1f).testTag("bots.list"), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
+            app.hermes.companion.design.PullRefresh(state.loading, onRefresh, Modifier.weight(1f).testTag("bots.refresh")) {
+            LazyColumn(Modifier.fillMaxSize().testTag("bots.list"), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
                 state.groupError?.let { item { Text(it, style = CompanionType.Caption, color = CompanionColor.Warn, modifier = Modifier.padding(CompanionSpace.Page)) } }
                 if (state.capabilities != null && !state.capabilities.driver) item { Text("Group worker unavailable. Existing conversations are still readable.", style = CompanionType.Caption, modifier = Modifier.padding(CompanionSpace.Page)) }
                 items(state.pending.filter { it.kind == "create-group" }, key = { "pending:${it.id}" }) { op ->
@@ -148,9 +151,9 @@ fun BotsScreen(
                     }
                 }
                 val groups = state.groups.filter { "${it.name} ${it.members.joinToString { m -> m.name }}".contains(query, true) }.sortedByDescending { it.updatedAt }
-                if (filter != "Bots") {
+                if (filter == "All" || filter == "Groups") {
                     itemsIndexed(groups, key = { _, it -> "group:${it.id}" }) { index, group ->
-                        app.hermes.companion.backend.RosterRow(group.id, group.name, group.members.joinToString { it.name }, true, rosterTime(group.updatedAt),
+                        app.hermes.companion.backend.RosterRow(group.id, group.name, group.members.joinToString { it.name }, true, rosterTime(group.updatedAt, is24Hour),
                             Modifier.testTag("bots.group.${group.id}"), divider = index > 0, enabled = !busy, onClick = { onOpenGroup(group) })
                     }
                     if (filter == "Groups" && groups.isEmpty()) item {
@@ -160,27 +163,36 @@ fun BotsScreen(
                     }
                 }
                 if (filter != "Groups") {
-                    val bots = state.bots.filter { (showHidden || !it.hidden) && "${it.title} ${it.owner.profile} ${it.description} ${it.section}".contains(query, true) }
+                    // Hidden bots appear only under their own chip.
+                    val bots = state.bots.filter { (if (filter == "Hidden") it.hidden else !it.hidden) && "${it.title} ${it.owner.profile} ${it.description} ${it.section}".contains(query, true) }
                         .sortedWith(compareByDescending<NativeBot> { it.pinned }.thenBy { it.section }.thenByDescending { it.updatedAt })
                     itemsIndexed(bots, key = { _, it -> "bot:${it.owner.profile}" }) { index, bot ->
                         var editMenu by remember { mutableStateOf(false) }
-                        // The host heads the page; repeating it on every row is noise.
-                        app.hermes.companion.backend.RosterRow(bot.owner.profile, bot.title, MessagePreview.rosterLine(bot.preview.ifBlank { bot.description }),
-                            false, rosterTime(bot.updatedAt), Modifier.testTag("bots.open.${bot.owner.profile}"),
-                            divider = index > 0 || (filter != "Bots" && groups.isNotEmpty()), enabled = !busy, onClick = { onOpenBot(bot) }, trailing = {
-                                Box {
-                                    IconButton(onClick = { editMenu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "Options for ${bot.title}" }) { ControlIcon(ControlGlyph.MORE) }
-                                    DropdownMenu(editMenu, { editMenu = false }, containerColor = CompanionColor.VoidElevated) {
-                                        DropdownMenuItem(text = { Text("Edit bot") }, onClick = { editMenu = false; editing = bot })
-                                    }
-                                }
-                            })
+                        // The host heads the page; repeating it on every row is noise. Row actions are a
+                        // long-press (announced to TalkBack as "Bot actions"), so the time keeps the trailing edge.
+                        Box {
+                            app.hermes.companion.backend.RosterRow(bot.owner.profile, bot.title, MessagePreview.rosterLine(bot.preview.ifBlank { bot.description }),
+                                false, rosterTime(bot.updatedAt, is24Hour), Modifier.testTag("bots.open.${bot.owner.profile}"),
+                                divider = index > 0 || (filter == "All" && groups.isNotEmpty()), enabled = !busy, onClick = { onOpenBot(bot) },
+                                onLongClick = { editMenu = true }, longClickLabel = "Bot actions")
+                            DropdownMenu(editMenu, { editMenu = false }, containerColor = CompanionColor.VoidElevated) {
+                                DropdownMenuItem(text = { Text("Edit bot") }, onClick = { editMenu = false; editing = bot },
+                                    modifier = Modifier.testTag("bots.edit.${bot.owner.profile}"))
+                            }
+                        }
                     }
-                    if (bots.isEmpty() && !state.loading && (filter == "Bots" || groups.isEmpty())) item {
-                        if (query.isBlank()) EmptyState("smart_toy", "No bots yet", "Create a bot to start chatting.", "New bot", { createBot = true })
-                        else EmptyState("search", "No matches", "Try another name or word.", null, null)
+                    // Under Bots or Hidden the list is the whole page, so say why it is empty even when groups exist.
+                    if (bots.isEmpty() && !state.loading && (filter == "Bots" || filter == "Hidden" || groups.isEmpty())) item {
+                        when {
+                            query.isNotBlank() -> EmptyState("search", "No matches", "Try another name or word.", null, null)
+                            // Every bot is hidden: say so instead of offering to create the first one.
+                            filter != "Hidden" && hiddenCount > 0 -> EmptyState("smart_toy", "All bots are hidden", "Open the Hidden filter to see them.",
+                                "Show hidden bots", { filter = "Hidden" }, Modifier.testTag("bots.allhidden"))
+                            else -> EmptyState("smart_toy", "No bots yet", "Create a bot to start chatting.", "New bot", { createBot = true })
+                        }
                     }
                 }
+            }
             }
         } else {
             val snapshot = state.selected
@@ -264,17 +276,11 @@ private fun BotSectionLabel(label: String, count: Int) {
 }
 
 /** Display host timestamps without manufacturing activity for undated rows. */
-private fun rosterTime(value: Long): String {
+private fun rosterTime(value: Long, is24Hour: Boolean? = null): String {
     if (value <= 0) return ""
+    // Hosts send seconds or milliseconds; the format is the one every list uses.
     val epoch = if (value < 100_000_000_000L) value * 1000 else value
-    val zone = java.time.ZoneId.systemDefault()
-    val time = java.time.Instant.ofEpochMilli(epoch).atZone(zone)
-    val today = java.time.LocalDate.now(zone)
-    return when (java.time.temporal.ChronoUnit.DAYS.between(time.toLocalDate(), today)) {
-        0L -> time.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-        1L -> "Yesterday"
-        else -> time.format(java.time.format.DateTimeFormatter.ofPattern("MMM d"))
-    }
+    return app.hermes.companion.domain.ThreadTime.relative(epoch, is24Hour = is24Hour)
 }
 
 /** Avatars take the stable identity tint; groups use the shared stone group symbol. */

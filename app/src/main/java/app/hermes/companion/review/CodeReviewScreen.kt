@@ -20,6 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -62,6 +65,8 @@ fun CodeReviewScreen(
     onStageFile: (String, Boolean) -> Unit,
     onCommit: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** A failed refresh: one line above the kept file list, or a message instead of a false "No changes". */
+    error: String? = null,
 ) {
     var commitMessage by remember { mutableStateOf("") }
 
@@ -77,35 +82,6 @@ fun CodeReviewScreen(
                 Text("Branch", style = CompanionType.Caption)
                 Text(status?.branch ?: "No repository selected", style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            app.hermes.companion.design.ActionButton(if (isLoading) "Refreshing…" else "Refresh", onRefresh,
-                enabled = !isLoading, modifier = Modifier.testTag("review.refresh"))
-        }
-        Hairline()
-
-        // Counts summary row
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "Staged · ${status?.stagedFiles?.size ?: 0}",
-                style = CompanionType.Caption.copy(
-                    color = if ((status?.stagedFiles?.size ?: 0) > 0) CompanionColor.Text else CompanionColor.TextDim,
-                ),
-            )
-            Text(
-                text = "Modified · ${status?.modifiedFiles?.size ?: 0}",
-                style = CompanionType.Caption.copy(
-                    color = if ((status?.modifiedFiles?.size ?: 0) > 0) CompanionColor.Text else CompanionColor.TextDim,
-                ),
-            )
-            Text(
-                text = "Untracked · ${status?.untrackedFiles?.size ?: 0}",
-                style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
-            )
         }
         Hairline()
 
@@ -180,6 +156,11 @@ fun CodeReviewScreen(
                     }
                 }
             }
+        } else if (status == null && !error.isNullOrBlank() && !isLoading) {
+            app.hermes.companion.design.PullRefresh(false, onRefresh, Modifier.weight(1f).testTag("review.refresh")) {
+                FetchPane(label = "Couldn’t read changes", hint = error, retryLabel = "Retry", onRetry = onRefresh,
+                    modifier = Modifier.fillMaxSize().testTag("review.failed"))
+            }
         } else if (isLoading && status == null) {
             FetchPane(
                 label = "Reading changes…",
@@ -193,32 +174,23 @@ fun CodeReviewScreen(
             val treeEmpty = status?.stagedFiles.isNullOrEmpty() &&
                 status?.modifiedFiles.isNullOrEmpty() &&
                 status?.untrackedFiles.isNullOrEmpty()
-            if (isLoading) {
-                FetchRow(label = "Reading changes…", modifier = Modifier.testTag("review.loading"))
-            }
+            if (!error.isNullOrBlank()) StatusStrip(error, modifier = Modifier.testTag("review.error"))
+            // Refresh is a pull on the file list; the sections carry their own counts.
+            app.hermes.companion.design.PullRefresh(isLoading, onRefresh, Modifier.weight(1f).testTag("review.refresh")) {
             if (treeEmpty && !isLoading) {
-                FetchPane(
-                    label = "No changes to review",
-                    hint = "Every file matches the last commit.",
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("review.empty"),
-                )
+                app.hermes.companion.design.EmptyState("difference", "No changes to review", "Every file matches the last commit.", null, null,
+                    Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).testTag("review.empty"))
             } else {
             LazyColumn(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .padding(horizontal = CompanionSpace.Page),
             ) {
 
                 if (!status?.stagedFiles.isNullOrEmpty()) {
                     item {
                         Spacer(Modifier.height(CompanionSpace.Md))
-                        Text(
-                            text = "Staged for commit",
-                            style = CompanionType.Title,
-                        )
+                        ReviewSectionLabel("Staged for commit", status?.stagedFiles.orEmpty().size)
                         Text("Ready to be saved in the next commit.", style = CompanionType.Caption)
                         Spacer(Modifier.height(CompanionSpace.Xs))
                     }
@@ -236,10 +208,7 @@ fun CodeReviewScreen(
                 if (!status?.modifiedFiles.isNullOrEmpty()) {
                     item {
                         Spacer(Modifier.height(CompanionSpace.Md))
-                        Text(
-                            text = "Modified",
-                            style = CompanionType.Title,
-                        )
+                        ReviewSectionLabel("Modified", status?.modifiedFiles.orEmpty().size)
                         Text("Changed files that won’t be committed until you stage them.", style = CompanionType.Caption)
                         Spacer(Modifier.height(CompanionSpace.Xs))
                     }
@@ -257,10 +226,7 @@ fun CodeReviewScreen(
                 if (!status?.untrackedFiles.isNullOrEmpty()) {
                     item {
                         Spacer(Modifier.height(CompanionSpace.Md))
-                        Text(
-                            text = "Untracked",
-                            style = CompanionType.Title,
-                        )
+                        ReviewSectionLabel("Untracked", status?.untrackedFiles.orEmpty().size)
                         Text("New files the repository isn’t tracking yet. Stage one to include it.", style = CompanionType.Caption)
                         Spacer(Modifier.height(CompanionSpace.Xs))
                     }
@@ -274,6 +240,7 @@ fun CodeReviewScreen(
                         )
                     }
                 }
+            }
             }
             }
         }
@@ -341,6 +308,13 @@ fun CodeReviewScreen(
         }
         }
     }
+}
+
+/** The page's one section label style (meta, dim) with the file count beside it. */
+@Composable
+private fun ReviewSectionLabel(title: String, count: Int) {
+    Text(if (count > 0) "$title · $count" else title, style = CompanionType.Meta, color = CompanionColor.TextDim,
+        modifier = Modifier.semantics { heading() })
 }
 
 @Composable

@@ -133,6 +133,8 @@ fun AgentConsoleScreen(
     onBrowse: (path: String, hidden: Boolean) -> Unit = { _, _ -> },
 ) {
     var segment by rememberSaveable { mutableStateOf("sessions") }
+    // The header "+" asks for a new session from either segment; the sheet lives on Sessions, so go there.
+    LaunchedEffect(newOpen, segment) { if (newOpen && segment == "shell") segment = "sessions" }
     Column(modifier = modifier.fillMaxSize().background(CompanionColor.Void).testTag("agents.screen")) {
         if (openSession != null && openSession.mode == "structured") {
             StructuredView(
@@ -148,23 +150,12 @@ fun AgentConsoleScreen(
             )
             return
         }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Segment("Sessions", segment == "sessions", "agents.segment.sessions") { segment = "sessions" }
-            Segment("Shell", segment == "shell", "agents.segment.shell") { segment = "shell" }
-            if (segment == "sessions") {
-                Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                    Text(text = sessions.count { it.status != "exited" }.toString(), style = CompanionType.Caption, modifier = Modifier.testTag("agents.count"))
-                }
-                SymbolButton("refresh", "Refresh coding agent sessions", onRefresh, Modifier.testTag("agents.refresh"), enabled = !sessionsLoading)
-                ActionButton(if (newOpen) "Cancel" else "New session", { onToggleNew(!newOpen) },
-                    kind = if (newOpen) ActionKind.GHOST else ActionKind.PRIMARY, modifier = Modifier.testTag("agents.new"))
-            }
-        }
-        Hairline()
+        // One switch, no count: New session is the header "+", and refresh is a pull on the list.
+        app.hermes.companion.design.SegmentedControl(listOf("Sessions", "Shell"), if (segment == "shell") 1 else 0,
+            { segment = if (it == 1) "shell" else "sessions" },
+            Modifier.padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm),
+            role = androidx.compose.ui.semantics.Role.Tab, stackAtLargeText = false,
+            optionTags = listOf("agents.segment.sessions", "agents.segment.shell"))
         if (segment == "shell") {
             quickShell()
             return
@@ -190,31 +181,22 @@ fun AgentConsoleScreen(
             return
         }
         if (sessions.isEmpty()) {
-            FetchPane(
-                label = if (tmux) "No coding sessions yet" else "Terminal sessions aren’t set up",
-                hint = if (tmux) "Tap New session to start a coding agent or a shell on your host."
-                    else "Chat sessions still work. For terminal sessions, your host needs a small tool called tmux. Ask whoever runs your Hermes to install it.",
-                modifier = Modifier.weight(1f).testTag("agents.empty"),
-            )
+            app.hermes.companion.design.PullRefresh(sessionsLoading, onRefresh, Modifier.weight(1f).testTag("agents.refresh")) {
+                app.hermes.companion.design.EmptyState("terminal",
+                    if (tmux) "No coding sessions yet" else "Terminal sessions aren’t set up",
+                    if (tmux) "Start a coding agent or a shell on your host."
+                        else "Chat sessions still work. For terminal sessions, your host needs a small tool called tmux. Ask whoever runs your Hermes to install it.",
+                    if (tmux) "New session" else null, if (tmux) ({ onToggleNew(true) }) else null,
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("agents.empty"))
+            }
             return
         }
-        if (sessionsLoading) FetchRow(label = "Refreshing…", modifier = Modifier.testTag("agents.loading"))
-        LazyColumn(Modifier.weight(1f)) {
-            items(sessions, key = { it.id }) { s -> SessionRow(s, tools, nowMs, onOpen, onKill, onForget) }
+        app.hermes.companion.design.PullRefresh(sessionsLoading, onRefresh, Modifier.weight(1f).testTag("agents.refresh")) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(sessions, key = { it.id }) { s -> SessionRow(s, tools, nowMs, onOpen, onKill, onForget) }
+            }
         }
     }
-}
-
-@Composable
-private fun Segment(label: String, on: Boolean, tag: String, onClick: () -> Unit) {
-    ActionText(
-        text = label,
-        style = CompanionType.Caption.copy(color = if (on) CompanionColor.Text else CompanionColor.TextDim),
-        modifier = Modifier
-            .testTag(tag)
-            .heightIn(min = 48.dp).clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = CompanionSpace.Xs),
-    )
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -332,7 +314,6 @@ private fun SessionRow(
     onForget: (AgentSession) -> Unit,
 ) {
     var menu by remember(s.id) { mutableStateOf(false) }
-    val glyph = tools.firstOrNull { it.id == s.tool }?.glyph ?: s.tool.take(2).uppercase()
     val live = s.status != "exited"
     Column {
         Row(
@@ -344,13 +325,16 @@ private fun SessionRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
         ) {
+            // A terminal (or chat) glyph, not a clipped tool code; the tool's full name leads the second line.
             Box(
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(40.dp).background(CompanionColor.VoidSurface, androidx.compose.foundation.shape.CircleShape),
                 contentAlignment = Alignment.Center,
-            ) { Text(text = glyph, style = CompanionType.Label.copy(color = if (live) CompanionColor.Text else CompanionColor.TextMute)) }
+            ) { StudioSymbol(if (s.mode == "structured") "chat_bubble" else "terminal", color = if (live) CompanionColor.Text else CompanionColor.TextMute, size = 20.dp) }
             Column(Modifier.weight(1f)) {
                 Text(text = s.title.ifBlank { s.id }, style = CompanionType.Body.copy(color = if (live) CompanionColor.Text else CompanionColor.TextDim), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(text = (if (s.mode == "structured") "Chat · " else "") + s.cwd, style = CompanionType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val toolName = tools.firstOrNull { it.id == s.tool }?.label?.ifBlank { null } ?: s.tool
+                Text(text = listOf(toolName, if (s.mode == "structured") "Chat" else "", s.cwd).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = CompanionType.Caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (s.lastLine.isNotBlank()) Text(text = s.lastLine, style = CompanionType.Caption.copy(color = CompanionColor.TextMute), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End) {
@@ -361,7 +345,7 @@ private fun SessionRow(
                         style = CompanionType.Caption.copy(color = if (live) statusColor(s.status) else CompanionColor.TextMute),
                     )
                 }
-                Text(text = ThreadTime.relative(s.updatedAtEpochMs, nowMs), style = CompanionType.Caption)
+                Text(text = ThreadTime.relative(s.updatedAtEpochMs, nowMs, is24Hour = app.hermes.companion.design.rememberIs24Hour()), style = CompanionType.Caption)
             }
         }
         if (menu) {

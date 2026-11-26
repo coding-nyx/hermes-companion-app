@@ -84,7 +84,7 @@ fun SettingsBottomSheet(
                             onClick = { page = "Speech" }, modifier = Modifier.testTag("settings.speech.open"))
                     }
                     GroupedSection("App & privacy") {
-                        PreferenceRow("Appearance & readability", "Theme and Android text settings", onClick = { page = "Appearance & readability" }, modifier = Modifier.testTag("settings.appearance"))
+                        PreferenceRow("Appearance", "Theme and Android text settings", onClick = { page = "Appearance" }, modifier = Modifier.testTag("settings.appearance"))
                         PreferenceRow("Background connection", if (state.stayConnected) "On" else "Off", onClick = { page = "Background connection" }, modifier = Modifier.testTag("settings.background.open"))
                         PreferenceRow("Privacy & phone access", "Hands phone control, notification sharing and app lock", onClick = { onTab(MainTab.DEVICE) })
                     }
@@ -166,8 +166,9 @@ fun SettingsBottomSheet(
                         ActionButton("Save", onSaveNtfy, modifier = Modifier.testTag("settings.ntfy.save"), kind = ActionKind.PRIMARY)
                     }
                 }
-                "Appearance & readability" -> {
-                    GroupedSection("Appearance") {
+                "Appearance" -> {
+                    // The sheet heading already says Appearance.
+                    GroupedSection("Display") {
                         PreferenceRow("Theme", "System, light or dark", onClick = onAppearance, modifier = Modifier.testTag("settings.appearance.open"))
                         PreferenceRow("Text size", "Follow Android font size", onClick = {
                             context.startActivity(android.content.Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS))

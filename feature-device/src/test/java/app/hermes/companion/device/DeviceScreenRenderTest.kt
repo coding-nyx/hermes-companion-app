@@ -2,7 +2,10 @@ package app.hermes.companion.device
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.SemanticsMatcher
@@ -114,6 +117,46 @@ class DeviceScreenRenderTest {
         rule.onNodeWithTag("device.repair").performScrollTo().performClick()
         assertEquals(1, repairs); assertEquals(0, arms)
         rule.onNodeWithTag("device.id").performScrollTo().assertTextContains("phone")
+    }
+
+    @Test fun aDroppedPhoneLaneSaysSoAndOffersPairAgain() {
+        var repairs = 0
+        var laneOpen by mutableStateOf(false)
+        rule.setContent { CompanionTheme {
+            DeviceScreen(PairingPhase.PAIRED, "", "phone", deviceProfileId = "coder", error = null, laneOpen = laneOpen,
+                onPair = {}, onCancel = {}, onRevoke = {}, onRepair = { repairs++ })
+        } }
+        rule.onNodeWithTag("device.lane").assertIsDisplayed()
+        rule.onNodeWithText("Phone control is reconnecting").assertIsDisplayed()
+        rule.onNodeWithTag("device.lane.repair").assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(1, repairs)
+        // Once the lane is open again the line goes away.
+        laneOpen = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("device.lane").assertDoesNotExist()
+    }
+
+    @Test fun noLaneLineBeforePairingOrWhileConnected() {
+        rule.setContent { CompanionTheme {
+            DeviceScreen(PairingPhase.IDLE, "", null, deviceProfileId = null, error = null, laneOpen = false,
+                onPair = {}, onCancel = {}, onRevoke = {})
+        } }
+        rule.onNodeWithTag("device.lane").assertDoesNotExist()
+    }
+
+    @Test fun phoneProfileRowAppearsOnlyWhenItDiffersFromTheChatAgent() {
+        var chatAgent by mutableStateOf<String?>("coder")
+        rule.setContent { CompanionTheme {
+            DeviceScreen(PairingPhase.PAIRED, "", "phone", deviceProfileId = "coder", error = null, laneOpen = true, chatAgentId = chatAgent,
+                onPair = {}, onCancel = {}, onRevoke = {})
+        } }
+        // Same agent as the header: nothing repeated.
+        rule.onNodeWithTag("device.profile").assertDoesNotExist()
+        chatAgent = "research"
+        rule.waitForIdle()
+        rule.onNodeWithTag("device.profile").assertIsDisplayed()
+        rule.onNodeWithText("Hermes profile").assertIsDisplayed()
+        rule.onNodeWithText("coder").assertIsDisplayed()
     }
 
     @Test fun pairingRemovalRequiresConfirmationAndCancelPreservesPairing() {

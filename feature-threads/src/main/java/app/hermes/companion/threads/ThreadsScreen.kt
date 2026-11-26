@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -123,9 +124,18 @@ fun ThreadsScreen(
     /** Injected clock so renders (and tests) are deterministic. */
     nowMs: Long = System.currentTimeMillis(),
     showToolbar: Boolean = true,
+    /** The search field is revealed from the header's search icon (the shell owns that icon). */
+    searchVisible: Boolean = false,
     displayTitle: (SessionRef) -> String = { it.title.ifBlank { it.id } },
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var localSearch by rememberSaveable { mutableStateOf(false) }
+    // A room is only deleted after this strip is confirmed, exactly like a chat.
+    var roomToDelete by remember { mutableStateOf<RoomRef?>(null) }
+    LaunchedEffect(rooms) { if (roomToDelete != null && rooms.none { it.id == roomToDelete?.id }) roomToDelete = null }
+    val searchOpen = searchVisible || localSearch
+    // Closing search clears it, so a hidden query never narrows the list.
+    LaunchedEffect(searchOpen) { if (!searchOpen) query = "" }
     val agentName = activeProfileName?.takeIf { it.isNotBlank() } ?: activeProfileId?.takeIf { it.isNotBlank() }
     // TELEGRAM is a pure view filter (screen-local, like the text filter); ARCHIVED changes the host query.
     var telegramOnly by rememberSaveable { mutableStateOf(false) }
@@ -148,15 +158,12 @@ fun ThreadsScreen(
     ) {
         Column(Modifier.fillMaxSize()) {
             if (showToolbar) Toolbar(
-                total = sessions.size,
-                shown = filtered.size,
-                filtering = query.isNotBlank() || telegramOnly,
-                loading = loading,
                 agentName = agentName,
                 onNewRoom = onNewRoom,
                 onNew = onNew,
                 roomsAvailable = roomsAvailable,
-                onRefresh = onRefresh,
+                searchOpen = searchOpen,
+                onSearch = { localSearch = !localSearch },
             )
             if (hasLocalDraft) {
                 GroupSurface(Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm)) {
@@ -172,7 +179,7 @@ fun ThreadsScreen(
                     }
                 }
             }
-            Row(Modifier.padding(horizontal = CompanionSpace.Page, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (searchOpen) Row(Modifier.padding(horizontal = CompanionSpace.Page, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 app.hermes.companion.design.SearchField(query, { query = it }, placeholder = "Search conversations",
                     modifier = Modifier.fillMaxWidth().testTag("threads.filter"))
             }
@@ -192,7 +199,12 @@ fun ThreadsScreen(
             )
             val showRooms = rooms.isNotEmpty() || !roomsError.isNullOrBlank() || (roomsLoading && sessions.isNotEmpty())
             pendingDelete?.let { target ->
-                DeleteStrip(target, onConfirmDelete, onCancelDelete)
+                DeleteStrip(target.title.ifBlank { target.id }, "Delete this conversation?", "Delete conversation", onConfirmDelete, onCancelDelete)
+                Hairline()
+            }
+            roomToDelete?.let { target ->
+                DeleteStrip(target.title, "Delete this room?", "Delete room",
+                    { onDeleteRoom(target); roomToDelete = null }, { roomToDelete = null }, tagSuffix = ".room")
                 Hairline()
             }
             if (sessions.isNotEmpty() && !error.isNullOrBlank()) {
@@ -203,12 +215,15 @@ fun ThreadsScreen(
                 FetchRow(label = "Loading conversations…", modifier = Modifier.testTag("threads.loading"))
             }
             if (sessions.isEmpty() && !loading && !showRooms) {
-                if (!error.isNullOrBlank()) FetchPane(
-                    label = "Couldn’t load your chats", hint = error, retryLabel = "Retry", onRetry = onRetry,
-                    modifier = Modifier.weight(1f).testTag("threads.failed"))
-                else EmptyState("chat_bubble", "No chats yet",
-                    agentName?.let { "Start a conversation with $it." } ?: "Start a conversation with one of your bots.",
-                    "New chat", onNew, Modifier.weight(1f).testTag("threads.empty"))
+                // An empty list can still be pulled to refresh.
+                RefreshableRail(loading, onRefresh, Modifier.weight(1f)) {
+                    if (!error.isNullOrBlank()) FetchPane(
+                        label = "Couldn’t load your chats", hint = error, retryLabel = "Retry", onRetry = onRetry,
+                        modifier = Modifier.fillMaxSize().testTag("threads.failed"))
+                    else EmptyState("chat_bubble", "No chats yet",
+                        agentName?.let { "Start a conversation with $it." } ?: "Start a conversation with one of your bots.",
+                        "New chat", onNew, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("threads.empty"))
+                }
                 return@Column
             }
             if (sessions.isEmpty() && loading && !showRooms) {
@@ -216,7 +231,7 @@ fun ThreadsScreen(
                 return@Column
             }
             if (filtered.isEmpty() && !showRooms && hiddenScheduled > 0 && q.isBlank() && !telegramOnly) {
-                FetchPane(
+                RefreshableRail(loading, onRefresh, Modifier.weight(1f)) { FetchPane(
                     label = "No conversations yet",
                     hint = "${scheduledRunsLabel(hiddenScheduled)} hidden. Start a chat, or show them.",
                     scanning = false,
@@ -224,8 +239,8 @@ fun ThreadsScreen(
                     onRetry = { showScheduled = true },
                     actionLabel = "New chat",
                     onAction = onNew,
-                    modifier = Modifier.weight(1f).testTag("threads.onlyScheduled"),
-                )
+                    modifier = Modifier.fillMaxSize().testTag("threads.onlyScheduled"),
+                ) }
                 return@Column
             }
             if (filtered.isEmpty() && !showRooms) {
@@ -245,12 +260,14 @@ fun ThreadsScreen(
                 )
                 return@Column
             }
-            val rail = railItems(filtered, sort, nowMs)
-            // Creation lives in the toolbar, leaving the complete list viewport unobstructed.
-            LazyColumn(modifier = Modifier.weight(1f).testTag("threads.rail"),
+            val is24Hour = app.hermes.companion.design.rememberIs24Hour()
+            val rail = railItems(filtered, sort, nowMs, is24Hour)
+            // Creation lives in the toolbar, leaving the complete list viewport unobstructed; refresh is a pull.
+            RefreshableRail(loading, onRefresh, Modifier.weight(1f)) {
+            LazyColumn(modifier = Modifier.fillMaxSize().testTag("threads.rail"),
                 contentPadding = PaddingValues(bottom = CompanionSpace.Page)) {
                 if (showRooms) item(key = "room-list") {
-                    RoomsSection(rooms, roomsLoading, roomsError, unreadRooms, nowMs, onOpenRoom, onDeleteRoom)
+                    RoomsSection(rooms, roomsLoading, roomsError, unreadRooms, nowMs, onOpenRoom) { roomToDelete = it }
                 }
                 if (filtered.isEmpty() && !loading) item(key = "empty-chats") {
                     if (sessions.isEmpty() && !error.isNullOrBlank()) {
@@ -299,9 +316,17 @@ fun ThreadsScreen(
                     }
                 }
             }
+            }
         }
 
     }
+}
+
+/** Pull-to-refresh around the rail when the caller can refresh; otherwise the plain list. */
+@Composable
+private fun RefreshableRail(loading: Boolean, onRefresh: (() -> Unit)?, modifier: Modifier, content: @Composable () -> Unit) {
+    if (onRefresh == null) Box(modifier) { content() }
+    else app.hermes.companion.design.PullRefresh(loading, onRefresh, modifier.testTag("threads.refresh")) { content() }
 }
 
 /** What the LazyColumn paints, in order. Group headers only exist for time sorts. */
@@ -315,7 +340,7 @@ internal sealed class RailItem {
  * Group headers (Today / Yesterday / This week / month / year) are emitted when the bucket changes,
  * so they are only ever contiguous because the input is already sorted on that same key.
  */
-internal fun railItems(sessions: List<SessionRef>, sort: ThreadSort, nowMs: Long): List<RailItem> {
+internal fun railItems(sessions: List<SessionRef>, sort: ThreadSort, nowMs: Long, is24Hour: Boolean? = null): List<RailItem> {
     val out = ArrayList<RailItem>(sessions.size + 8)
     var lastGroup: String? = null
     for (session in sessions) {
@@ -327,49 +352,40 @@ internal fun railItems(sessions: List<SessionRef>, sort: ThreadSort, nowMs: Long
                 lastGroup = group
             }
         }
-        out += RailItem.Thread(session, ThreadTime.relative(key, nowMs))
+        out += RailItem.Thread(session, ThreadTime.relative(key, nowMs, is24Hour = is24Hour))
     }
     return out
 }
 
 @Composable
 private fun Toolbar(
-    total: Int,
-    shown: Int,
-    filtering: Boolean,
-    loading: Boolean,
     agentName: String?,
     onNewRoom: () -> Unit,
     onNew: () -> Unit,
     roomsAvailable: Boolean,
-    onRefresh: (() -> Unit)?,
+    searchOpen: Boolean,
+    onSearch: () -> Unit,
 ) {
+    // Same pattern as the app header: search icon, then "+" (a small menu when rooms exist). No page menu,
+    // no count: refresh is a pull and an empty list says so itself.
     PageToolbar("Chats", agentName?.let { "With $it" }.orEmpty(),
         titleModifier = Modifier.testTag("threads.profile"), actions = {
-        // No zero counts: an empty list already says so in its empty state.
-        if (total > 0) Text(if (filtering) "$shown/$total" else total.toString(), style = CompanionType.Caption,
-            modifier = Modifier.testTag("threads.count"))
-        if (onRefresh != null) androidx.compose.material3.IconButton(onClick = onRefresh, enabled = !loading,
-            modifier = Modifier.testTag("threads.refresh").semantics { contentDescription = "Refresh conversations" }) {
-            ControlIcon(ControlGlyph.REFRESH)
+        androidx.compose.material3.IconButton(onClick = onSearch, modifier = Modifier.size(48.dp).testTag("threads.search.toggle")
+            .semantics { contentDescription = if (searchOpen) "Close search" else "Search conversations" }) {
+            app.hermes.companion.design.StudioSymbol("search", color = CompanionColor.Text)
         }
-        if (roomsAvailable) {
-            var menuOpen by remember { mutableStateOf(false) }
-            Box {
-                androidx.compose.material3.IconButton(onClick = { menuOpen = true },
-                    modifier = Modifier.semantics { contentDescription = "Agent room options" }.testTag("threads.options")) {
-                    ControlIcon(ControlGlyph.MORE)
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false },
-                    containerColor = CompanionColor.VoidElevated) {
-                    DropdownMenuItem(text = { Text("New agent room", color = CompanionColor.Text) },
-                        modifier = Modifier.testTag("threads.newroom"), onClick = { menuOpen = false; onNewRoom() })
-                }
+        var menuOpen by remember { mutableStateOf(false) }
+        Box {
+            androidx.compose.material3.IconButton(onClick = { if (roomsAvailable) menuOpen = true else onNew() },
+                modifier = Modifier.testTag("threads.new").semantics { contentDescription = if (roomsAvailable) "New chat or room" else "New chat" }) {
+                ControlIcon(ControlGlyph.PLUS, color = CompanionColor.Text)
             }
-        }
-        androidx.compose.material3.IconButton(onClick = onNew,
-            modifier = Modifier.testTag("threads.new").semantics { contentDescription = "New chat" }) {
-            ControlIcon(ControlGlyph.PLUS, color = CompanionColor.Text)
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = CompanionColor.VoidElevated) {
+                DropdownMenuItem(text = { Text("New chat", color = CompanionColor.Text) },
+                    modifier = Modifier.testTag("threads.new.chat"), onClick = { menuOpen = false; onNew() })
+                DropdownMenuItem(text = { Text("New agent room", color = CompanionColor.Text) },
+                    modifier = Modifier.testTag("threads.newroom"), onClick = { menuOpen = false; onNewRoom() })
+            }
         }
     })
 }
@@ -445,15 +461,20 @@ private fun MenuGroupLabel(text: String) {
 }
 
 @Composable
-private fun GroupHeader(label: String) {
+private fun GroupHeader(label: String) = SectionLabel(label, Modifier.testTag("threads.group.$label"))
+
+/** The one section label style on Chats (Rooms, Pinned, Today…), matching grouped-section labels elsewhere. */
+@Composable
+private fun SectionLabel(label: String, modifier: Modifier = Modifier) {
     Text(
         text = label,
-        style = CompanionType.Caption.copy(fontWeight = FontWeight.SemiBold),
-        modifier = Modifier
+        style = CompanionType.Meta,
+        color = CompanionColor.TextDim,
+        modifier = modifier
             .fillMaxWidth()
             .background(CompanionColor.Void)
-            .padding(start = CompanionSpace.Lg, end = CompanionSpace.Lg, top = CompanionSpace.Xl, bottom = CompanionSpace.Sm)
-            .testTag("threads.group.$label").semantics { heading() },
+            .padding(start = CompanionSpace.Page, end = CompanionSpace.Page, top = CompanionSpace.Lg, bottom = CompanionSpace.Xs)
+            .semantics { heading() },
     )
 }
 
@@ -486,8 +507,9 @@ private fun ThreadRow(
     var optionsOpen by remember(session.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp)
         .drawBehind { if (divider) drawLine(line, Offset(72.dp.toPx(), 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+        // Row actions are a long-press menu (TalkBack: "Chat actions"), so no ⋯ steals title width.
         .combinedClickable(role = Role.Button, onClick = { onOpen(session) },
-            onLongClickLabel = "Request conversation deletion", onLongClick = { onDeleteRequest(session) })
+            onLongClickLabel = "Chat actions", onLongClick = { optionsOpen = true })
         .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Md)
         .testTag("threads.row.${session.id}")
         .semantics {
@@ -518,13 +540,9 @@ private fun ThreadRow(
             if (stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta, modifier = Modifier.testTag("threads.time.${session.id}"))
             if (unread) UnreadCount(Modifier.testTag("threads.unread.${session.id}"), count)
         }
-        Box {
-            androidx.compose.material3.IconButton(onClick = { optionsOpen = true },
-                modifier = Modifier.testTag("threads.actions.${session.id}").semantics { contentDescription = "Actions for $title" }) { ControlIcon(ControlGlyph.MORE) }
-            DropdownMenu(optionsOpen, { optionsOpen = false }, containerColor = CompanionColor.VoidElevated) {
-                DropdownMenuItem(text = { Text("Delete conversation", color = CompanionColor.Danger) },
-                    onClick = { optionsOpen = false; onDeleteRequest(session) }, modifier = Modifier.testTag("threads.delete.request.${session.id}"))
-            }
+        DropdownMenu(optionsOpen, { optionsOpen = false }, containerColor = CompanionColor.VoidElevated) {
+            DropdownMenuItem(text = { Text("Delete conversation", color = CompanionColor.Danger) },
+                onClick = { optionsOpen = false; onDeleteRequest(session) }, modifier = Modifier.testTag("threads.delete.request.${session.id}"))
         }
     }
 }
@@ -547,14 +565,10 @@ private fun RoomsSection(
     unread: Set<String>,
     nowMs: Long,
     onOpen: (RoomRef) -> Unit,
-    onDelete: (RoomRef) -> Unit,
+    onDeleteRequest: (RoomRef) -> Unit,
 ) {
     Column(Modifier.testTag("threads.rooms")) {
-        Text(
-            text = "Rooms",
-            style = CompanionType.Title,
-            modifier = Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
-        )
+        SectionLabel("Rooms")
         if (loading && rooms.isEmpty()) {
             FetchRow(label = "Loading rooms…", modifier = Modifier.testTag("threads.rooms.loading"))
         }
@@ -563,37 +577,42 @@ private fun RoomsSection(
                 text = error,
                 style = CompanionType.Caption.copy(color = CompanionColor.Warn),
                 modifier = Modifier
-                    .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
+                    .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xs)
                     .testTag("threads.rooms.error"),
             )
         }
-        rooms.forEach { room ->
+        val line = CompanionColor.Line
+        val largeText = LocalDensity.current.fontScale >= 1.3f
+        val is24Hour = app.hermes.companion.design.rememberIs24Hour()
+        rooms.forEachIndexed { index, room ->
             val isUnread = room.id in unread
+            var actionsOpen by remember(room.id) { mutableStateOf(false) }
+            val state = when {
+                room.busy -> "Live"
+                room.state == "paused" -> "Paused"
+                else -> ""
+            }
+            val stamp = listOf(state, ThreadTime.relative(room.updatedAtEpochMs, nowMs, is24Hour = is24Hour)).filter { it.isNotBlank() }.joinToString(" · ")
+            // Same shape as a chat row: group avatar, title, one preview line, time and unread at the trailing edge.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 72.dp)
+                    .drawBehind { if (index > 0) drawLine(line, Offset(72.dp.toPx(), 0f), Offset(size.width, 0f), 1.dp.toPx()) }
                     .semantics { stateDescription = listOfNotNull(if (isUnread) "Unread" else null, if (room.busy) "Agent speaking" else room.state).joinToString(", ") }
-                    .combinedClickable(role = Role.Button, onClick = { onOpen(room) }, onLongClick = { onDelete(room) })
+                    .combinedClickable(role = Role.Button, onClick = { onOpen(room) }, onLongClickLabel = "Room actions", onLongClick = { actionsOpen = true })
                     .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Md)
                     .testTag("threads.room.${room.id}"),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(Modifier.padding(end = 12.dp).size(32.dp).background(CompanionColor.VoidSurface,
-                    LocalCompanionTokens.current.shapes.shape(8.dp)), contentAlignment = Alignment.Center) {
-                    StudioSymbol("groups", color = CompanionColor.Text)
-                }
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
-                        Text(
-                            text = room.title,
-                            style = CompanionType.RowTitle.copy(fontWeight = if (isUnread) FontWeight.Bold else FontWeight.SemiBold),
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (isUnread) {
-                            UnreadCount(Modifier.testTag("threads.room.unread.${room.id}"))
-                        }
-                    }
+                IdentityAvatar(room.id, room.title, group = true)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = room.title,
+                        style = CompanionType.RowTitle.copy(fontWeight = if (isUnread) FontWeight.Bold else FontWeight.SemiBold),
+                        maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis,
+                    )
                     val preview = when {
                         room.busy -> "${room.speaking?.let(::speakerName) ?: "A bot"} is replying…"
                         room.lastText.isNotBlank() -> "${speakerName(room.lastSpeaker.ifBlank { null })}: ${app.hermes.companion.domain.MessagePreview.rosterLine(room.lastText)}"
@@ -602,52 +621,45 @@ private fun RoomsSection(
                     Text(
                         text = preview,
                         style = CompanionType.Secondary.copy(color = if (isUnread) CompanionColor.Text else CompanionColor.TextDim),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("threads.room.preview.${room.id}"),
                     )
+                    if (largeText) {
+                        if (stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta,
+                            color = if (room.state == "paused") CompanionColor.Warn else CompanionColor.TextDim)
+                        if (isUnread) UnreadCount(Modifier.testTag("threads.room.unread.${room.id}"))
+                    }
                 }
-                if (LocalDensity.current.fontScale < 1.3f) Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = room.participants.joinToString(", ") { it.profile },
-                        style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                if (!largeText) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (room.busy) LiveDot(size = 5.dp)
-                        val state = when {
-                            room.busy -> "live"
-                            room.state == "paused" -> "paused"
-                            room.state == "quiet" -> "quiet"
-                            else -> ""
-                        }
-                        Text(
-                            text = listOf(state, ThreadTime.relative(room.updatedAtEpochMs, nowMs)).filter { it.isNotBlank() }.joinToString(" · "),
-                            style = CompanionType.Caption.copy(color = if (room.state == "paused") CompanionColor.Warn else CompanionColor.TextMute),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        if (stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta, maxLines = 1, softWrap = false,
+                            color = if (room.state == "paused") CompanionColor.Warn else CompanionColor.TextDim)
                     }
+                    if (isUnread) UnreadCount(Modifier.testTag("threads.room.unread.${room.id}"))
+                }
+                // The same actions menu as chat rows: long-press asks first, nothing is deleted here.
+                DropdownMenu(actionsOpen, { actionsOpen = false }, containerColor = CompanionColor.VoidElevated) {
+                    DropdownMenuItem(text = { Text("Delete room", color = CompanionColor.Danger) },
+                        onClick = { actionsOpen = false; onDeleteRequest(room) }, modifier = Modifier.testTag("threads.room.delete.request.${room.id}"))
                 }
             }
         }
-        Text(
-            text = "Conversations",
-            style = CompanionType.Caption,
-            modifier = Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
-        )
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DeleteStrip(session: SessionRef, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    val title = session.title.ifBlank { session.id }
-    GroupSurface(Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm).testTag("threads.delete"), padded = true) {
-        Text("Delete this conversation?", style = CompanionType.RowTitle, color = CompanionColor.Warn)
+private fun DeleteStrip(
+    title: String, question: String, confirmLabel: String,
+    onConfirm: () -> Unit, onCancel: () -> Unit, tagSuffix: String = "",
+) {
+    GroupSurface(Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm).testTag("threads.delete$tagSuffix"), padded = true) {
+        Text(question, style = CompanionType.RowTitle, color = CompanionColor.Warn)
         Text(title, style = CompanionType.Body, color = CompanionColor.Text)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
-            ActionButton("Cancel", onCancel, modifier = Modifier.testTag("threads.delete.cancel"))
-            ActionButton("Delete conversation", onConfirm, kind = ActionKind.DANGER, modifier = Modifier.testTag("threads.delete.confirm"))
+            ActionButton("Cancel", onCancel, modifier = Modifier.testTag("threads.delete.cancel$tagSuffix"))
+            ActionButton(confirmLabel, onConfirm, kind = ActionKind.DANGER, modifier = Modifier.testTag("threads.delete.confirm$tagSuffix"))
         }
     }
 }

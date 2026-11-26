@@ -175,6 +175,8 @@ private fun RosterFilters(options:List<Pair<String,Int?>>,selected:String,onSele
 internal fun RosterRow(id:String,title:String,preview:String,group:Boolean,stamp:String,modifier:Modifier=Modifier,
     lead:String?=null,divider:Boolean=true,unreadCount:Int=0,enabled:Boolean=true,onClick:()->Unit,onLongClick:(()->Unit)?=null,
     trailing:(@Composable ()->Unit)?=null,
+    /** What long-press offers, as TalkBack announces it. */
+    longClickLabel:String="Chat actions",
     /** Whose avatar this is: a chat row shows its bot, matching the chat header. */
     avatarName:String=title) {
     val largeText=LocalDensity.current.fontScale>=1.3f
@@ -183,7 +185,7 @@ internal fun RosterRow(id:String,title:String,preview:String,group:Boolean,stamp
     Row(modifier.fillMaxWidth().heightIn(min=72.dp)
         .drawBehind { if(divider) drawLine(line,Offset(72.dp.toPx(),0f),Offset(size.width,0f),1.dp.toPx()) }
         .then(if(onLongClick==null) Modifier.clickable(enabled=enabled,role=Role.Button,onClick=onClick)
-            else Modifier.combinedClickable(enabled=enabled,role=Role.Button,onClick=onClick,onLongClick=onLongClick,onLongClickLabel="Chat actions"))
+            else Modifier.combinedClickable(enabled=enabled,role=Role.Button,onClick=onClick,onLongClick=onLongClick,onLongClickLabel=longClickLabel))
         // Only unread is announced; "Read" on every row is noise.
         .semantics { if(unread) stateDescription="Unread, $unreadCount new" }
         .padding(horizontal=CompanionSpace.Page,vertical=12.dp),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(12.dp)) {

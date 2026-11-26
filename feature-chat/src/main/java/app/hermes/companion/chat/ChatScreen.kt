@@ -1389,7 +1389,10 @@ internal fun roomStatusLabel(room: RoomRef, live: Boolean, name: (String) -> Str
         "operator" -> "Paused by you"
         else -> "Paused"
     }
-    else -> room.mode.ifBlank { "Room" }.replaceFirstChar(Char::titlecase)
+    // Idle: the header subtitle already says how many bots take part, so the bar only says it can take a turn.
+    // The room's mode ("converse") is an internal value, never shown.
+    room.participants.isEmpty() -> "No bots yet"
+    else -> "Ready"
 }
 
 /** "gpt-6.1-terra" rather than "openai/gpt-6.1-terra"; blank keeps the generic chip label. */
