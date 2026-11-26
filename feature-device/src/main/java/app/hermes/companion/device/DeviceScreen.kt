@@ -170,9 +170,7 @@ fun DeviceScreen(
             GroupedSection("This phone") {
                 PreferenceRow("Device name", value = deviceLabel.ifBlank { "Phone" },
                     onClick = { detail = "This phone" }, modifier = Modifier.testTag("device.identity"))
-                PreferenceRow("Hermes profile", value = deviceProfileId ?: "Default")
-                PreferenceRow("Connection to Hermes", if (laneOpen) "Connected" else "Reconnecting…",
-                    leading = { MaterialSymbol(if (laneOpen) "check_circle" else "refresh", color = CompanionColor.Text) })
+                // The header already shows the connection and the agent; Connection type lives on Hermes hosts.
             }
         }
         GroupedSection("Phone control", padded = true) {
@@ -214,8 +212,6 @@ fun DeviceScreen(
                 if (externalHands) Action("Disconnect", "device.hands.disconnect", onDisconnectHands, ActionKind.DANGER)
             }
         }
-        ConnectionModePreference(relayHealth?.mode.orEmpty(), relayHealth?.connectionSettings == true,
-            phase == PairingPhase.PAIRED, connectionModeBusy, connectionModeError, onConnectionMode, checking = relayHealthChecking)
         when (phase) {
             PairingPhase.IDLE -> GroupedSection("Connect to Hermes", padded = true) {
                 Text("Not paired yet", style = CompanionType.RowTitle, modifier = Modifier.testTag("device.status"))
@@ -240,7 +236,7 @@ fun DeviceScreen(
                     PreferenceRow("Send to", "${notifStreamOrigin ?: "Choose a Hermes host"}\n${notifStreamProfile ?: "Choose a profile"}",
                         value = "Change", onClick = { detail = "Notification destination" }, modifier = Modifier.testTag("device.stream.route"))
                     PreferenceRow("Delivery", notifStreamDelivery, modifier = Modifier.testTag("device.stream.delivery"))
-                    PreferenceRow("Approved in Hands", "${if (notifStreamApps.size == 1) "1 app" else "${notifStreamApps.size} apps"} · ${notifStreamContent.replace('_', ' ')} · kept $notifStreamRetentionMinutes minutes",
+                    PreferenceRow("Approved in Hands", "${when (notifStreamApps.size) { 0 -> "No apps yet"; 1 -> "1 app"; else -> "${notifStreamApps.size} apps" }} · ${notifStreamContent.replace('_', ' ')} · kept $notifStreamRetentionMinutes minutes",
                         value = "Hands", onClick = onOpenHands, modifier = Modifier.testTag("device.stream.open"))
                     Text("Forwarded notifications wait in an inbox. They never wake an agent or add messages to a chat.", style = CompanionType.Caption)
                 }
