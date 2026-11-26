@@ -56,8 +56,14 @@ fun BotsScreen(
     context: (@Composable () -> Unit)? = null,
     onProfiles: (() -> Unit)? = null, profilesEnabled: Boolean = true,
     composerBottomControls: (@Composable () -> Unit)? = null,
+    /** Profile id of a bot whose editor should open (asked for from the bot's own chat menu). */
+    editRequest: String? = null, onEditRequestHandled: () -> Unit = {},
 ) {
     var editing by remember(state.owner) { mutableStateOf<NativeBot?>(null) }
+    LaunchedEffect(editRequest, state.bots) {
+        val wanted = editRequest ?: return@LaunchedEffect
+        state.bots.firstOrNull { it.owner.profile == wanted }?.let { editing = it; onEditRequestHandled() }
+    }
     var createBot by remember(state.owner) { mutableStateOf(false) }
     var createGroup by remember(state.owner) { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -132,6 +138,7 @@ fun BotsScreen(
                 }
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("bots.loading"))
             val listState = rememberLazyListState()
+            val is24Hour = app.hermes.companion.design.rememberIs24Hour()
             TopScrollEdge(listState.canScrollBackward)
             app.hermes.companion.design.PullRefresh(state.loading, onRefresh, Modifier.weight(1f).testTag("bots.refresh")) {
             LazyColumn(Modifier.fillMaxSize().testTag("bots.list"), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
@@ -146,7 +153,7 @@ fun BotsScreen(
                 val groups = state.groups.filter { "${it.name} ${it.members.joinToString { m -> m.name }}".contains(query, true) }.sortedByDescending { it.updatedAt }
                 if (filter == "All" || filter == "Groups") {
                     itemsIndexed(groups, key = { _, it -> "group:${it.id}" }) { index, group ->
-                        app.hermes.companion.backend.RosterRow(group.id, group.name, group.members.joinToString { it.name }, true, rosterTime(group.updatedAt),
+                        app.hermes.companion.backend.RosterRow(group.id, group.name, group.members.joinToString { it.name }, true, rosterTime(group.updatedAt, is24Hour),
                             Modifier.testTag("bots.group.${group.id}"), divider = index > 0, enabled = !busy, onClick = { onOpenGroup(group) })
                     }
                     if (filter == "Groups" && groups.isEmpty()) item {
@@ -165,7 +172,7 @@ fun BotsScreen(
                         // long-press (announced to TalkBack as "Bot actions"), so the time keeps the trailing edge.
                         Box {
                             app.hermes.companion.backend.RosterRow(bot.owner.profile, bot.title, MessagePreview.rosterLine(bot.preview.ifBlank { bot.description }),
-                                false, rosterTime(bot.updatedAt), Modifier.testTag("bots.open.${bot.owner.profile}"),
+                                false, rosterTime(bot.updatedAt, is24Hour), Modifier.testTag("bots.open.${bot.owner.profile}"),
                                 divider = index > 0 || (filter == "All" && groups.isNotEmpty()), enabled = !busy, onClick = { onOpenBot(bot) },
                                 onLongClick = { editMenu = true }, longClickLabel = "Bot actions")
                             DropdownMenu(editMenu, { editMenu = false }, containerColor = CompanionColor.VoidElevated) {
@@ -174,9 +181,15 @@ fun BotsScreen(
                             }
                         }
                     }
-                    if (bots.isEmpty() && !state.loading && (filter == "Bots" || groups.isEmpty())) item {
-                        if (query.isBlank()) EmptyState("smart_toy", "No bots yet", "Create a bot to start chatting.", "New bot", { createBot = true })
-                        else EmptyState("search", "No matches", "Try another name or word.", null, null)
+                    // Under Bots or Hidden the list is the whole page, so say why it is empty even when groups exist.
+                    if (bots.isEmpty() && !state.loading && (filter == "Bots" || filter == "Hidden" || groups.isEmpty())) item {
+                        when {
+                            query.isNotBlank() -> EmptyState("search", "No matches", "Try another name or word.", null, null)
+                            // Every bot is hidden: say so instead of offering to create the first one.
+                            filter != "Hidden" && hiddenCount > 0 -> EmptyState("smart_toy", "All bots are hidden", "Open the Hidden filter to see them.",
+                                "Show hidden bots", { filter = "Hidden" }, Modifier.testTag("bots.allhidden"))
+                            else -> EmptyState("smart_toy", "No bots yet", "Create a bot to start chatting.", "New bot", { createBot = true })
+                        }
                     }
                 }
             }
@@ -263,11 +276,11 @@ private fun BotSectionLabel(label: String, count: Int) {
 }
 
 /** Display host timestamps without manufacturing activity for undated rows. */
-private fun rosterTime(value: Long): String {
+private fun rosterTime(value: Long, is24Hour: Boolean? = null): String {
     if (value <= 0) return ""
     // Hosts send seconds or milliseconds; the format is the one every list uses.
     val epoch = if (value < 100_000_000_000L) value * 1000 else value
-    return app.hermes.companion.domain.ThreadTime.relative(epoch)
+    return app.hermes.companion.domain.ThreadTime.relative(epoch, is24Hour = is24Hour)
 }
 
 /** Avatars take the stable identity tint; groups use the shared stone group symbol. */

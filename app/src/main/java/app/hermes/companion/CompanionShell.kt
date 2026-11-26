@@ -321,6 +321,8 @@ fun CompanionShell(
         var showHostSheet by rememberSaveable { mutableStateOf(false) }
         // Chats search is revealed from the header, the same way Bots does it.
         var threadSearch by rememberSaveable { mutableStateOf(false) }
+        // "Edit bot" in a bot's chat menu opens that bot's editor on the Bots tab.
+        var botEditRequest by rememberSaveable { mutableStateOf<String?>(null) }
         var showModelSheet by rememberSaveable { mutableStateOf(false) }
         var showAppearance by rememberSaveable { mutableStateOf(false) }
         var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
@@ -377,6 +379,8 @@ fun CompanionShell(
             onHost = { showHostSheet = true }, onAgent = { showProfileSheet = true },
             searchOpen = threadSearch, onSearch = { threadSearch = !threadSearch },
             onNewSession = { onAgentToggleNew(true) },
+            editableBot = state.openSession?.profileId?.takeIf { id -> !state.inRoom && state.botMode.bots.any { it.owner.profile == id } },
+            onEditBot = { id -> botEditRequest = id; onCloseChat(); onTab(MainTab.BOTS) },
         )
         }
         if (showHostSheet) HostSwitchSheet(state,
@@ -621,6 +625,7 @@ fun CompanionShell(
                     onProfiles = { showProfileSheet = true }, profilesEnabled = state.origin != null && !state.loading,
                     onHostSwitch = { showHostSheet = true }, onSettings = { showSettingsSheet = true }, onConnections = onBackendConnections,
                     onChats = { onTab(MainTab.THREADS) },
+                    editRequest = botEditRequest, onEditRequestHandled = { botEditRequest = null },
                     context = {
                         HeaderContext(connectionStatus(state), state.hostName.ifBlank { state.origin.orEmpty().substringAfter("://") },
                             state.chatAgentName, { showHostSheet = true }, { showProfileSheet = true },
@@ -710,6 +715,7 @@ fun CompanionShell(
                     diff = state.gitDiff,
                     selectedFile = state.gitSelectedFile,
                     isLoading = state.gitLoading,
+                    error = state.gitError,
                     onRefresh = onRefreshGit,
                     onSelectFile = onSelectGitFile,
                     onCloseDiff = onCloseGitDiff,
@@ -720,6 +726,7 @@ fun CompanionShell(
                 MainTab.REMINDERS -> RemindersScreen(
                     jobs = state.cronJobs,
                     isLoading = state.cronLoading,
+                    error = state.cronError,
                     onRefresh = onRefreshCron,
                     onTriggerJob = onTriggerCron,
                     onToggleJob = onToggleCron,
@@ -797,6 +804,7 @@ fun CompanionShell(
                     deviceId = state.deviceId,
                     deviceLabel = state.deviceLabel,
                     deviceProfileId = state.deviceProfileId,
+                    chatAgentId = state.activeProfileId,
                     error = state.error,
                     laneOpen = state.deviceLane,
                     a11yBound = state.a11yBound,
@@ -1022,6 +1030,8 @@ private fun Header(
     compact: Boolean = false,
     searchOpen: Boolean = false, onSearch: () -> Unit = {},
     onNewSession: () -> Unit = {},
+    /** The bot behind the open chat (when it is a native bot), so its chat menu can offer Edit bot. */
+    editableBot: String? = null, onEditBot: (String) -> Unit = {},
 ) {
     var options by remember { mutableStateOf(false) }
     var newMenu by remember { mutableStateOf(false) }
@@ -1114,6 +1124,9 @@ private fun Header(
                     if (!state.inRoom && app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId))
                         DropdownMenuItem(text = { Text("Chat details") }, onClick = { options = false; onSessionActions() }, modifier = Modifier.testTag("header.session.menu"))
                     androidx.compose.material3.DropdownMenuItem(text = { Text("Connections") }, onClick = { options = false; onBackendConnections() }, modifier = Modifier.testTag("header.connections"))
+                    editableBot?.let { id ->
+                        DropdownMenuItem(text = { Text("Edit bot") }, onClick = { options = false; onEditBot(id) }, modifier = Modifier.testTag("header.editbot"))
+                    }
                     DropdownMenuItem(text = { Text("New chat") }, onClick = { options = false; onNewChat() },
                         enabled = !state.loading && !state.creatingThread && state.activeProfileId != null, modifier = Modifier.testTag("header.newchat"))
                     androidx.compose.material3.DropdownMenuItem(text = { Text("Switch host") }, onClick = { options = false; onHost() }, modifier = Modifier.testTag("context.host"))
@@ -1136,12 +1149,12 @@ internal fun roomCandidates(state: CompanionState): List<Pair<String, String>> {
  * One mono line under the chat title: when the thread started, how much is in it, where it came
  * from, whether it has ended. Drafts say so — a new thread is not on the host until the first send.
  */
-internal fun threadMeta(session: SessionRef?, nowMs: Long = System.currentTimeMillis()): String {
+internal fun threadMeta(session: SessionRef?, nowMs: Long = System.currentTimeMillis(), is24Hour: Boolean? = null): String {
     if (session == null) return ""
     if (DraftThread.isDraft(session)) return "draft · saved on first send"
     val parts = mutableListOf<String>()
     val created = SessionLists.createdKey(session)
-    if (created > 0L) parts += "started ${ThreadTime.relative(created, nowMs)}"
+    if (created > 0L) parts += "started ${ThreadTime.relative(created, nowMs, is24Hour = is24Hour)}"
     if (session.messageCount > 0) parts += "${session.messageCount} msgs"
     if (session.source.isNotBlank()) parts += session.source.lowercase()
     if (session.archived) parts += "Archived" else if (session.ended) parts += "Ended"

@@ -133,6 +133,8 @@ fun AgentConsoleScreen(
     onBrowse: (path: String, hidden: Boolean) -> Unit = { _, _ -> },
 ) {
     var segment by rememberSaveable { mutableStateOf("sessions") }
+    // The header "+" asks for a new session from either segment; the sheet lives on Sessions, so go there.
+    LaunchedEffect(newOpen, segment) { if (newOpen && segment == "shell") segment = "sessions" }
     Column(modifier = modifier.fillMaxSize().background(CompanionColor.Void).testTag("agents.screen")) {
         if (openSession != null && openSession.mode == "structured") {
             StructuredView(
@@ -343,7 +345,7 @@ private fun SessionRow(
                         style = CompanionType.Caption.copy(color = if (live) statusColor(s.status) else CompanionColor.TextMute),
                     )
                 }
-                Text(text = ThreadTime.relative(s.updatedAtEpochMs, nowMs), style = CompanionType.Caption)
+                Text(text = ThreadTime.relative(s.updatedAtEpochMs, nowMs, is24Hour = app.hermes.companion.design.rememberIs24Hour()), style = CompanionType.Caption)
             }
         }
         if (menu) {
