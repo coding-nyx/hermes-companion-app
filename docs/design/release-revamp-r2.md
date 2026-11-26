@@ -83,6 +83,8 @@ The voice sheet, voice dock, chat and room transcript match the round-1 spec, ap
 
 ## 2. Decisions (PM-ready)
 
+**User approvals (2026-11-26, PM session):** the user approved the proposed cream launcher pair (decision 2) and pull-to-refresh in place of the page ⋯ menu and visible Refresh items (decision 3).
+
 1. **Symbols move off the font.** `MaterialSymbol` draws an `ImageVector` built from the stored SVG path data (`PathParser`, `PathFillType.NonZero`, viewport 960, `0 -960`). It is cached per name in a `remember`ed map, and `material_symbols_outlined.ttf` is deleted.
    - **Weight:** re-source all 64 names at **outlined, weight 400, optical size 24, FILL 0** (`materialsymbolsoutlined/<name>_24px.svg`), and keep the three explicit `_filled` names. One rule: outlined 400 everywhere; filled only for `mic_filled` (recording), `error_filled` and `check_circle_filled` (status).
    - **Nav:** the selected nav item stays outlined. Selection is the accent-wash pill plus a heavier label, as now.
