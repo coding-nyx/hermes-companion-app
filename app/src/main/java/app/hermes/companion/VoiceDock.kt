@@ -13,11 +13,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -158,35 +161,16 @@ internal fun voiceOrbStage(state: CompanionState): VoiceOrbStage = when {
 
 /**
  * The call's one focal point. The accent fill means "I hear you"; ink means Hermes has the turn.
- * The halo follows the real microphone level; it and the pulses stop when animations are off.
+ * The halo follows the real microphone level; it and the pulses stop when the system turns animation
+ * off. Animated values are read in the draw layer, so the level never recomposes the screen.
  */
 @Composable
 internal fun VoiceOrb(stage: VoiceOrbStage, size: Dp = 160.dp, modifier: Modifier = Modifier) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val motion = remember { CompanionAppearance.systemMotionEnabled(context) }
-    val level by app.hermes.companion.voice.VoiceInputLevel.value.collectAsState()
     val fill by animateColorAsState(when (stage) {
         VoiceOrbStage.HEARING -> CompanionColor.Signal
         VoiceOrbStage.WAITING, VoiceOrbStage.SPEAKING -> CompanionColor.Ink
         else -> CompanionColor.VoidSurface
     }, tween(CompanionMotion.StandardMs), label = "orbFill")
-    val transition = rememberInfiniteTransition(label = "orb")
-    val pulse by transition.animateFloat(0.55f, 1f, infiniteRepeatable(tween(1200), RepeatMode.Reverse), label = "orbPulse")
-    val breathe by transition.animateFloat(1f, 1.12f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "orbBreathe")
-    val hearingScale by animateFloatAsState(1f + 0.35f * level.coerceIn(0f, 1f),
-        spring(stiffness = Spring.StiffnessMediumLow), label = "orbLevel")
-    val haloScale = when {
-        !motion -> 1f
-        stage == VoiceOrbStage.HEARING -> hearingScale
-        stage == VoiceOrbStage.SPEAKING -> breathe
-        else -> 1f
-    }
-    val haloColor = when (stage) {
-        VoiceOrbStage.HEARING -> CompanionColor.Signal.copy(alpha = .18f)
-        VoiceOrbStage.SPEAKING -> CompanionColor.Ink.copy(alpha = .10f)
-        else -> Color.Transparent
-    }
-    val ring = CompanionColor.LineStrong
     if (size < 48.dp) {
         // Dock glyph: a filled disc with the stage's symbol, so it never reads as an empty radio button.
         val glyph = when (stage) {
@@ -199,11 +183,14 @@ internal fun VoiceOrb(stage: VoiceOrbStage, size: Dp = 160.dp, modifier: Modifie
         }
         return
     }
+    val motion = rememberSystemMotion()
+    val ring = CompanionColor.LineStrong
     Box(modifier.size(size * 1.35f), contentAlignment = Alignment.Center) {
-        if (motion && haloColor != Color.Transparent) Box(Modifier.size(size).graphicsLayer { scaleX = haloScale; scaleY = haloScale }
-            .background(haloColor, CircleShape))
+        if (motion && stage == VoiceOrbStage.HEARING) LevelHalo(size, CompanionColor.Signal.copy(alpha = .18f))
+        if (motion && stage == VoiceOrbStage.SPEAKING) BreathingHalo(size, CompanionColor.Ink.copy(alpha = .10f))
+        val pulse = if (motion && stage == VoiceOrbStage.WAITING) rememberOrbPulse() else null
         Box(Modifier.size(size)
-            .graphicsLayer { alpha = if (motion && stage == VoiceOrbStage.WAITING) pulse else 1f }
+            .graphicsLayer { alpha = pulse?.value ?: 1f }
             .background(fill, CircleShape)
             .then(if (stage == VoiceOrbStage.LISTENING) Modifier.border((size / 80).coerceAtLeast(1.dp), ring, CircleShape) else Modifier),
             contentAlignment = Alignment.Center) {
@@ -211,6 +198,29 @@ internal fun VoiceOrb(stage: VoiceOrbStage, size: Dp = 160.dp, modifier: Modifie
         }
     }
 }
+
+/** Scales with the live microphone level, collected outside composition. */
+@Composable
+private fun LevelHalo(size: Dp, color: Color) {
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        app.hermes.companion.voice.VoiceInputLevel.value.collectLatest { level ->
+            scale.animateTo(1f + 0.35f * level.coerceIn(0f, 1f), spring(stiffness = Spring.StiffnessMediumLow))
+        }
+    }
+    Box(Modifier.size(size).graphicsLayer { scaleX = scale.value; scaleY = scale.value }.background(color, CircleShape))
+}
+
+@Composable
+private fun BreathingHalo(size: Dp, color: Color) {
+    val breathe = rememberInfiniteTransition(label = "orbBreathe")
+        .animateFloat(1f, 1.12f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "orbBreathe")
+    Box(Modifier.size(size).graphicsLayer { scaleX = breathe.value; scaleY = breathe.value }.background(color, CircleShape))
+}
+
+@Composable
+private fun rememberOrbPulse(): State<Float> = rememberInfiniteTransition(label = "orbPulse")
+    .animateFloat(0.55f, 1f, infiniteRepeatable(tween(1200), RepeatMode.Reverse), label = "orbPulse")
 
 /** A phone-call control: a 64 dp circle with its word under it. */
 @Composable
@@ -272,11 +282,13 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(start = CompanionSpace.Page, end = CompanionSpace.Page, top = top, bottom = 16.dp)
                     .testTag("voice.controls.details"), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // The mic keeps listening while Hermes waits or speaks, so those stages say so too.
                     VoiceOrb(stage, modifier = Modifier.testTag("voice.level").semantics {
                         contentDescription = when (stage) {
                             VoiceOrbStage.HEARING -> "Hearing your voice"
-                            VoiceOrbStage.LISTENING -> "Microphone level"
-                            else -> "Microphone idle"
+                            VoiceOrbStage.MUTED -> "Microphone muted"
+                            VoiceOrbStage.PREPARING -> "Preparing microphone"
+                            VoiceOrbStage.LISTENING, VoiceOrbStage.WAITING, VoiceOrbStage.SPEAKING -> "Microphone level"
                         }
                     })
                     Text(if (muted) "Mic muted" else voiceStageLabel(state), style = CompanionType.Label,

@@ -410,7 +410,7 @@ class StudioVoiceRenderTest {
             }
         }
         app.hermes.companion.voice.VoiceInputLevel.level.value = 0.6f
-        stages.forEach { (name, state) ->
+        try { stages.forEach { (name, state) ->
             rule.runOnIdle { current = state }
             rule.onNodeWithTag("voice.level").assertIsDisplayed()
             listOf("voice.controls.mute", "voice.stage.speaker", "voice.controls.stop").forEach {
@@ -421,8 +421,10 @@ class StudioVoiceRenderTest {
             if (name == "speaking") rule.onNodeWithTag("voice.controls.interrupt").assertIsDisplayed().performClick()
             else rule.onNodeWithTag("voice.controls.interrupt").assertDoesNotExist()
             capture("stage-$name-${theme(dark)}-fs${(scale * 100).toInt()}")
+        } } finally {
+            // A global flow: never leak a level into the next test.
+            app.hermes.companion.voice.VoiceInputLevel.level.value = 0f
         }
-        app.hermes.companion.voice.VoiceInputLevel.level.value = 0f
         assertEquals(1, interrupts)
     }
 
