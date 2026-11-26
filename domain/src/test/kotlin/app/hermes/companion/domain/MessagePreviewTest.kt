@@ -25,4 +25,18 @@ class MessagePreviewTest {
     @Test fun snakeCaseAndArithmeticAreLeftAlone() {
         assertEquals("run mobile_status then 2 * 3", MessagePreview.plain("run mobile_status then 2 * 3"))
     }
+
+    @Test fun rosterLineCollapsesStructuredStatusDumps() {
+        assertEquals("Personal…", MessagePreview.rosterLine("Personal · mail.me.nyx@gmail.com · 0 unread None. Side · raju911200"))
+        assertEquals("Personal…", MessagePreview.rosterLine("## Personal · `mail.me@example.com` · **0 unread**\nNone. ## Side · work"))
+        assertEquals("Build…", MessagePreview.rosterLine("Build · test · deploy · done"))
+    }
+
+    @Test fun rosterLineKeepsOrdinaryMessagesOnOneLine() {
+        assertEquals("Ticket is single-use.", MessagePreview.rosterLine("\n\nTicket is single-use.\nMint one per connect."))
+        assertEquals("coder · ready", MessagePreview.rosterLine("coder · ready"))
+        assertEquals("You: ship the fix", MessagePreview.rosterLine("ship the **fix**", fromUser = true))
+        assertEquals("", MessagePreview.rosterLine("  \n "))
+        assertEquals("Answer", MessagePreview.rosterLine("<think>a\nb</think>\nAnswer"))
+    }
 }

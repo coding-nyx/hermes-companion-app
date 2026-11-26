@@ -11,6 +11,8 @@ object MessagePreview {
     private val bullet = Regex("(?m)^\\s*(?:[-*+]|\\d+[.)])\\s+")
     private val emphasis = Regex("(\\*\\*|__|~~|\\*|_)(?=\\S)(.+?)(?<=\\S)\\1")
     private val think = Regex("<think>[\\s\\S]*?(?:</think>|$)")
+    private val separator = Regex("\\s·\\s")
+    private val email = Regex("[\\w.+-]+@[\\w-]+\\.[\\w.-]+")
 
     fun plain(raw: String, limit: Int = 160): String {
         var text = think.replace(raw, " ")
@@ -23,5 +25,18 @@ object MessagePreview {
         text = emphasis.replace(text) { it.groupValues[2] }
         text = text.replace("`", "").replace(Regex("\\s+"), " ").trim()
         return if (text.length <= limit) text else text.take(limit - 1).trimEnd() + "…"
+    }
+
+    /**
+     * The single roster line under a bot or chat title: the first non-blank line, plain text.
+     * Status dumps ("Personal · me@x.com · 0 unread …") collapse to their first segment, so a
+     * tool's structured output never reads as a message. Blank means "no messages yet".
+     */
+    fun rosterLine(raw: String, fromUser: Boolean = false, limit: Int = 120): String {
+        val line = think.replace(raw, " ").lineSequence().map { plain(it, Int.MAX_VALUE) }.firstOrNull { it.isNotBlank() } ?: return ""
+        val structured = separator.findAll(line).count() >= 3 || email.containsMatchIn(line)
+        val text = if (structured) separator.split(line).first().trim().trimEnd('.', ',', ':') + "…" else line
+        val clipped = if (text.length <= limit) text else text.take(limit - 1).trimEnd() + "…"
+        return if (fromUser) "You: $clipped" else clipped
     }
 }
