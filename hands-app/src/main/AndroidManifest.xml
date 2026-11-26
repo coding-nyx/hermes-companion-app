@@ -69,7 +69,7 @@
         </intent>
     </queries>
     <application android:name=".HandsApplication" android:label="Hands"
-        android:icon="@drawable/ic_hands" android:theme="@style/Theme.HermesHands"
+        android:icon="@mipmap/ic_hands" android:roundIcon="@mipmap/ic_hands" android:theme="@style/Theme.HermesHands"
         android:allowBackup="false" android:usesCleartextTraffic="true" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
