@@ -130,6 +130,9 @@ fun ThreadsScreen(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var localSearch by rememberSaveable { mutableStateOf(false) }
+    // A room is only deleted after this strip is confirmed, exactly like a chat.
+    var roomToDelete by remember { mutableStateOf<RoomRef?>(null) }
+    LaunchedEffect(rooms) { if (roomToDelete != null && rooms.none { it.id == roomToDelete?.id }) roomToDelete = null }
     val searchOpen = searchVisible || localSearch
     // Closing search clears it, so a hidden query never narrows the list.
     LaunchedEffect(searchOpen) { if (!searchOpen) query = "" }
@@ -196,7 +199,12 @@ fun ThreadsScreen(
             )
             val showRooms = rooms.isNotEmpty() || !roomsError.isNullOrBlank() || (roomsLoading && sessions.isNotEmpty())
             pendingDelete?.let { target ->
-                DeleteStrip(target, onConfirmDelete, onCancelDelete)
+                DeleteStrip(target.title.ifBlank { target.id }, "Delete this conversation?", "Delete conversation", onConfirmDelete, onCancelDelete)
+                Hairline()
+            }
+            roomToDelete?.let { target ->
+                DeleteStrip(target.title, "Delete this room?", "Delete room",
+                    { onDeleteRoom(target); roomToDelete = null }, { roomToDelete = null }, tagSuffix = ".room")
                 Hairline()
             }
             if (sessions.isNotEmpty() && !error.isNullOrBlank()) {
@@ -252,13 +260,14 @@ fun ThreadsScreen(
                 )
                 return@Column
             }
-            val rail = railItems(filtered, sort, nowMs)
+            val is24Hour = app.hermes.companion.design.rememberIs24Hour()
+            val rail = railItems(filtered, sort, nowMs, is24Hour)
             // Creation lives in the toolbar, leaving the complete list viewport unobstructed; refresh is a pull.
             RefreshableRail(loading, onRefresh, Modifier.weight(1f)) {
             LazyColumn(modifier = Modifier.fillMaxSize().testTag("threads.rail"),
                 contentPadding = PaddingValues(bottom = CompanionSpace.Page)) {
                 if (showRooms) item(key = "room-list") {
-                    RoomsSection(rooms, roomsLoading, roomsError, unreadRooms, nowMs, onOpenRoom, onDeleteRoom)
+                    RoomsSection(rooms, roomsLoading, roomsError, unreadRooms, nowMs, onOpenRoom) { roomToDelete = it }
                 }
                 if (filtered.isEmpty() && !loading) item(key = "empty-chats") {
                     if (sessions.isEmpty() && !error.isNullOrBlank()) {
@@ -331,7 +340,7 @@ internal sealed class RailItem {
  * Group headers (Today / Yesterday / This week / month / year) are emitted when the bucket changes,
  * so they are only ever contiguous because the input is already sorted on that same key.
  */
-internal fun railItems(sessions: List<SessionRef>, sort: ThreadSort, nowMs: Long): List<RailItem> {
+internal fun railItems(sessions: List<SessionRef>, sort: ThreadSort, nowMs: Long, is24Hour: Boolean? = null): List<RailItem> {
     val out = ArrayList<RailItem>(sessions.size + 8)
     var lastGroup: String? = null
     for (session in sessions) {
@@ -343,7 +352,7 @@ internal fun railItems(sessions: List<SessionRef>, sort: ThreadSort, nowMs: Long
                 lastGroup = group
             }
         }
-        out += RailItem.Thread(session, ThreadTime.relative(key, nowMs))
+        out += RailItem.Thread(session, ThreadTime.relative(key, nowMs, is24Hour = is24Hour))
     }
     return out
 }
@@ -556,7 +565,7 @@ private fun RoomsSection(
     unread: Set<String>,
     nowMs: Long,
     onOpen: (RoomRef) -> Unit,
-    onDelete: (RoomRef) -> Unit,
+    onDeleteRequest: (RoomRef) -> Unit,
 ) {
     Column(Modifier.testTag("threads.rooms")) {
         SectionLabel("Rooms")
@@ -574,14 +583,16 @@ private fun RoomsSection(
         }
         val line = CompanionColor.Line
         val largeText = LocalDensity.current.fontScale >= 1.3f
+        val is24Hour = app.hermes.companion.design.rememberIs24Hour()
         rooms.forEachIndexed { index, room ->
             val isUnread = room.id in unread
+            var actionsOpen by remember(room.id) { mutableStateOf(false) }
             val state = when {
                 room.busy -> "Live"
                 room.state == "paused" -> "Paused"
                 else -> ""
             }
-            val stamp = listOf(state, ThreadTime.relative(room.updatedAtEpochMs, nowMs)).filter { it.isNotBlank() }.joinToString(" · ")
+            val stamp = listOf(state, ThreadTime.relative(room.updatedAtEpochMs, nowMs, is24Hour = is24Hour)).filter { it.isNotBlank() }.joinToString(" · ")
             // Same shape as a chat row: group avatar, title, one preview line, time and unread at the trailing edge.
             Row(
                 modifier = Modifier
@@ -589,7 +600,7 @@ private fun RoomsSection(
                     .heightIn(min = 72.dp)
                     .drawBehind { if (index > 0) drawLine(line, Offset(72.dp.toPx(), 0f), Offset(size.width, 0f), 1.dp.toPx()) }
                     .semantics { stateDescription = listOfNotNull(if (isUnread) "Unread" else null, if (room.busy) "Agent speaking" else room.state).joinToString(", ") }
-                    .combinedClickable(role = Role.Button, onClick = { onOpen(room) }, onLongClickLabel = "Delete room", onLongClick = { onDelete(room) })
+                    .combinedClickable(role = Role.Button, onClick = { onOpen(room) }, onLongClickLabel = "Room actions", onLongClick = { actionsOpen = true })
                     .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Md)
                     .testTag("threads.room.${room.id}"),
                 verticalAlignment = Alignment.Top,
@@ -627,6 +638,11 @@ private fun RoomsSection(
                     }
                     if (isUnread) UnreadCount(Modifier.testTag("threads.room.unread.${room.id}"))
                 }
+                // The same actions menu as chat rows: long-press asks first, nothing is deleted here.
+                DropdownMenu(actionsOpen, { actionsOpen = false }, containerColor = CompanionColor.VoidElevated) {
+                    DropdownMenuItem(text = { Text("Delete room", color = CompanionColor.Danger) },
+                        onClick = { actionsOpen = false; onDeleteRequest(room) }, modifier = Modifier.testTag("threads.room.delete.request.${room.id}"))
+                }
             }
         }
     }
@@ -634,14 +650,16 @@ private fun RoomsSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DeleteStrip(session: SessionRef, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    val title = session.title.ifBlank { session.id }
-    GroupSurface(Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm).testTag("threads.delete"), padded = true) {
-        Text("Delete this conversation?", style = CompanionType.RowTitle, color = CompanionColor.Warn)
+private fun DeleteStrip(
+    title: String, question: String, confirmLabel: String,
+    onConfirm: () -> Unit, onCancel: () -> Unit, tagSuffix: String = "",
+) {
+    GroupSurface(Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm).testTag("threads.delete$tagSuffix"), padded = true) {
+        Text(question, style = CompanionType.RowTitle, color = CompanionColor.Warn)
         Text(title, style = CompanionType.Body, color = CompanionColor.Text)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
-            ActionButton("Cancel", onCancel, modifier = Modifier.testTag("threads.delete.cancel"))
-            ActionButton("Delete conversation", onConfirm, kind = ActionKind.DANGER, modifier = Modifier.testTag("threads.delete.confirm"))
+            ActionButton("Cancel", onCancel, modifier = Modifier.testTag("threads.delete.cancel$tagSuffix"))
+            ActionButton(confirmLabel, onConfirm, kind = ActionKind.DANGER, modifier = Modifier.testTag("threads.delete.confirm$tagSuffix"))
         }
     }
 }

@@ -8,7 +8,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeDown
-import app.hermes.companion.domain.ThreadTime
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -59,6 +58,40 @@ class ThreadsScreenRenderTest {
         rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.failed"))
         rule.onNodeWithTag("fetch.retry").assertIsDisplayed().performClick()
         assertEquals(1, retries)
+    }
+
+    @Test fun roomLongPressAsksBeforeDeletingAndCancelKeepsTheRoom() {
+        val room = app.hermes.companion.model.RoomRef("room-1", "Launch team")
+        var deleted: app.hermes.companion.model.RoomRef? = null
+        var opened = 0
+        rule.setContent { CompanionTheme { ThreadsScreen(sessions = rows, rooms = listOf(room), nowMs = now,
+            onOpenRoom = { opened++ }, onDeleteRoom = { deleted = it }) } }
+        // Long-press shows the actions menu only; nothing is deleted and the room is not opened.
+        longPress("threads.room.${room.id}")
+        assertEquals(null, deleted); assertEquals(0, opened)
+        rule.onNodeWithTag("threads.room.delete.request.${room.id}").assertIsDisplayed().performClick()
+        // Choosing Delete room asks first.
+        assertEquals(null, deleted)
+        rule.onNodeWithTag("threads.delete.room").assertIsDisplayed()
+        rule.onNodeWithText("Delete this room?").assertIsDisplayed()
+        // Cancel keeps the room and clears the question.
+        rule.onNodeWithTag("threads.delete.cancel.room").performClick()
+        assertEquals(null, deleted)
+        rule.onNodeWithTag("threads.delete.room").assertDoesNotExist()
+        rule.onNodeWithTag("threads.room.${room.id}").assertIsDisplayed()
+        // Asking again and confirming deletes exactly that room.
+        longPress("threads.room.${room.id}")
+        rule.onNodeWithTag("threads.room.delete.request.${room.id}").performClick()
+        rule.onNodeWithTag("threads.delete.confirm.room").performClick()
+        assertEquals(room, deleted)
+        rule.onNodeWithTag("threads.delete.room").assertDoesNotExist()
+    }
+
+    @Test fun roomActionsAreLabelledForTalkBack() {
+        val room = app.hermes.companion.model.RoomRef("room-1", "Launch team")
+        rule.setContent { CompanionTheme { ThreadsScreen(sessions = rows, rooms = listOf(room), nowMs = now) } }
+        rule.onNodeWithTag("threads.room.${room.id}")
+            .assert(SemanticsMatcher("long-press labelled Room actions") { it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "Room actions" })
     }
 
     @Test fun manyRoomsDoNotPushTheConversationListOutsideItsViewport() {
@@ -259,6 +292,17 @@ class ThreadsScreenRenderTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
+    // Stamps depend on the zone and locale, so pin both (and restore them) for every test.
+    private var savedZone: java.util.TimeZone? = null
+    private var savedLocale: java.util.Locale? = null
+    @org.junit.Before fun pinZoneAndLocale() {
+        savedZone = java.util.TimeZone.getDefault(); savedLocale = java.util.Locale.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC")); java.util.Locale.setDefault(java.util.Locale.US)
+    }
+    @org.junit.After fun restoreZoneAndLocale() {
+        savedZone?.let(java.util.TimeZone::setDefault); savedLocale?.let(java.util.Locale::setDefault)
+    }
+
     private val minute = 60_000L
     private val hour = 3_600_000L
     private val day = 24 * hour
@@ -312,8 +356,9 @@ class ThreadsScreenRenderTest {
         assertEquals(listOf("fresh", "busy", "old"), tagsWithPrefix("threads.row."))
         assertEquals(listOf("Today", "Yesterday", "This week"), tagsWithPrefix("threads.group."))
         // Today shows the clock time, earlier this week the weekday: never "1h" or an ISO date.
-        rule.onNodeWithTag("threads.time.fresh", useUnmergedTree = true).assertTextEquals(ThreadTime.relative(now - hour, now))
-        rule.onNodeWithTag("threads.time.busy", useUnmergedTree = true).assertTextEquals(ThreadTime.relative(now - day, now))
+        // now is Tue 2026-09-08 12:00 UTC; fresh is 11:00 today, busy was created Mon 11:00.
+        rule.onNodeWithTag("threads.time.fresh", useUnmergedTree = true).assertTextEquals("11:00 AM")
+        rule.onNodeWithTag("threads.time.busy", useUnmergedTree = true).assertTextEquals("Mon")
         rule.onNodeWithTag("threads.meta.old", useUnmergedTree = true).assertTextEquals("3 msgs · telegram")
         assertEquals(3, tagsWithPrefix("threads.row.").size)
         rule.onNodeWithTag("threads.sort.menu").performClick()
@@ -327,7 +372,7 @@ class ThreadsScreenRenderTest {
             CompanionTheme { ThreadsScreen(sessions = sorted, sort = ThreadSort.ACTIVE, nowMs = now) }
         }
         assertEquals(listOf("busy", "fresh", "old"), tagsWithPrefix("threads.row."))
-        rule.onNodeWithTag("threads.time.busy", useUnmergedTree = true).assertTextEquals(ThreadTime.relative(now - minute, now))
+        rule.onNodeWithTag("threads.time.busy", useUnmergedTree = true).assertTextEquals("11:59 AM")
         assertEquals(listOf("Today", "This week"), tagsWithPrefix("threads.group."))
     }
 
