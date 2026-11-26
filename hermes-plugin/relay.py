@@ -52,7 +52,12 @@ except ImportError:  # script/tests on sys.path
     from terminal_pty import PtySession, execute_quick_command
     from tickets import ALLOWLIST, PROTOCOL, TICKET_PREFIX, TicketError, TicketStore, parse_subprotocols
 
-SERVER_FEATURES = ["passive_notification_stream_v1", "notification_delivery_ack_v1"]
+SERVER_FEATURES = [
+    "passive_notification_stream_v1",
+    "notification_delivery_ack_v1",
+    "passive_transcript_stream_v1",
+    "transcript_delivery_ack_v1",
+]
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -263,6 +268,12 @@ class RelayState:
         self.notif_rings: dict[str, list[dict]] = {}
         self.notif_ring_cap = 100
         self.injected_notif_keys: set[str] = set()
+        # Per-device passive on-device transcript ring. Never wakes an agent or injects chat.
+        self.transcript_deliveries: dict[tuple[str, str, str], tuple[float, str]] = {}
+        self.transcript_delivery_ttl = 73 * 3600.0
+        self.transcript_delivery_cap = 4096
+        self.transcript_rings: dict[str, list[dict]] = {}
+        self.transcript_ring_cap = 200
         # Agent rooms (P21). Upstream is bound in make_server; unavailable in standalone mode.
         self.rooms = rooms or RoomStore()
         self.room_events = RoomEvents()
@@ -588,6 +599,122 @@ class RelayState:
             rows = [r for r in rows if int(r.get("ts_ms") or 0) > since]
         return rows[-limit:]
 
+    def push_transcript(self, device_id: str, event: dict) -> str:
+        if not device_id or not isinstance(event, dict):
+            return "invalid_event"
+        with self.lock:
+            if self.live_meta.get(device_id, {}).get("privacy_active"):
+                return "privacy_active"
+        tr = event.get("transcript")
+        tr = tr if isinstance(tr, dict) else {}
+        if type(tr.get("passive")) is not bool or tr.get("passive") is not True:
+            return "invalid_event"
+        try:
+            delivery_id = str(uuid.UUID(str(tr.get("delivery_id") or "")))
+        except (ValueError, TypeError, AttributeError):
+            return "invalid_event"
+        detail_level = str(tr.get("detail_level") or "metadata_only")
+        if detail_level not in ("metadata_only", "full_transcript"):
+            return "invalid_event"
+        tr_clean = dict(tr)
+        tr_clean["delivery_id"] = delivery_id
+        tr_clean["detail_level"] = detail_level
+        if detail_level != "full_transcript":
+            tr_clean["text"] = ""
+            tr_clean["segments"] = []
+        clean_event = dict(event, transcript=tr_clean, content_trust="untrusted")
+        delivery_key = (device_id, str(event.get("profile") or ""), delivery_id)
+        fingerprint = hashlib.sha256(
+            json.dumps(clean_event, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        with self.lock:
+            if self.live_meta.get(device_id, {}).get("privacy_active"):
+                return "privacy_active"
+            now = time.monotonic()
+            self.transcript_deliveries = {k: v for k, v in self.transcript_deliveries.items() if v[0] > now}
+            prior = self.transcript_deliveries.get(delivery_key)
+            if prior is not None:
+                return "duplicate" if prior[1] == fingerprint else "delivery_id_conflict"
+            if len(self.transcript_deliveries) >= self.transcript_delivery_cap:
+                return "dedupe_capacity"
+            self.transcript_deliveries[delivery_key] = (now + self.transcript_delivery_ttl, fingerprint)
+            ring = self.transcript_rings.setdefault(device_id, [])
+            if clean_event in ring:
+                return "duplicate"
+            ring.append(clean_event)
+            overflow = len(ring) - self.transcript_ring_cap
+            if overflow > 0:
+                del ring[0:overflow]
+            meta = self.live_meta.setdefault(device_id, {})
+            meta["transcripts_stream"] = True
+            meta["last_transcript_ts"] = clean_event.get("ts_ms") or clean_event.get("ts")
+        return "accepted"
+
+    def list_transcripts(
+        self,
+        device_id: str | None = None,
+        limit: int = 50,
+        since_ms: int | None = None,
+        profile: str | None = None,
+        source: str | None = None,
+    ) -> list[dict]:
+        limit = max(1, min(int(limit or 50), 200))
+        profile_filter = (profile or "").strip() or None
+        source_filter = (source or "").strip() or None
+        with self.lock:
+            if device_id:
+                rows = [] if self.live_meta.get(device_id, {}).get("privacy_active") else list(self.transcript_rings.get(device_id, []))
+            else:
+                rows = []
+                for did, ring in self.transcript_rings.items():
+                    if self.live_meta.get(did, {}).get("privacy_active"):
+                        continue
+                    for row in ring:
+                        item = dict(row)
+                        item.setdefault("device_id", did)
+                        rows.append(item)
+                rows.sort(key=lambda r: int(r.get("ts_ms") or 0))
+        if profile_filter:
+            rows = [r for r in rows if str(r.get("profile") or "") == profile_filter]
+        if source_filter:
+            rows = [r for r in rows if str((r.get("transcript") or {}).get("source") or "") == source_filter]
+        if since_ms is not None:
+            try:
+                since = int(since_ms)
+            except (TypeError, ValueError):
+                since = 0
+            rows = [r for r in rows if int(r.get("ts_ms") or 0) > since]
+        return rows[-limit:]
+
+    def search_transcripts(
+        self,
+        query: str,
+        device_id: str | None = None,
+        limit: int = 20,
+        since_ms: int | None = None,
+        profile: str | None = None,
+        source: str | None = None,
+    ) -> list[dict]:
+        q = (query or "").strip().lower()
+        if not q:
+            return []
+        rows = self.list_transcripts(device_id=device_id, limit=200, since_ms=since_ms, profile=profile, source=source)
+        matches = []
+        for row in reversed(rows):
+            tr = row.get("transcript") or {}
+            hay_parts = [str(tr.get("text") or "")]
+            call_meta = tr.get("call_meta") or {}
+            if isinstance(call_meta, dict):
+                hay_parts.append(str(call_meta.get("contact_name") or ""))
+            for seg in tr.get("segments") or []:
+                if isinstance(seg, dict):
+                    hay_parts.extend([str(seg.get("text") or ""), str(seg.get("translated_text") or ""), str(seg.get("speaker") or "")])
+            if q in " ".join(hay_parts).lower():
+                matches.append(row)
+                if len(matches) >= max(1, min(int(limit or 20), 50)):
+                    break
+        return matches
+
     def mark_injected(self, key: str) -> bool:
         if not key:
             return False
@@ -655,6 +782,33 @@ class RelayState:
                         return
                     ack = {"type": "mobile.controller.event.ack", "delivery_id": delivery_id,
                            "accepted": result in ("accepted", "duplicate")}
+                    if not ack["accepted"]:
+                        ack["code"] = result
+                    return ack
+            elif lane_id and str(payload.get("event") or "") == "transcript":
+                tr = payload.get("transcript") if isinstance(payload.get("transcript"), dict) else {}
+                try:
+                    ts_ms = int(payload.get("ts_ms") or 0)
+                except (ValueError, TypeError, OverflowError):
+                    return
+                row = {
+                    "device_id": lane_id,
+                    "profile": str(payload.get("profile") or ""),
+                    "ts_ms": ts_ms,
+                    "event": "transcript",
+                    "transcript": dict(tr),
+                }
+                result = self.push_transcript(lane_id, row)
+                if tr.get("passive") is True:
+                    try:
+                        delivery_id = str(uuid.UUID(str(tr.get("delivery_id") or "")))
+                    except (ValueError, TypeError, AttributeError):
+                        return
+                    ack = {
+                        "type": "mobile.controller.event.ack",
+                        "delivery_id": delivery_id,
+                        "accepted": result in ("accepted", "duplicate"),
+                    }
                     if not ack["accepted"]:
                         ack["code"] = result
                     return ack
@@ -1113,6 +1267,29 @@ class CompanionHandler(BaseHTTPRequestHandler):
                 )
                 return self._json(
                     {"ok": True, "notifications": rows, "count": len(rows), "profile": profile}
+                )
+            if path == "/companion/device/transcripts" and self.command == "GET":
+                qs = parse_qs(urlparse(self.path).query)
+                device_id = (qs.get("device_id") or [""])[0].strip() or None
+                profile = (qs.get("profile") or [""])[0].strip() or None
+                source = (qs.get("source") or [""])[0].strip() or None
+                query = (qs.get("query") or [""])[0].strip() or None
+                try:
+                    limit = int((qs.get("limit") or ["50"])[0])
+                except ValueError:
+                    limit = 50
+                since_raw = (qs.get("since") or qs.get("since_ms") or [None])[0]
+                since_ms = int(since_raw) if since_raw not in (None, "") else None
+                if query:
+                    rows = self.state.search_transcripts(
+                        query, device_id=device_id, limit=limit, since_ms=since_ms, profile=profile, source=source
+                    )
+                else:
+                    rows = self.state.list_transcripts(
+                        device_id=device_id, limit=limit, since_ms=since_ms, profile=profile, source=source
+                    )
+                return self._json(
+                    {"ok": True, "transcripts": rows, "count": len(rows), "profile": profile}
                 )
             if path == "/companion/device/lanes" and self.command == "GET":
                 with self.state.lock:

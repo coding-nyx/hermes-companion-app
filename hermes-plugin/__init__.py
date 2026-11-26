@@ -31,6 +31,8 @@ try:
         ACCESSIBILITY_SERVICES, ACCESSIBILITY_SERVICE_SET, SECURE_SETTINGS, SECURE_SETTINGS_SET,
         AGENT_SCREEN_START, AGENT_SCREEN_STATUS, AGENT_SCREEN_STOP,
         TELEMETRY, GATE_GET, GATE_SET, SHELL, POWER_WAKE, KEYGUARD_DISMISS, SHIZUKU_CONNECT,
+        RECORDER_STATUS, TRANSCRIPTS_LIST, TRANSCRIPTS_SEARCH, TRANSCRIPTS_ACK,
+        RECORDER_CONTROL, RECORDER_CALL_SYNC, RECORDER_AUDIO_PULL,
     )
     from .tools import TOOLSET, _room_guard, armed_hint, bind_stores, make_handlers
     from .working_lease import WorkingLeaseManager
@@ -59,6 +61,8 @@ except ImportError:  # script/tests on sys.path
         ACCESSIBILITY_SERVICES, ACCESSIBILITY_SERVICE_SET, SECURE_SETTINGS, SECURE_SETTINGS_SET,
         AGENT_SCREEN_START, AGENT_SCREEN_STATUS, AGENT_SCREEN_STOP,
         TELEMETRY, GATE_GET, GATE_SET, SHELL, POWER_WAKE, KEYGUARD_DISMISS, SHIZUKU_CONNECT,
+        RECORDER_STATUS, TRANSCRIPTS_LIST, TRANSCRIPTS_SEARCH, TRANSCRIPTS_ACK,
+        RECORDER_CONTROL, RECORDER_CALL_SYNC, RECORDER_AUDIO_PULL,
     )
     from tools import TOOLSET, _room_guard, armed_hint, bind_stores, make_handlers
     from working_lease import WorkingLeaseManager
@@ -241,6 +245,11 @@ def _prompt(_info=None) -> str:
         "phone privacy shield. While privacy_active never try screenshots, clipboard, notifications, "
         "files or other reads. Only the operator can release privacy locally after hiding the value, "
         "then arm Hands again. "
+        "On-device transcripts & call recording (Sherpa-ONNX, Hands-owned): mobile_recorder_status, "
+        "mobile_transcripts_list, mobile_transcripts_search and mobile_transcripts_ack stay allowed while disarmed "
+        "only for the single locally pinned recipient client in Hands; mobile_recorder_control, "
+        "mobile_recorder_call_sync and mobile_recorder_audio_pull require ARMED. "
+        "The full Transcripts Viewer lives only in Hands; passive transcript deliveries never auto-wake or auto-inject. "
         "Status/devices/select/notifications, brightness reads and explicit standalone keep-awake "
         "stay allowed while disarmed; other control and personal-data reads "
         "(including phone files, clipboard, SMS, call log, contacts, calendar, location and app usage) "
@@ -294,6 +303,8 @@ def register(ctx):
         ACCESSIBILITY_SERVICES, ACCESSIBILITY_SERVICE_SET, SECURE_SETTINGS, SECURE_SETTINGS_SET,
         AGENT_SCREEN_START, AGENT_SCREEN_STATUS, AGENT_SCREEN_STOP,
         TELEMETRY, GATE_GET, GATE_SET, SHELL, POWER_WAKE, KEYGUARD_DISMISS, SHIZUKU_CONNECT,
+        RECORDER_STATUS, TRANSCRIPTS_LIST, TRANSCRIPTS_SEARCH, TRANSCRIPTS_ACK,
+        RECORDER_CONTROL, RECORDER_CALL_SYNC, RECORDER_AUDIO_PULL,
     ) if mobile_enabled else ():
         ctx.register_tool(
             name=schema["name"],

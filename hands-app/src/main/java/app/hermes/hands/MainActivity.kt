@@ -92,7 +92,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         permissions = HandsPermissionController(this, runtime)
-        requestedTab.value = if (intent.getStringExtra("hands_page") == "access") 2 else 0
+        requestedTab.value = when (intent.getStringExtra("hands_page")) {
+            "access" -> 2
+            "alerts" -> 3
+            else -> 0
+        }
         enableEdgeToEdge()
         setContent {
             val state by runtime.state.collectAsStateWithLifecycle()
@@ -121,6 +125,20 @@ class MainActivity : ComponentActivity() {
                             notification.launch(Manifest.permission.POST_NOTIFICATIONS) else startHost()
                     },
                     onStopService = { startService(Intent(this, HandsHostService::class.java).setAction(HandsHostService.STOP)) },
+                    onAlwaysOn = { enabled ->
+                        runtime.setAlwaysOn(enabled)
+                        if (enabled) {
+                            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                notification.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                startHost()
+                            }
+                            if (!HandsAlwaysOn.isBatteryUnrestricted(this)) {
+                                runtime.message("Always-on is enabled. Allow unrestricted battery so Android does not sleep Hands.")
+                            }
+                        }
+                    },
+                    onBatteryOptimization = { permissions.request("battery_unrestricted") },
                     onAllow = {
                         act {
                             if (!Settings.canDrawOverlays(this)) {
@@ -305,7 +323,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        requestedTab.value = if (intent.getStringExtra("hands_page") == "access") 2 else 0
+        requestedTab.value = when (intent.getStringExtra("hands_page")) {
+            "access" -> 2
+            "alerts" -> 3
+            else -> 0
+        }
     }
 
     override fun onDestroy() {
@@ -396,6 +418,8 @@ fun HandsScreen(
     onPrivateEntry: () -> Unit = {},
     initialTab: Int = 0,
     onAccessibilityToggle: (Boolean) -> Unit = { onAccessibility() },
+    onAlwaysOn: (Boolean) -> Unit = {},
+    onBatteryOptimization: () -> Unit = {},
 ) {
     var tab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var protectDraft by remember(state.protectedPackages) { mutableStateOf(state.protectedPackages.joinToString("\n")) }
@@ -423,8 +447,8 @@ fun HandsScreen(
                 .clipToBounds()
                 .testTag("hands.viewport")
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (tab == 0) {
                 HandsSection("Session") {
@@ -441,6 +465,38 @@ fun HandsScreen(
                         if (!state.serving) ActionButton("Start service", onStart, Modifier.testTag("hands.start"), ActionKind.PRIMARY)
                         if (state.armed) ActionButton("Stop control", onDisarm, Modifier.testTag("hands.disarm"), ActionKind.DANGER)
                         if (state.serving) ActionButton("Stop service", onStopService, Modifier.testTag("hands.stop.service"), kind = ActionKind.GHOST)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Always-on host", style = HandsType.Body)
+                            Text(
+                                "Auto-start after reboot or updates and recover if closed in the background.",
+                                style = HandsType.Caption,
+                            )
+                        }
+                        Switch(
+                            checked = state.alwaysOn,
+                            onCheckedChange = onAlwaysOn,
+                            modifier = Modifier.testTag("hands.always_on.toggle")
+                                .semantics { contentDescription = "Always-on host" },
+                        )
+                    }
+                    if (!state.batteryUnrestricted && (state.alwaysOn || state.serving)) {
+                        Text(
+                            "Battery optimization is restricting background reliability on this phone.",
+                            style = HandsType.Caption.copy(color = HandsTheme.colors.warning),
+                        )
+                        ActionButton(
+                            "Allow unrestricted battery",
+                            onBatteryOptimization,
+                            Modifier.testTag("hands.always_on.battery"),
+                            ActionKind.PRIMARY,
+                        )
+                    } else if (state.batteryUnrestricted) {
+                        ProtocolStatus("Background battery", "Unrestricted")
                     }
                 }
 

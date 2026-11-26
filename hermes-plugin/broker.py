@@ -110,6 +110,13 @@ ALLOWLIST = frozenset(
         "device.power.wake",
         "device.keyguard.dismiss",
         "device.shizuku.connect",
+        "device.recorder.status",
+        "device.recorder.transcripts.list",
+        "device.recorder.transcripts.search",
+        "device.recorder.transcripts.ack",
+        "device.recorder.control",
+        "device.recorder.call_sync",
+        "device.recorder.audio.pull",
     }
 )
 
@@ -191,6 +198,13 @@ L0_NO_A11Y = frozenset(
         "device.power.wake",
         "device.keyguard.dismiss",
         "device.shizuku.connect",
+        "device.recorder.status",
+        "device.recorder.transcripts.list",
+        "device.recorder.transcripts.search",
+        "device.recorder.transcripts.ack",
+        "device.recorder.control",
+        "device.recorder.call_sync",
+        "device.recorder.audio.pull",
     }
 )
 
@@ -226,6 +240,10 @@ L0_PASSIVE = frozenset(
         "device.power.wake",
         "device.keyguard.dismiss",
         "device.shizuku.connect",
+        "device.recorder.status",
+        "device.recorder.transcripts.list",
+        "device.recorder.transcripts.search",
+        "device.recorder.transcripts.ack",
     }
 )
 

@@ -63,6 +63,7 @@ class StreamingHostSpeechOutput(
         val textDone = finishedText
         val next = scope.launch(dispatcher, start = CoroutineStart.LAZY) {
             var opened: NativeSpeechStream? = null
+            var audioCommitted = false
             try {
                 if (finishing && text.allText().isBlank()) {
                     if (generation.get() == epoch) { job = null; callbacks.onCompleted() }
@@ -71,11 +72,13 @@ class StreamingHostSpeechOutput(
                 opened = withTimeout(openTimeoutMs) { transport.openSpeechStream() }
                 if (generation.get() != epoch) return@launch
                 stream = opened
-                converse(opened, epoch, textDone)
+                converse(opened, epoch, textDone) { audioCommitted = true }
                 if (generation.get() == epoch) { job = null; callbacks.onCompleted() }
             } catch (error: CancellationException) {
                 if (error is TimeoutCancellationException && generation.get() == epoch) {
-                    job = null; pcm.stop(); callbacks.onError("Host streaming speech timed out")
+                    job = null; pcm.stop()
+                    if (audioCommitted) callbacks.onError("Speech playback timed out")
+                    else callbacks.onHostUnavailable(hostSpeechProblem(error))
                 } else throw error
             } catch (error: Exception) {
                 if (generation.get() == epoch) {
@@ -83,7 +86,14 @@ class StreamingHostSpeechOutput(
                     val code = (error as? DashboardException)?.code ?: error.javaClass.simpleName +
                         (location?.let { "@${it.fileName}:${it.lineNumber}" } ?: "")
                     runCatching { onFailureCode(code) }
-                    job = null; pcm.stop(); callbacks.onError("Host streaming speech failed. Check voice settings and connection.")
+                    job = null; pcm.stop()
+                    when {
+                        audioCommitted -> callbacks.onError("Host streaming speech failed during playback")
+                        error is HostUnavailable -> callbacks.onHostUnavailable(error.problem)
+                        error is DashboardException || error is java.io.IOException ->
+                            callbacks.onHostUnavailable(hostSpeechProblem(error))
+                        else -> callbacks.onError("Host streaming speech failed")
+                    }
                 }
             } finally {
                 opened?.stop()
@@ -94,7 +104,10 @@ class StreamingHostSpeechOutput(
         next.start()
     }
 
-    private suspend fun converse(socket: NativeSpeechStream, epoch: Long, textDone: Deferred<Unit>) = coroutineScope {
+    private class HostUnavailable(val problem: String) : RuntimeException(problem)
+
+    private suspend fun converse(socket: NativeSpeechStream, epoch: Long, textDone: Deferred<Unit>,
+        commitAudio: () -> Unit) = coroutineScope {
         var receivedPcm = false
         var formatStarted = false
         var finishSent = false
@@ -155,7 +168,8 @@ class StreamingHostSpeechOutput(
                     is SpeechStreamEvent.Pcm -> {
                         try {
                             check(formatStarted && !ended && !fallback)
-                            receivedPcm = true // Receiving, rather than playing, commits the no-replay boundary.
+                            receivedPcm = true
+                            commitAudio() // Receiving, rather than playing, commits the no-replay boundary.
                             firstAudio?.cancel()
                             pcm.enqueue(event.bytes)
                         } finally { event.bytes.fill(0) }
@@ -178,7 +192,7 @@ class StreamingHostSpeechOutput(
                 handlingFrame = false
                 if (!ended && !fallback) resetIdleTimer()
             }
-            check(ended) { "Host speech stream ended without a terminal response" }
+            if (!ended) throw DashboardException("speech_stream_closed", "Host speech stream ended without a terminal response")
         } finally { sender.cancel(); firstAudio?.cancel(); idleTimer?.cancel() }
     }
 
@@ -187,7 +201,8 @@ class StreamingHostSpeechOutput(
         val output = HostSpeechOutput(this, transport, fallbackPlayer, SpeechCallbacks(
             { if (generation.get() == epoch) callbacks.onStart() },
             { done.complete(Unit) },
-            { done.completeExceptionally(IllegalStateException(it)) }), dispatcher)
+            { done.completeExceptionally(IllegalStateException(it)) },
+            { done.completeExceptionally(HostUnavailable(it)) }), dispatcher)
         fallbackOutput = output
         try {
             output.feedToken(text.allText()); output.finishFeed()

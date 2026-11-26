@@ -33,6 +33,8 @@ data class SpeechCallbacks(
     val onStart: () -> Unit,
     val onCompleted: () -> Unit,
     val onError: (String) -> Unit,
+    /** Host output failed before any audio was handed to playback. */
+    val onHostUnavailable: (String) -> Unit = onError,
 )
 
 /** One voice conversation owns focus and routing until it ends. */

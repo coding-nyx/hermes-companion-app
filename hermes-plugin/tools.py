@@ -316,6 +316,66 @@ def _notifications_via_http(
     }
 
 
+def _transcripts_via_http(
+    *,
+    device_id: str | None = None,
+    limit: int | str | None = 20,
+    since_ms: int | str | None = None,
+    profile: str | None = None,
+    source: str | None = None,
+    query: str | None = None,
+) -> dict:
+    """Fetch passive transcript ring from the standalone companion relay (default :9120)."""
+    import os
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    base = (os.environ.get("HERMES_COMPANION_RELAY_URL") or "http://127.0.0.1:9120").rstrip("/")
+    qs: dict[str, str] = {"limit": str(int(limit or 20))}
+    if device_id:
+        qs["device_id"] = str(device_id)
+    if profile:
+        qs["profile"] = str(profile)
+    if source:
+        qs["source"] = str(source)
+    if query:
+        qs["query"] = str(query)
+    if since_ms not in (None, ""):
+        qs["since_ms"] = str(int(since_ms))
+    url = f"{base}/companion/device/transcripts?{urllib.parse.urlencode(qs)}"
+    try:
+        with urllib.request.urlopen(url, timeout=8) as resp:
+            payload = json.loads(resp.read().decode() or "{}")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode() if hasattr(exc, "read") else ""
+        try:
+            body = json.loads(raw) if raw else {}
+        except json.JSONDecodeError:
+            body = {}
+        err = body.get("error") if isinstance(body, dict) else None
+        if isinstance(err, dict):
+            raise BrokerError(str(err.get("code") or "http_error"), str(err.get("message") or exc.reason)) from exc
+        raise BrokerError("no_device", f"relay http {exc.code}: {exc.reason}") from exc
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", None) or str(exc)
+        raise BrokerError("no_device", f"relay unavailable ({reason})") from exc
+    if not isinstance(payload, dict) or not payload.get("ok", True):
+        err = (payload or {}).get("error") if isinstance(payload, dict) else None
+        if isinstance(err, dict):
+            raise BrokerError(str(err.get("code") or "relay_error"), str(err.get("message") or "relay error"))
+        raise BrokerError("no_device", "relay unavailable")
+    rows = payload.get("transcripts") or []
+    return {
+        "ok": True,
+        "device_id": device_id or payload.get("device_id"),
+        "profile": profile or payload.get("profile"),
+        "transcripts": rows,
+        "count": int(payload.get("count") if payload.get("count") is not None else len(rows)),
+        "source": "http",
+    }
+
+
 _GUARD_CACHE: dict = {"at": 0.0, "value": None}
 
 
@@ -1107,6 +1167,134 @@ def make_handlers(broker: Broker, working_lease=None):
         del kwargs
         return _dispatch("device.torch", params)
 
+    def mobile_recorder_status(params, **kwargs):
+        del kwargs
+        return _dispatch("device.recorder.status", params)
+
+    def mobile_transcripts_list(params, **kwargs):
+        del kwargs
+        try:
+            _room_guard()
+        except BrokerError as guard_err:
+            return _err(guard_err)
+        args = _with_device(params)
+        if "after_cursor" in args or broker.device is None:
+            if "after_cursor" in args:
+                return _dispatch("device.recorder.transcripts.list", params)
+        state = _relay_state
+        pairing = _pairing_store
+        device_id = None
+        hint = args.get("device")
+        if hint and pairing is not None:
+            try:
+                device_id = pairing.resolve(str(hint)).device_id
+            except Exception:
+                device_id = str(hint)
+        elif pairing is not None and pairing.default_device_id:
+            device_id = pairing.default_device_id
+        elif state is not None:
+            with state.lock:
+                ids = list(state.lanes) or list(getattr(state, "transcript_rings", {}))
+            if len(ids) == 1:
+                device_id = ids[0]
+        limit = args.get("limit", 20)
+        since = args.get("since_ms")
+        profile = str(args.get("profile") or "").strip() or None
+        source = str(args.get("source") or "").strip() or None
+        if "after_cursor" not in args:
+            if state is not None:
+                rows = state.list_transcripts(
+                    device_id=device_id, limit=limit, since_ms=since, profile=profile, source=source
+                )
+                if rows or broker.device is None:
+                    return _dump(
+                        {
+                            "ok": True,
+                            "device_id": device_id,
+                            "profile": profile,
+                            "transcripts": rows,
+                            "count": len(rows),
+                            "source": "inprocess",
+                        }
+                    )
+            else:
+                try:
+                    via_http = _transcripts_via_http(
+                        device_id=device_id, limit=limit, since_ms=since, profile=profile, source=source
+                    )
+                    if via_http.get("transcripts") or broker.device is None:
+                        return _dump(via_http)
+                except BrokerError:
+                    pass
+        return _dispatch("device.recorder.transcripts.list", params)
+
+    def mobile_transcripts_search(params, **kwargs):
+        del kwargs
+        try:
+            _room_guard()
+        except BrokerError as guard_err:
+            return _err(guard_err)
+        args = _with_device(params)
+        query = str(args.get("query") or "").strip()
+        if not query:
+            return _err(BrokerError("missing_args", "query required"))
+        if broker.device is not None:
+            try:
+                return _dump({"ok": True, "result": broker.dispatch("device.recorder.transcripts.search", args)})
+            except BrokerError as exc:
+                if exc.code not in ("lane_down", "no_device"):
+                    return _err(exc)
+        state = _relay_state
+        if state is not None:
+            rows = state.search_transcripts(
+                query,
+                device_id=args.get("_device"),
+                limit=args.get("limit", 20),
+                since_ms=args.get("since_ms"),
+                profile=str(args.get("profile") or "").strip() or None,
+                source=str(args.get("source") or "").strip() or None,
+            )
+            return _dump({"ok": True, "matches": rows, "count": len(rows), "source": "inprocess"})
+        try:
+            return _dump(
+                _transcripts_via_http(
+                    device_id=args.get("_device"),
+                    limit=args.get("limit", 20),
+                    since_ms=args.get("since_ms"),
+                    profile=str(args.get("profile") or "").strip() or None,
+                    source=str(args.get("source") or "").strip() or None,
+                    query=query,
+                )
+            )
+        except BrokerError as exc:
+            return _err(exc)
+
+    def mobile_transcripts_ack(params, **kwargs):
+        del kwargs
+        try:
+            _room_guard()
+        except BrokerError as guard_err:
+            return _err(guard_err)
+        args = _with_device(params)
+        if not isinstance(args.get("delivery_ids"), list) or not args["delivery_ids"]:
+            return _err(BrokerError("missing_args", "delivery_ids list required"))
+        try:
+            return _dump({"ok": True, "result": broker.dispatch("device.recorder.transcripts.ack", args)})
+        except BrokerError as extra:
+            return _err(extra)
+
+    def mobile_recorder_control(params, **kwargs):
+        del kwargs
+        return _dispatch("device.recorder.control", params, need=("action",))
+
+    def mobile_recorder_call_sync(params, **kwargs):
+        del kwargs
+        return _dispatch("device.recorder.call_sync", params)
+
+    def mobile_recorder_audio_pull(params, **kwargs):
+        del kwargs
+        return _dispatch("device.recorder.audio.pull", params, need=("recording_id",))
+
     def mobile_calendar_list(params, **kwargs):
         del kwargs
         return _dispatch("device.calendar.list", params)
@@ -1433,6 +1621,14 @@ def make_handlers(broker: Broker, working_lease=None):
         "mobile_app_install": mobile_app_install,
         "mobile_app_uninstall": mobile_app_uninstall,
         "mobile_torch": mobile_torch,
+        # Recorder & on-device transcripts.
+        "mobile_recorder_status": mobile_recorder_status,
+        "mobile_transcripts_list": mobile_transcripts_list,
+        "mobile_transcripts_search": mobile_transcripts_search,
+        "mobile_transcripts_ack": mobile_transcripts_ack,
+        "mobile_recorder_control": mobile_recorder_control,
+        "mobile_recorder_call_sync": mobile_recorder_call_sync,
+        "mobile_recorder_audio_pull": mobile_recorder_audio_pull,
         "mobile_calendar_list": mobile_calendar_list,
         "mobile_location_last": mobile_location_last,
         "mobile_battery": mobile_battery,

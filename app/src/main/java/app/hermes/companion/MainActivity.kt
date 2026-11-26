@@ -109,6 +109,13 @@ class MainActivity : FragmentActivity() {
                     if (launch == null) vm.noteError("Hands is not installed.")
                     else runCatching { startActivity(launch) }.onFailure { vm.noteError("Could not open Hands.") }
                 }
+                val openHandsRecorder: () -> Unit = {
+                    val launch = packageManager.getLaunchIntentForPackage("app.hermes.hands")
+                    if (launch == null) vm.noteError("Hands is not installed.")
+                    else runCatching {
+                        startActivity(launch.putExtra("hands_page", "recorder"))
+                    }.onFailure { vm.noteError("Could not open Hands.") }
+                }
                 val state by vm.state.collectAsStateWithLifecycle()
                 fun isHandsInstalled() = packageManager.getLaunchIntentForPackage("app.hermes.hands") != null
                 var handsInstalled by remember { mutableStateOf(isHandsInstalled()) }
@@ -444,6 +451,7 @@ class MainActivity : FragmentActivity() {
                     },
                     onDisconnectHands = { app.deviceNode.disconnectExternalHands() },
                     onOpenHands = openHands,
+                    onOpenHandsRecorder = openHandsRecorder,
                     handsInstalled = handsInstalled,
                     onCheckHandsInstalled = {
                         handsInstalled = isHandsInstalled()
@@ -464,6 +472,9 @@ class MainActivity : FragmentActivity() {
                     onSetStreamRetention = vm::setNotifStreamRetention,
                     onPickStreamOrigin = vm::setNotifStreamOrigin,
                     onPickStreamProfile = vm::setNotifStreamProfile,
+                    onToggleTranscriptStream = vm::toggleTranscriptStream,
+                    onPickTranscriptOrigin = vm::setTranscriptStreamOrigin,
+                    onPickTranscriptProfile = vm::setTranscriptStreamProfile,
                     onEnableNotify = {
                         if (Build.VERSION.SDK_INT >= 33) {
                             pendingPermissionAction = {

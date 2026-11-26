@@ -44,4 +44,5 @@ include(":core-backend")
 // Agent-neutral phone controller; Companion is an optional client.
 include(":hands-engine")
 include(":hands-client")
+include(":hands-recorder")
 include(":hands-app")

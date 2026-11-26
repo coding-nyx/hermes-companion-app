@@ -195,8 +195,9 @@ class PassiveStreamTests(unittest.TestCase):
         handler.end_headers = lambda: None
         with patch("relay.parse_subprotocols", return_value=(True, "ticket")), patch("relay._ws_recv", return_value=None):
             handler._device_ws()
-        self.assertIn(b'"server_features": ["passive_notification_stream_v1", "notification_delivery_ack_v1"]', handler.wfile.getvalue())
-        self.assertEqual(SERVER_FEATURES, ["passive_notification_stream_v1", "notification_delivery_ack_v1"])
+        self.assertIn(b'"passive_notification_stream_v1"', handler.wfile.getvalue())
+        self.assertIn(b'"notification_delivery_ack_v1"', handler.wfile.getvalue())
+        self.assertTrue({"passive_notification_stream_v1", "notification_delivery_ack_v1"}.issubset(set(SERVER_FEATURES)))
 
 
 if __name__ == "__main__":

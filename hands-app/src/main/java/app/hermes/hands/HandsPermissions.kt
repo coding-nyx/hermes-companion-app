@@ -13,9 +13,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import app.hermes.companion.device.DirectToolbox
-import app.hermes.companion.device.CompanionAccessibilityService
 import app.hermes.companion.device.AccessibilitySettingsToggle
+import app.hermes.companion.device.BatteryBackgroundPolicy
+import app.hermes.companion.device.CompanionAccessibilityService
+import app.hermes.companion.device.DirectToolbox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +65,9 @@ object MobilePermissions {
                 granted(Manifest.permission.WRITE_SECURE_SETTINGS), true),
             HandsPermission("service_notifications", "Hands notifications", "Keep the foreground-service status and Stop actions visible.",
                 context.getSystemService(NotificationManager::class.java).areNotificationsEnabled(), true),
+            HandsPermission("battery_unrestricted", "Unrestricted battery",
+                "Prevent Android and Samsung Device Care from stopping Hands in the background.",
+                BatteryBackgroundPolicy.status(context).ignoringBatteryOptimizations, true),
         )
     }
     fun json(context: Context) = JSONObject().also { out -> states(context).forEach { out.put(it.id, it.granted) } }
@@ -82,6 +86,7 @@ object MobilePermissions {
         "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
         "overlay" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
         "service_notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        "battery_unrestricted" -> BatteryBackgroundPolicy.requestIntent(context)
         else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
     }
 }

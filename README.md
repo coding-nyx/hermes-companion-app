@@ -62,12 +62,16 @@ Mobile control is executed by the standalone **Hands** application (`app.hermes.
    ```
    *What this enables*: With `WRITE_SECURE_SETTINGS` granted, an armed agent can automatically enable/restore Hands Accessibility when needed without kicking the user out to system Settings, and can control supported system secure settings (e.g. `display_inversion`, hardware keyboard visibility).
 
-3. **Pairing with an Agent**:
+3. **Pairing with an Agent & Always-On Host**:
    - Open Hands on the phone and tap **Start service** (LAN / Tailscale encrypted access starts automatically by default on port `8766`).
+   - Optionally enable **Always-on host** on the **Control** tab and tap **Allow unrestricted battery** so Android/OEM sleep policies do not stop Hands, and so `HandsHostService` recovers cleanly across reboots and app updates (never auto-arming screen control).
    - Go to **Clients**, then tap **Pair remote agent**.
    - Tap **Share to agent** (or **Copy instruction**) to share the connection payload (endpoint, SHA-256 TLS fingerprint, and 8-digit one-time code) with your agent.
    - When the agent sends `POST /v1/pair`, the phone displays an explicit in-app confirmation modal (*"Allow [Agent] to connect? Request from [IP]"*).
    - Tap **Approve agent** to grant the agent its revocable bearer token and full tool access.
+
+4. **Standalone `:hands-recorder` module (currently disabled)**:
+   - On-device audio/call recording and Sherpa-ONNX offline transcription live in the standalone [`hands-recorder`](hands-recorder/README.md) library module (`settings.gradle.kts`). It is currently detached from `:hands-app` compilation and disabled (`device.recorder.*` returns `recorder_disabled`) while Hands stays focused on lightweight core device control (`~32 MB` debug APK).
 
 **New** reserves a host session; Hermes persists its conversation when the first message arrives. Tap the chat title for rename, pin, archive and branch. A running turn offers **Steer** with text or **Interrupt** with an empty draft. Delivery labels distinguish queued, sending, sent, failed and uncertain input: **Sent** means acknowledged by Hermes, **Retry** follows an explicit rejection, and **Check** reads history without automatically resubmitting an uncertain send.
 
@@ -129,6 +133,9 @@ Feature modules cover connect, threads, chat, profiles, gateway and device UI. S
 ## Documentation
 
 - [Desk Companion V1](desk-app/README.md) — separate Android 16+ tablet app with Hermes, native ChatGPT OAuth, native Grok through a private host OAuth broker, and swappable speech.
+- [Hands Recorder standalone module](hands-recorder/README.md) — decoupled Sherpa-ONNX offline recorder, call linker, and transcript store (currently not compiled with apps).
+- [Background connection & Hands Always-On](docs/protocol/background-connection.md) — `StayConnectedService`, `HandsAlwaysOn`, battery exemption, and boot recovery.
+- [Hands architecture & protocol](docs/protocol/hermes-hands.md) and [Hands HTTP API](docs/protocol/hands-http-api.md)
 
 - [Plugin implementation and setup](hermes-plugin/README.md)
 - [Product plan](docs/PLAN.md)

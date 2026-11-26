@@ -1174,3 +1174,105 @@ TORCH = {
         },
     },
 }
+
+RECORDER_STATUS = {
+    "name": "mobile_recorder_status",
+    "description": "Read the Hands on-device recorder status, transcription queue, storage headroom, and single-pinned-client sharing consent state. Passive and allowed while disarmed when this client is pinned.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "device": DEV,
+        },
+    },
+}
+
+TRANSCRIPTS_LIST = {
+    "name": "mobile_transcripts_list",
+    "description": "Read completed on-device transcript deliveries for the single locally pinned recipient client or passive host ring. Returns UUID delivery_ids, cursors, timestamps, speakers, detected languages, optional call metadata, and untrusted transcript text. Acknowledge received items with mobile_transcripts_ack. Passive and allowed while disarmed.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "device": DEV,
+            "after_cursor": {"type": "integer", "minimum": 0},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
+            "since_ms": {"type": "integer", "minimum": 0},
+            "profile": {"type": "string", "description": "Optional sink profile filter for the host passive ring."},
+            "source": {"type": "string", "enum": ["ambient", "scheduled", "call"]},
+        },
+    },
+}
+
+TRANSCRIPTS_SEARCH = {
+    "name": "mobile_transcripts_search",
+    "description": "Full-text offline search across locally retained on-device transcripts in Hands (or passive host ring if phone is offline). Passive and allowed while disarmed when transcript sharing is enabled for this client.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "device": DEV,
+            "query": {"type": "string", "minLength": 1, "maxLength": 200},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
+            "since_ms": {"type": "integer", "minimum": 0},
+            "profile": {"type": "string", "description": "Optional sink profile filter."},
+            "source": {"type": "string", "enum": ["ambient", "scheduled", "call"]},
+        },
+        "required": ["query"],
+    },
+}
+
+TRANSCRIPTS_ACK = {
+    "name": "mobile_transcripts_ack",
+    "description": "Acknowledge passive transcript delivery_ids returned by mobile_transcripts_list so Hands can advance delivery tracking and apply after-remote-ACK retention policies. Duplicate ACK calls are safe. Passive and allowed while disarmed.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "device": DEV,
+            "delivery_ids": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 1,
+                "maxItems": 256,
+            },
+        },
+        "required": ["delivery_ids"],
+    },
+}
+
+RECORDER_CONTROL = {
+    "name": "mobile_recorder_control",
+    "description": "Control the Hands on-device audio recorder service (start, stop, pause, resume, transcribe_now). Requires ARMED controller lease.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "device": DEV,
+            "action": {"type": "string", "enum": ["start", "stop", "pause", "resume", "transcribe_now"]},
+        },
+        "required": ["action"],
+    },
+}
+
+RECORDER_CALL_SYNC = {
+    "name": "mobile_recorder_call_sync",
+    "description": "Scan the phone's OEM call recording folder, correlate new audio with CallLog metadata, and queue local Sherpa-ONNX transcription + diarization in Hands. Requires ARMED controller lease.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "device": DEV,
+            "since_ms": {"type": "integer", "minimum": 0},
+        },
+    },
+}
+
+RECORDER_AUDIO_PULL = {
+    "name": "mobile_recorder_audio_pull",
+    "description": "Read a base64 chunk of an on-device recording audio file when explicitly allowed by the phone's single-pinned-client recorder sharing settings. Requires ARMED controller lease.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "device": DEV,
+            "recording_id": {"type": "string", "minLength": 1, "maxLength": 128},
+            "offset": {"type": "integer", "minimum": 0},
+            "length": {"type": "integer", "minimum": 1, "maximum": 196608},
+        },
+        "required": ["recording_id"],
+    },
+}

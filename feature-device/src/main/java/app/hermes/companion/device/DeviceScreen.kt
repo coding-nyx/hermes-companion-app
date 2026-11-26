@@ -139,13 +139,29 @@ fun DeviceScreen(
     onOpenHands: () -> Unit = {},
     handsInstalled: Boolean = true,
     onCheckHandsInstalled: () -> Unit = {},
+    transcriptStreamEnabled: Boolean = false,
+    transcriptStreamOrigin: String? = null,
+    transcriptStreamProfile: String? = null,
+    transcriptStreamDelivery: String = "Off",
+    transcriptStreamDetail: String = "off",
+    transcriptStreamIncludeCalls: Boolean = true,
+    transcriptStreamRetentionHours: Int = 24,
+    transcriptStreamPaused: Boolean = false,
+    profilesForTranscriptStream: List<String> = profilesForStream,
+    onToggleTranscriptStream: () -> Unit = {},
+    onPickTranscriptOrigin: (String) -> Unit = {},
+    onPickTranscriptProfile: (String) -> Unit = {},
+    onOpenHandsRecorder: () -> Unit = onOpenHands,
+    transcriptForwardingAvailable: Boolean = true,
  ) {
     var detail by rememberSaveable(deviceId, deviceProfileId) { mutableStateOf<String?>(null) }
     var confirmRevoke by rememberSaveable { mutableStateOf(false) }
     var confirmStream by rememberSaveable { mutableStateOf(false) }
+    var confirmTranscriptStream by rememberSaveable { mutableStateOf(false) }
     var labelDraft by rememberSaveable(deviceId, deviceLabel) { mutableStateOf(deviceLabel) }
     val dismissKeyboard = rememberDismissKeyboard()
     val routeReady = externalHands && !notifStreamOrigin.isNullOrBlank() && !notifStreamProfile.isNullOrBlank()
+    val transcriptRouteReady = externalHands && !transcriptStreamOrigin.isNullOrBlank() && !transcriptStreamProfile.isNullOrBlank()
     val needsHandsApp = !externalHands && !handsInstalled
     Column(modifier.fillMaxSize().background(CompanionColor.Void).testTag("device.surface")
         .verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -227,6 +243,29 @@ fun DeviceScreen(
                         value = "Hands", onClick = onOpenHands, modifier = Modifier.testTag("device.stream.open"))
                     Text("Forwarded notifications wait in an inbox. They never wake an agent or add messages to a chat.", style = CompanionType.Caption)
                 }
+                if (transcriptForwardingAvailable) GroupedSection("On-device transcripts") {
+                    PreferenceToggle("Forward transcripts from Hands", transcriptStreamEnabled,
+                        { if (transcriptStreamEnabled) onToggleTranscriptStream() else confirmTranscriptStream = true },
+                        enabled = transcriptStreamEnabled || transcriptRouteReady,
+                        summary = "Only completed transcripts you approved for Companion in Hands are forwarded.",
+                        modifier = Modifier.testTag("device.transcripts"))
+                    PreferenceRow("Send transcripts to", "${transcriptStreamOrigin ?: "Choose a Hermes host"}\n${transcriptStreamProfile ?: "Choose a profile"}",
+                        value = "Change", onClick = { detail = "Transcript destination" }, modifier = Modifier.testTag("device.transcripts.route"))
+                    PreferenceRow("Transcript delivery", transcriptStreamDelivery, modifier = Modifier.testTag("device.transcripts.delivery"))
+                    val scopeSummary = if (transcriptStreamDetail == "off") {
+                        "Transcript sharing is off in Hands"
+                    } else {
+                        buildString {
+                            append(transcriptStreamDetail.replace('_', ' '))
+                            if (transcriptStreamIncludeCalls) append(" · includes calls")
+                            append(" · ${transcriptStreamRetentionHours}h window")
+                            if (transcriptStreamPaused) append(" · paused")
+                        }
+                    }
+                    PreferenceRow("Transcripts viewer", scopeSummary,
+                        value = "Open in Hands", onClick = onOpenHandsRecorder, modifier = Modifier.testTag("device.transcripts.open"))
+                    Text("Transcripts are recorded and read only in Hands. Forwarded copies wait passively in Hermes and never wake an agent.", style = CompanionType.Caption)
+                }
                 GroupedSection("Companion preferences") {
                     PreferenceToggle("Keep awake during voice", awakeOnVoice, onToggleAwakeOnVoice,
                         summary = "Only during Companion voice conversations", modifier = Modifier.testTag("device.awake.voice"))
@@ -254,6 +293,18 @@ fun DeviceScreen(
                     if (!laneOpen) Action("Pair again", "device.repair", onRepair)
                     Action("Remove pairing", "device.revoke", { confirmRevoke = true }, ActionKind.DANGER)
                 }
+            } else if (detail == "Transcript destination") {
+                Text("Only this Hermes host and profile receive the transcripts you approved in Hands. Changing where they go pauses forwarding.", style = CompanionType.Body)
+                GroupedSection("Hermes host") {
+                    pairedHosts.forEach { host -> PreferenceRow(host, selected = host == transcriptStreamOrigin,
+                        value = if (host == transcriptStreamOrigin) "Selected" else null, onClick = { onPickTranscriptOrigin(host) },
+                        modifier = Modifier.testTag("device.transcripts.origin")) }
+                }
+                GroupedSection("Profile") {
+                    profilesForTranscriptStream.forEach { profile -> PreferenceRow(profile, selected = profile == transcriptStreamProfile,
+                        value = if (profile == transcriptStreamProfile) "Selected" else null, onClick = { onPickTranscriptProfile(profile) },
+                        modifier = Modifier.testTag("device.transcripts.profile")) }
+                }
             } else {
                 Text("Only this Hermes host and profile receive the notifications you approved in Hands. Changing where they go pauses forwarding.", style = CompanionType.Body)
                 GroupedSection("Hermes host") {
@@ -275,6 +326,12 @@ fun DeviceScreen(
         confirmButton = { ActionButton("Start forwarding", { confirmStream = false; onToggleNotifStream() },
             Modifier.testTag("device.stream.confirm"), ActionKind.PRIMARY, enabled = routeReady) },
         dismissButton = { ActionButton("Cancel", { confirmStream = false }) })
+    if (confirmTranscriptStream) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmTranscriptStream = false },
+        title = { Text("Forward transcripts from Hands?") },
+        text = { Text("Host: ${transcriptStreamOrigin.orEmpty()}\nProfile: ${transcriptStreamProfile.orEmpty()}\nOnly transcripts you approved for Companion in Hands are forwarded. Transcript viewing stays in Hands.") },
+        confirmButton = { ActionButton("Start forwarding", { confirmTranscriptStream = false; onToggleTranscriptStream() },
+            Modifier.testTag("device.transcripts.confirm"), ActionKind.PRIMARY, enabled = transcriptRouteReady) },
+        dismissButton = { ActionButton("Cancel", { confirmTranscriptStream = false }) })
     if (confirmRevoke) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmRevoke = false },
         title = { Text("Remove this phone's pairing?") },
         text = { Text("Hermes won't be able to reach Hands on this phone until you pair again.") },

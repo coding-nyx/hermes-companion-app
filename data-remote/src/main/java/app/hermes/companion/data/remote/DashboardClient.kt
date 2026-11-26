@@ -584,6 +584,9 @@ class DashboardClient internal constructor(
     fun consumeNotificationRejection(id: String): String? = deviceWs?.consumeRejection(id)
     fun consumeNotificationAcknowledgment(id: String): Boolean = deviceWs?.consumeAcknowledgment(id) == true
     fun passiveNotificationStreamSupported(): Boolean = deviceWs?.let { it.isOpen && it.passiveNotificationStream } == true
+    fun passiveTranscriptStreamSupported(): Boolean = deviceWs?.let { it.isOpen && it.passiveTranscriptStream } == true
+    fun sendTranscriptEvent(deviceId: String, profile: String, tsMs: Long, transcriptJson: String): Boolean =
+        deviceWs?.sendTranscriptEvent(deviceId, profile, tsMs, transcriptJson) == true
 
     fun deviceCommands(): Flow<DeviceCommand> = callbackFlow {
         val socket = deviceWs

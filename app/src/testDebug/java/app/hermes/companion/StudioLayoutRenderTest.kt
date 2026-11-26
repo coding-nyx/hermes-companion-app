@@ -3,6 +3,8 @@ package app.hermes.companion
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -68,6 +70,32 @@ class StudioLayoutRenderTest {
     @Test fun voiceHearingDark() = voice(true, 1f, false, hearing = true)
     @Test fun voiceNoticeLight() = voice(false, 1f, false, notice = "Couldn't play the reply aloud. It's in the chat.")
     @Test fun voiceNoticeLargeDark() = voice(true, 1.5f, false, notice = "Couldn't reach the host's speech service. Say that again.")
+
+    @Test fun offlineVoiceDockLight() = offlineVoiceDock(false, 1f)
+    @Test fun offlineVoiceDockLargeDark() = offlineVoiceDock(true, 1.5f)
+    private fun offlineVoiceDock(dark: Boolean, scale: Float) {
+        val notice = app.hermes.companion.voice.OFFLINE_REPLY_NOTICE
+        org.robolectric.RuntimeEnvironment.setFontScale(scale)
+        rule.activity.actionBar?.hide()
+        rule.setContent {
+            CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
+                CompositionLocalProvider(LocalDensity provides Density(2f, scale)) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier.fillMaxSize()
+                            .background(CompanionColor.Void),
+                        contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+                    ) {
+                        VoiceDock(CompanionState(voiceStreamState = VoiceStreamState.SPEAKING,
+                            voiceMicrophoneReady = true, voiceTurnNotice = notice),
+                            {}, {}, {}, compact = true)
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(notice).assertIsDisplayed()
+        assertWrappingText()
+        capture("voice-offline-${if (dark) "dark" else "light"}-fs${(scale * 100).toInt()}")
+    }
 
     @Test fun chatControlsLight() = chatControls(false, 1f)
     @Test fun chatControlsDark() = chatControls(true, 1f)

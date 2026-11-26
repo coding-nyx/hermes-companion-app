@@ -187,11 +187,29 @@ class VoiceSessionController(
             { if (generation == epoch) { waiting = false; suppressed = false; setAudible(false); settle() } },
             { error -> if (generation == epoch) {
                 android.util.Log.w("VoiceCall", "Reply playback failed: $error")
-                output?.stop(); setAudible(false); waiting = false; suppressed = false
                 turnFailed("Couldn't play the reply aloud. It's in the chat.")
             } })
-        output = speechOutputFactory?.invoke(call, transport, callbacks, settings.streaming) ?: if (settings.streaming) StreamingHostSpeechOutput(call, transport, AndroidPcmSpeechPlayer(call), AndroidSpeechPlayer(), callbacks)
-            else HostSpeechOutput(call, transport, AndroidSpeechPlayer(), callbacks)
+        output = speechOutputFactory?.invoke(call, transport, callbacks, settings.streaming) ?: HostReplySpeechOutput(
+            call,
+            host = { events ->
+                if (settings.streaming) StreamingHostSpeechOutput(call, transport, AndroidPcmSpeechPlayer(call), AndroidSpeechPlayer(), events)
+                else HostSpeechOutput(call, transport, AndroidSpeechPlayer(), events)
+            },
+            offline = { events ->
+                TextToSpeechEngine(app, events.onStart, events.onCompleted, events.onError,
+                    audioAttributes = VoiceAudioSession.attributes, offlineOnly = true)
+            },
+            callbacks = callbacks.copy(onError = { problem ->
+                if (generation == epoch) {
+                    android.util.Log.w("VoiceCall", "Reply playback failed: $problem")
+                    turnFailed("$problem. The reply is in the chat.")
+                }
+            }),
+            onOfflineStart = { text ->
+                recentSpeech.clear(); remember(text)
+                update { it.copy(voiceTurnNotice = OFFLINE_REPLY_NOTICE) }
+            },
+        )
         // Slow transcription drops the oldest waiting utterance rather than ending the call.
         val utterances = Channel<Utterance>(2, BufferOverflow.DROP_OLDEST, onUndeliveredElement = { it.wav.fill(0); if (!hearing) output?.duck(false) })
         call.launch {

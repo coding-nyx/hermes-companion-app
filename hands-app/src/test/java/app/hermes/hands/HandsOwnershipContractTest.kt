@@ -64,7 +64,7 @@ class HandsOwnershipContractTest {
         assertTrue(names(companion, "receiver").none { it in setOf("app.hermes.companion.device.DisarmReceiver", "app.hermes.companion.device.StopStreamReceiver") })
         assertEquals("android.permission.BIND_ACCESSIBILITY_SERVICE", named(hands, "service", accessibility).getAttributeNS(ANDROID, "permission"))
         assertEquals("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE", named(hands, "service", notificationListener).getAttributeNS(ANDROID, "permission"))
-        listOf("app.hermes.hands.SecureEntryActivity", "app.hermes.hands.NotificationSettingsActivity").forEach {
+        listOf("app.hermes.hands.SecureEntryActivity", "app.hermes.hands.NotificationSettingsActivity", "app.hermes.hands.RecorderSettingsActivity").forEach {
             assertEquals("false", named(hands, "activity", it).getAttributeNS(ANDROID, "exported"))
         }
         assertEquals("false", (hands.getElementsByTagName("application").item(0) as Element).getAttributeNS(ANDROID, "allowBackup"))

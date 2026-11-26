@@ -95,9 +95,13 @@ already-sent speech keeps the streamed text instead of cutting off audio that is
 still playing. The voice sheet shows what was heard and the reply as captions, a live
 microphone level, and "Hearing you…" while the caller speaks. Host STT is followed by
 the ordinary Hermes agent and full streaming TTS, with the existing explicit
-same-provider HTTP compatibility fallback. Failure never switches to Android speech
-or replays received audio. Chat retains the authoritative answer while spoken text
-removes code/formatting.
+same-provider HTTP compatibility fallback. If host synthesis fails before any audio
+is received or handed to playback, the app waits for the final reply and tries an
+installed offline Android voice once. The dock identifies the fallback. Hermes
+recognition, the conversation, and the configured provider stay in place; the next
+reply tries the host again. A partially played reply is never replayed, and stopping
+or interrupting the turn cancels pending or active fallback. If Android cannot speak
+the reply, the dock reports the host speech failure and leaves the text in chat.
 
 The Android speech backend restarts recognition after a missed phrase up to four
 times within the 60 s inactivity window before pausing the microphone.

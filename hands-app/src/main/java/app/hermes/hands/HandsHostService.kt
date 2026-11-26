@@ -8,6 +8,11 @@ import android.graphics.PixelFormat
 import android.graphics.SurfaceTexture
 import android.graphics.Typeface
 import android.media.ImageReader
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.os.*
 import android.view.*
 import android.widget.*
@@ -42,6 +47,8 @@ class HandsHostService : Service(), AgentScreenHost {
         var collapsed = false
     }
     private var wake: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val tick = object : Runnable {
         override fun run() {
             runtime.refresh()
@@ -67,6 +74,19 @@ class HandsHostService : Service(), AgentScreenHost {
                 runCatching { wake?.release() }
                 wake = null
             }
+            val keepWifi = serving && runtime.remoteAccess.value.enabled
+            if (keepWifi && wifiLock?.isHeld != true) {
+                wifiLock = runCatching {
+                    val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                    applicationContext.getSystemService(WifiManager::class.java)
+                        ?.createWifiLock(mode, "$packageName:hands-wifi")
+                        ?.apply { setReferenceCounted(false); acquire() }
+                }.getOrNull()
+            } else if (!keepWifi && wifiLock?.isHeld == true) {
+                runCatching { wifiLock?.release() }
+                wifiLock = null
+            }
             getSystemService(NotificationManager::class.java).notify(ID, notification())
             main.postDelayed(this, 1000)
         }
@@ -79,27 +99,60 @@ class HandsHostService : Service(), AgentScreenHost {
         runtime.screenHost = this
         try { runtime.startServer() }
         catch (_: Exception) { runtime.message("Could not open the local API. Another controller may already be using port 8765."); stopSelf(); return }
+        HandsAlwaysOn.clearResumeNotification(this)
+        registerNetworkMonitor()
         main.post(tick)
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            STOP -> { runtime.stopServer(); stopSelf() }
+            STOP -> {
+                HandsAlwaysOn.setManuallyStopped(this, true)
+                runtime.stopServer()
+                stopSelf()
+                return START_NOT_STICKY
+            }
             DISARM -> runtime.disarm()
             "hands.STOP_NOTIFICATIONS" -> runtime.notifications.close()
+            else -> HandsAlwaysOn.setManuallyStopped(this, false)
         }
-        return START_NOT_STICKY
+        return if (runtime.state.value.alwaysOn) START_STICKY else START_NOT_STICKY
+    }
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (!destroying && runtime.state.value.alwaysOn && !HandsAlwaysOn.isManuallyStopped(this)) {
+            HandsAlwaysOn.ensureRunning(applicationContext)
+        }
     }
     override fun onDestroy() {
         destroying = true
         main.removeCallbacks(tick)
+        networkCallback?.let { cb ->
+            runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) }
+        }
+        networkCallback = null
         runtime.stopServer()
         closeScreen()
         runtime.screenHost = null
         runCatching { if (wake?.isHeld == true) wake?.release() }
         wake = null
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+        wifiLock = null
         displayWorker.shutdown()
         super.onDestroy()
+    }
+
+    private fun registerNetworkMonitor() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { main.post { runtime.refreshNetworkEndpoints() } }
+            override fun onLost(network: Network) { main.post { runtime.refreshNetworkEndpoints() } }
+            override fun onCapabilitiesChanged(network: Network, nc: NetworkCapabilities) { main.post { runtime.refreshNetworkEndpoints() } }
+            override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) { main.post { runtime.refreshNetworkEndpoints() } }
+        }
+        if (runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess) {
+            networkCallback = cb
+        }
     }
     private fun notification(): Notification {
         val stop = PendingIntent.getService(this, 1, Intent(this, HandsHostService::class.java).setAction(DISARM), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

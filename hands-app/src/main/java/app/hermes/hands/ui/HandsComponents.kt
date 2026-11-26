@@ -302,10 +302,16 @@ fun GlassSegmentedControl(
             .border(BorderStroke(1.dp, colors.strokeGlass), containerShape)
             .padding(4.dp),
     ) {
-        val columns = if (maxWidth < 360.dp || LocalDensity.current.fontScale >= 1.5f) 2 else items.size
+        val largeFont = LocalDensity.current.fontScale >= 1.5f
+        val compactGrid = largeFont || maxWidth < 250.dp
+        val columns = if (compactGrid) 2 else items.size.coerceAtLeast(1)
+
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items.withIndex().chunked(columns.coerceAtLeast(1)).forEach { row ->
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            items.withIndex().chunked(columns).forEach { row ->
+                Row(
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     row.forEach { item ->
                         val isSelected = selectedIndex == item.index
                         val itemShape = RoundedCornerShape(12.dp)
@@ -315,15 +321,28 @@ fun GlassSegmentedControl(
                         val textWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = 48.dp)
-                                .clip(itemShape).background(itemBg)
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(itemShape)
+                                .background(itemBg)
                                 .then(if (itemBorder != null) Modifier.border(itemBorder, itemShape) else Modifier)
                                 .clickable(role = Role.Tab, onClick = { onSelect(item.index) })
                                 .testTag("hands.tab.${item.value.lowercase()}")
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                                .padding(horizontal = if (items.size > 2 && !compactGrid) 4.dp else 8.dp, vertical = 8.dp),
                         ) {
-                            Text(item.value, style = HandsType.Subtitle.copy(color = textColor,
-                                fontWeight = textWeight, fontSize = 13.sp), maxLines = 2, softWrap = true)
+                            Text(
+                                item.value,
+                                style = HandsType.Subtitle.copy(
+                                    color = textColor,
+                                    fontWeight = textWeight,
+                                    fontSize = if (items.size > 2 && !compactGrid) 11.5.sp else 13.sp,
+                                ),
+                                maxLines = if (compactGrid) 2 else 1,
+                                softWrap = compactGrid,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

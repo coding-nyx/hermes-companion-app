@@ -293,3 +293,9 @@ tools. Native S22 acceptance exercised Hands Accessibility OFF, explicit enable
 and armed recovery, service discovery and a reversible supported setting; a real
 stdio MCP client verified discovery, the own-service guard and a setting change.
 See the implementation checkpoint for the scope and current deployment status.
+
+## Validation checkpoint — 26 November 2026 (Always-On & Standalone Recorder Detachment)
+
+- **Hands Always-On host:** `HandsHostService` adds opt-in `always_on` persistence (`HandsAlwaysOn`, `HandsBootReceiver`, `HandsAlwaysOnWorker` 15-minute watchdog), `START_STICKY` + `onTaskRemoved` self-restore, `ConnectivityManager.NetworkCallback` endpoint refreshes, `WifiLock` for remote `:8766` TLS access, and explicit `battery_unrestricted` exemption UI (`always_on` and `battery_unrestricted` reported in `/v1/status`). Always-On restores the host API only and never auto-arms screen control.
+- **Detached `:hands-recorder` module:** On-device recording and Sherpa-ONNX transcription live in [`hands-recorder`](../../hands-recorder/README.md) as a separate standalone module not compiled with `:hands-app` or `:app`. `device.recorder.*` capability names remain reserved and fail closed with `recorder_disabled`, while Companion's transcript forwarding section is gated off (`transcriptForwardingAvailable = false`).
+- **Voice dock & reliability updates:** Companion includes continuous voice/TTS improvements (`HostReplySpeechOutput` + `StreamingHostSpeechOutput` updates), while `hands-mcp` (91 tests), `hermes-plugin` (321 tests), `:hands-client`, `:feature-device`, `:hands-app`, `:app`, and standalone `:hands-recorder` unit/render suites pass.

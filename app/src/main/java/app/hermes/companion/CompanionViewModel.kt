@@ -853,6 +853,18 @@ class CompanionViewModel(
         deviceNode.setNotifStreamTarget(_state.value.notifStreamOrigin, profileId)
     }
 
+    fun toggleTranscriptStream() {
+        deviceNode.setTranscriptStreamEnabled(!_state.value.transcriptStreamEnabled)
+    }
+
+    fun setTranscriptStreamOrigin(origin: String) {
+        deviceNode.setTranscriptStreamTarget(origin, null)
+    }
+
+    fun setTranscriptStreamProfile(profileId: String) {
+        deviceNode.setTranscriptStreamTarget(_state.value.transcriptStreamOrigin, profileId)
+    }
+
 
     fun removeProtectedPackage(pkg: String) = deviceNode.removeProtectedPackage(pkg)
 

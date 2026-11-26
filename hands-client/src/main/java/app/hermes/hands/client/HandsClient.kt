@@ -289,39 +289,47 @@ class HandsClient(
 
     private suspend fun request(connection: HandsConnection, path: String, body: JSONObject? = null): HandsReply = withContext(Dispatchers.IO) {
         if (!endpointAllowed(connection.endpoint)) return@withContext HandsReply(false, errorCode = "hands_invalid_endpoint")
-        try {
-            val builder = Request.Builder().url(connection.endpoint.trimEnd('/') + path)
-                .header("Authorization", "Bearer ${connection.token}")
-                .header("Accept", "application/json")
-            if (body != null) builder.post(body.toString().toRequestBody("application/json".toMediaType()))
-            http.newCall(builder.build()).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                val parsed = runCatching { JSONObject(raw) }.getOrNull()
-                if (!response.isSuccessful || parsed == null || parsed.opt("ok") !is Boolean) {
-                    val code = if (response.code == 401 || response.code == 403) "hands_unauthorized" else "hands_invalid_response"
-                    mutable.value = mutable.value.copy(reachable = false, armed = false,
-                        screenControlAvailable = false,
-                        keepAwakeJson = """{"enabled":false,"available":false}""", error = code)
-                    return@withContext HandsReply(false, errorCode = code, message = "Open Hands to reconnect")
+        val attempts = if (body == null) 2 else 1
+        for (attempt in 1..attempts) {
+            try {
+                val builder = Request.Builder().url(connection.endpoint.trimEnd('/') + path)
+                    .header("Authorization", "Bearer ${connection.token}")
+                    .header("Accept", "application/json")
+                if (body != null) builder.post(body.toString().toRequestBody("application/json".toMediaType()))
+                http.newCall(builder.build()).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    val parsed = runCatching { JSONObject(raw) }.getOrNull()
+                    if (!response.isSuccessful || parsed == null || parsed.opt("ok") !is Boolean) {
+                        val code = if (response.code == 401 || response.code == 403) "hands_unauthorized" else "hands_invalid_response"
+                        mutable.value = mutable.value.copy(reachable = false, armed = false,
+                            screenControlAvailable = false,
+                            keepAwakeJson = """{"enabled":false,"available":false}""", error = code)
+                        return@withContext HandsReply(false, errorCode = code, message = "Open Hands to reconnect")
+                    }
+                    if (parsed.getBoolean("ok")) {
+                        val result = parsed.optJSONObject("result") ?: JSONObject()
+                        return@withContext HandsReply(true, result.toString())
+                    } else {
+                        val error = parsed.optJSONObject("error") ?: JSONObject()
+                        val code = error.optString("code", "hands_command_failed")
+                        mutable.value = mutable.value.copy(error = code)
+                        return@withContext HandsReply(false, errorCode = code, message = error.optString("message"))
+                    }
                 }
-                if (parsed.getBoolean("ok")) {
-                    val result = parsed.optJSONObject("result") ?: JSONObject()
-                    HandsReply(true, result.toString())
-                } else {
-                    val error = parsed.optJSONObject("error") ?: JSONObject()
-                    val code = error.optString("code", "hands_command_failed")
-                    mutable.value = mutable.value.copy(error = code)
-                    HandsReply(false, errorCode = code, message = error.optString("message"))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (attempt < attempts) {
+                    kotlinx.coroutines.delay(250L)
+                    continue
                 }
+                mutable.value = mutable.value.copy(reachable = false, armed = false,
+                    screenControlAvailable = false,
+                    keepAwakeJson = """{"enabled":false,"available":false}""", error = "hands_unavailable")
+                return@withContext HandsReply(false, errorCode = "hands_unavailable", message = "Open Hands; external control remains selected")
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            mutable.value = mutable.value.copy(reachable = false, armed = false,
-                screenControlAvailable = false,
-                keepAwakeJson = """{"enabled":false,"available":false}""", error = "hands_unavailable")
-            HandsReply(false, errorCode = "hands_unavailable", message = "Open Hands; external control remains selected")
         }
+        HandsReply(false, errorCode = "hands_unavailable", message = "Open Hands; external control remains selected")
     }
 
     companion object {

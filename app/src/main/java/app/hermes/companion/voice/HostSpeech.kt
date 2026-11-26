@@ -1,5 +1,6 @@
 package app.hermes.companion.voice
 
+import app.hermes.companion.data.remote.DashboardException
 import app.hermes.companion.data.remote.DashboardClient
 import app.hermes.companion.data.remote.NativeSpeechStream
 import app.hermes.companion.model.SynthesizedSpeech
@@ -88,6 +89,18 @@ class HostSpeechInput(
     }
 }
 
+/** Only show fixed diagnostics and protocol status; never display a raw provider response. */
+internal fun hostSpeechProblem(error: Throwable): String {
+    val status = (error as? DashboardException)?.code?.let {
+        Regex("(?:http_|speech_stream_)([45][0-9]{2})").matchEntire(it)?.groupValues?.get(1)
+    }
+    return when {
+        error is TimeoutCancellationException -> "Hermes speech timed out"
+        status != null -> "Hermes speech request failed (HTTP ${status})"
+        else -> "Hermes couldn't generate speech"
+    }
+}
+
 /** Phase-one whole-reply synthesis, chunked only to respect provider text limits. */
 class HostSpeechOutput(
     private val scope: CoroutineScope,
@@ -113,12 +126,14 @@ class HostSpeechOutput(
         text.clear()
         val epoch = generation.get()
         val next = scope.launch(dispatcher, start = CoroutineStart.LAZY) {
+            var audioCommitted = false
             try {
                 // Word boundaries preserve content across requests; never replay a played chunk.
                 for (chunk in chunks(clean)) {
                     val audio = withTimeout(60_000) { transport.synthesize(chunk) }
                     try {
                         if (generation.get() != epoch) return@launch
+                        audioCommitted = true
                         withTimeout(180_000) { suspendCancellableCoroutine<Unit> { continuation ->
                             player.play(audio, { if (generation.get() == epoch) callbacks.onStart() },
                                 { if (continuation.isActive) continuation.resumeWith(Result.success(Unit)) },
@@ -129,10 +144,16 @@ class HostSpeechOutput(
                 if (generation.get() == epoch) { job = null; callbacks.onCompleted() }
             } catch (e: CancellationException) {
                 if (e is TimeoutCancellationException && generation.get() == epoch) {
-                    job = null; player.stop(); callbacks.onError("Host speech timed out")
+                    job = null; player.stop()
+                    if (audioCommitted) callbacks.onError("Speech playback timed out")
+                    else callbacks.onHostUnavailable(hostSpeechProblem(e))
                 } else throw e
             } catch (e: Exception) {
-                if (generation.get() == epoch) { job = null; player.stop(); callbacks.onError("Host speech playback failed. Check voice settings and connection.") }
+                if (generation.get() == epoch) {
+                    job = null; player.stop()
+                    if (audioCommitted) callbacks.onError("Speech playback failed")
+                    else callbacks.onHostUnavailable(hostSpeechProblem(e))
+                }
             }
         }
         job = next

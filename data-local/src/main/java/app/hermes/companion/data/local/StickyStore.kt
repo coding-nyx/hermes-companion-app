@@ -129,6 +129,34 @@ class StickyStore(context: Context) {
     fun notifStreamTargetOrigin(): String? =
         notifStreamOrigin
 
+    /** Pinned passive transcript forwarding from Hands to Companion's paired host/profile (disabled by default). */
+    var transcriptStreamEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TRANSCRIPT_STREAM, false)
+        set(value) { prefs.edit().putBoolean(KEY_TRANSCRIPT_STREAM, value).apply() }
+
+    var transcriptStreamConsentVersion: Long
+        get() = prefs.getLong("transcript_stream_consent_version", 0L).coerceAtLeast(0L)
+        set(value) { prefs.edit().putLong("transcript_stream_consent_version", value.coerceAtLeast(0L)).apply() }
+
+    var transcriptStreamOrigin: String?
+        get() = prefs.getString(KEY_TRANSCRIPT_STREAM_ORIGIN, null)?.trim()?.trimEnd('/')?.ifBlank { null }
+        set(value) { prefs.edit().putString(KEY_TRANSCRIPT_STREAM_ORIGIN, value?.trim()?.trimEnd('/')?.ifBlank { null }).apply() }
+
+    fun transcriptStreamProfileFor(origin: String): String? =
+        WakePolicy.topicOwnerKey(origin)?.let { key ->
+            prefs.getString("transcript_stream_profile_v1.$key", null)?.trim()?.ifBlank { null }
+        }
+
+    fun setTranscriptStreamProfile(origin: String, id: String?) {
+        prefs.edit()
+            .putString("transcript_stream_profile_v1." + (WakePolicy.topicOwnerKey(origin) ?: return), id?.trim()?.ifBlank { null })
+            .apply()
+    }
+
+    /** No fallback to the active chat or last-good host. */
+    fun transcriptStreamTargetOrigin(): String? =
+        transcriptStreamOrigin
+
     /** Thread rail order (A18.9): `CREATED` (default) / `ACTIVE` / `TITLE`. Phone-wide; parsed leniently by the domain. */
     var threadSort: String?
         get() = prefs.getString(KEY_THREAD_SORT, null)?.takeIf { it.isNotBlank() }
@@ -168,5 +196,7 @@ class StickyStore(context: Context) {
         private const val KEY_NOTIF_STREAM = "notif_stream_enabled"
         private const val KEY_NOTIF_STREAM_ORIGIN = "notif_stream_origin"
         private const val KEY_NOTIF_STREAM_PROFILE = "notif_stream_profile"
+        private const val KEY_TRANSCRIPT_STREAM = "transcript_stream_enabled"
+        private const val KEY_TRANSCRIPT_STREAM_ORIGIN = "transcript_stream_origin"
     }
 }

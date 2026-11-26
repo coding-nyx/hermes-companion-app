@@ -45,6 +45,9 @@ internal class DeviceSocket(private val http: OkHttpClient) {
     @Volatile var passiveNotificationStream: Boolean = false
         private set
 
+    @Volatile var passiveTranscriptStream: Boolean = false
+        private set
+
     val isOpen: Boolean get() = opened.get() && ws != null
 
     suspend fun awaitDisconnect() {
@@ -118,6 +121,17 @@ internal class DeviceSocket(private val http: OkHttpClient) {
         return sendRaw(payload)
     }
 
+    fun sendTranscriptEvent(
+        deviceId: String,
+        profile: String,
+        tsMs: Long,
+        transcriptJson: String,
+    ): Boolean {
+        val payload =
+            """{"type":"mobile.controller.event","event":"transcript","device_id":${q(deviceId)},"profile":${q(profile)},"ts_ms":$tsMs,"transcript":$transcriptJson}"""
+        return sendRaw(payload)
+    }
+
     fun sendStatus(deviceId: String, fieldsJson: String): Boolean {
         val payload = """{"type":"mobile.controller.status","device_id":${q(deviceId)}$fieldsJson}"""
         return sendRaw(payload)
@@ -136,7 +150,12 @@ internal class DeviceSocket(private val http: OkHttpClient) {
         val type = obj.str("type")
         when (type) {
             "mobile.controller.hello" -> {
-                passiveNotificationStream = (obj["server_features"] as? kotlinx.serialization.json.JsonArray)?.any { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull == "passive_notification_stream_v1" } == true && (obj["server_features"] as? kotlinx.serialization.json.JsonArray)?.any { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull == "notification_delivery_ack_v1" } == true
+                val features = (obj["server_features"] as? kotlinx.serialization.json.JsonArray)
+                    ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull }
+                    ?.toSet()
+                    .orEmpty()
+                passiveNotificationStream = "passive_notification_stream_v1" in features && "notification_delivery_ack_v1" in features
+                passiveTranscriptStream = "passive_transcript_stream_v1" in features && "transcript_delivery_ack_v1" in features
                 deviceId = obj.str("device_id")
                 opened.set(true)
                 if (!helloDone.isCompleted) helloDone.complete(deviceId)
@@ -184,6 +203,7 @@ internal class DeviceSocket(private val http: OkHttpClient) {
     private fun fail(error: DashboardException) {
         opened.set(false)
         passiveNotificationStream = false
+        passiveTranscriptStream = false
         if (!helloDone.isCompleted) helloDone.completeExceptionally(error)
         if (!gone.isCompleted) gone.complete(Unit)
     }

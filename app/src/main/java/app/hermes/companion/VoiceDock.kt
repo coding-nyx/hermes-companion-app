@@ -1,5 +1,6 @@
 package app.hermes.companion
 
+import app.hermes.companion.voice.OFFLINE_REPLY_NOTICE
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -78,7 +79,9 @@ internal fun voiceStageLabel(state: CompanionState): String = if (state.isVoiceS
 
 /** A failed turn is shown where the caller is already looking, until they speak again. */
 internal fun voiceDockNotice(state: CompanionState): String? =
-    state.voiceTurnNotice.takeIf { it.isNotBlank() && state.voiceStreamState == VoiceStreamState.LISTENING && !state.voiceHearing }
+    state.voiceTurnNotice.takeIf { it.isNotBlank() && !state.voiceHearing &&
+        (state.voiceStreamState == VoiceStreamState.LISTENING ||
+            (it == OFFLINE_REPLY_NOTICE && state.voiceStreamState == VoiceStreamState.SPEAKING)) }
 
 internal fun voiceEmptyTranscriptPrompt(state: CompanionState): String = when {
     state.voiceMicrophoneMuted -> "Your mic is muted."
@@ -91,7 +94,7 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
     val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.medium)
     val notice = voiceDockNotice(state)
     val stageColor = when {
-        state.approval != null || notice != null -> CompanionColor.Warn
+        state.approval != null || (notice != null && notice != OFFLINE_REPLY_NOTICE) -> CompanionColor.Warn
         state.voiceMicrophoneMuted -> CompanionColor.TextDim
         else -> CompanionColor.Signal
     }
@@ -110,7 +113,7 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
                     style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(notice ?: voiceStageLabel(state).replace("Preparing microphone…", "Preparing mic…")
                     .replace("Microphone muted", "Mic muted"), color = stageColor, style = CompanionType.Label,
-                    maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    maxLines = if (compact && notice == null) 1 else 2, overflow = TextOverflow.Ellipsis)
             }
         }
         IconButton(onClick = onMute, modifier = Modifier.size(48.dp).testTag("voice.stage.mute")
@@ -185,6 +188,7 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                     state.voiceStreamState == VoiceStreamState.SPEAKING && state.speechBackend == app.hermes.companion.model.SpeechBackend.SYSTEM -> "Android compatibility speech pauses listening during playback."
                     else -> "Speak to interrupt. Listening continues during playback."
                 }, style = CompanionType.Secondary, color = if (state.voicePauseReason.isBlank() && state.voiceTurnNotice.isNotBlank() &&
+                    state.voiceTurnNotice != OFFLINE_REPLY_NOTICE &&
                     !state.voiceHearing && !muted) CompanionColor.Warn else CompanionColor.TextDim,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 if (state.voiceStreamState == VoiceStreamState.SPEAKING) ActionButton("Stop speaking", onInterrupt,

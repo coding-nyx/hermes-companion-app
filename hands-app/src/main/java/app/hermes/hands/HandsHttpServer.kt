@@ -150,6 +150,7 @@ class HandsHttpServer(
             val responseSeconds = when {
                 isPair -> 65L
                 body?.optString("action") == "device.files" -> 125L
+                body?.optString("action")?.startsWith("device.recorder.") == true -> 65L
                 body?.optString("action") == "device.voice.speak" ->
                     ((body.optJSONObject("arguments")?.optLong("wait_ms", 0) ?: 0).coerceIn(0, 120_000) / 1000 + 5).coerceAtLeast(30)
                 else -> 30L

@@ -53,6 +53,14 @@ data class DeviceNodeState(
     val notifStreamProfile: String? = null,
     val nlsBound: Boolean = false,
     val notifLastAgeMs: Long? = null,
+    val transcriptStreamEnabled: Boolean = false,
+    val transcriptStreamDetail: String = "off",
+    val transcriptStreamIncludeCalls: Boolean = true,
+    val transcriptStreamRetentionHours: Int = 24,
+    val transcriptStreamPaused: Boolean = false,
+    val transcriptStreamDelivery: String = "Off",
+    val transcriptStreamOrigin: String? = null,
+    val transcriptStreamProfile: String? = null,
 )
 
 /** Host transport only. All Android control, permissions and personal data belong to Hands. */
@@ -68,7 +76,10 @@ class DeviceNodeCoordinator(
         pairedHosts = deviceCreds.loadAll().map { it.origin },
         notifStreamEnabled = sticky.notifStreamEnabled,
         notifStreamOrigin = sticky.notifStreamTargetOrigin(),
-        notifStreamProfile = sticky.notifStreamTargetOrigin()?.let(sticky::notifStreamProfileFor)))
+        notifStreamProfile = sticky.notifStreamTargetOrigin()?.let(sticky::notifStreamProfileFor),
+        transcriptStreamEnabled = sticky.transcriptStreamEnabled,
+        transcriptStreamOrigin = sticky.transcriptStreamTargetOrigin(),
+        transcriptStreamProfile = sticky.transcriptStreamTargetOrigin()?.let(sticky::transcriptStreamProfileFor)))
     val state: StateFlow<DeviceNodeState> = _state
     private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val errors: SharedFlow<String> = _errors
@@ -82,6 +93,17 @@ class DeviceNodeCoordinator(
         _state.update { it.copy(notifStreamApps = status.apps, notifStreamContent = status.content,
             notifStreamRetentionMinutes = status.retentionMinutes, notifStreamCalls = status.includeCalls,
             nlsBound = status.nlsBound, notifStreamDelivery = status.message, notifLastAgeMs = status.lastAgeMs) }
+    }
+    private val transcripts = HandsTranscriptRelay(app, handsClient, clients, deviceCreds, sticky, scope) { status ->
+        _state.update {
+            it.copy(
+                transcriptStreamDetail = status.detail,
+                transcriptStreamIncludeCalls = status.includeCalls,
+                transcriptStreamRetentionHours = status.retentionHours,
+                transcriptStreamPaused = status.paused,
+                transcriptStreamDelivery = status.message,
+            )
+        }
     }
     init {
         scope.launch {
@@ -102,6 +124,7 @@ class DeviceNodeCoordinator(
             }
         }
         notifications.start()
+        if (sticky.transcriptStreamEnabled) sticky.transcriptStreamEnabled = false
         if (sticky.stayConnected || sticky.notifStreamEnabled) startAllLanes()
     }
 
@@ -115,7 +138,7 @@ class DeviceNodeCoordinator(
     }
     fun disconnectExternalHands() { scope.launch {
         if (!handsClient.stopAll() || !handsClient.disconnect()) _errors.tryEmit("Open Hands and stop control before disconnecting.")
-        else { notifications.invalidateRoute(); refreshLaneRegistrations() }
+        else { notifications.invalidateRoute(); transcripts.invalidateRoute(); refreshLaneRegistrations() }
     } }
     fun refreshExternalHands() { if (handsClient.state.value.configured) scope.launch { handsClient.refresh() } }
 
@@ -192,9 +215,37 @@ class DeviceNodeCoordinator(
     fun setNotifStreamContent(mode: String) = openHands()
     fun setNotifStreamRetention(minutes: Int) = openHands()
     fun toggleNotifStreamCalls() = openHands()
-    fun pauseForBackgroundLimit() { notifications.pause(); setNotifStreamEnabled(false) }
+    fun pauseForBackgroundLimit() { notifications.pause(); transcripts.pause(); setNotifStreamEnabled(false) }
+
+    fun setTranscriptStreamEnabled(enabled: Boolean, deferLaneRefresh: Boolean = false) {
+        transcripts.invalidateRoute()
+        sticky.transcriptStreamEnabled = false
+        if (enabled) _errors.tryEmit("Hands recorder is currently disabled.")
+        _state.update { it.copy(transcriptStreamEnabled = false) }
+        syncStayForStream()
+        if (!deferLaneRefresh) refreshLaneRegistrations()
+    }
+
+    fun setTranscriptStreamTarget(origin: String?, profileId: String?, deferLaneRefresh: Boolean = false) {
+        val selected = origin?.trim()?.takeIf { value -> deviceCreds.loadAll().any { deviceLaneKey(it.origin) == deviceLaneKey(value) } }
+        transcripts.invalidateRoute()
+        sticky.transcriptStreamEnabled = false
+        sticky.transcriptStreamConsentVersion++
+        sticky.transcriptStreamOrigin = selected
+        if (selected != null) sticky.setTranscriptStreamProfile(selected, profileId?.trim()?.takeIf { it.isNotBlank() })
+        _state.update {
+            it.copy(
+                transcriptStreamEnabled = false,
+                transcriptStreamOrigin = selected,
+                transcriptStreamProfile = selected?.let(sticky::transcriptStreamProfileFor),
+            )
+        }
+        syncStayForStream()
+        if (!deferLaneRefresh) refreshLaneRegistrations()
+    }
+
     private fun syncStayForStream() {
-        if (sticky.notifStreamEnabled || sticky.stayConnected) runCatching {
+        if (sticky.notifStreamEnabled || sticky.transcriptStreamEnabled || sticky.stayConnected) runCatching {
             ContextCompat.startForegroundService(app, Intent(app, StayConnectedService::class.java))
         } else runCatching { app.stopService(Intent(app, StayConnectedService::class.java)) }
     }
@@ -574,7 +625,7 @@ class DeviceNodeCoordinator(
         }
         // The kill-switch notification names live lanes; keep it current while armed.
         if (_state.value.arm != DeviceArm.DISARMED) syncHands(armed = true)
-        if (sticky.notifStreamEnabled || sticky.stayConnected) StayConnectedService.refresh(app)
+        if (sticky.notifStreamEnabled || sticky.transcriptStreamEnabled || sticky.stayConnected) StayConnectedService.refresh(app)
     }
 
     private fun stopLane(laneOrigin: String) {
@@ -614,11 +665,23 @@ class DeviceNodeCoordinator(
                 return DeviceLanePolicy.fail(command.commandId, "notification_scope_mismatch")
             args.remove("origin"); args.remove("profile")
         }
+        val transcriptCommand = command.action in setOf(
+            "device.recorder.transcripts.list", "device.recorder.transcripts.search", "device.recorder.transcripts.ack",
+        )
+        val transcriptConsent = sticky.transcriptStreamConsentVersion
+        if (transcriptCommand) {
+            if ((args.has("origin") && deviceLaneKey(args.optString("origin")) != deviceLaneKey(laneOrigin)) ||
+                (args.has("profile") && args.optString("profile") != profile))
+                return DeviceLanePolicy.fail(command.commandId, "transcript_scope_mismatch")
+            args.remove("origin"); args.remove("profile")
+        }
         val owner = HandsClient.controllerId(deviceLaneKey(laneOrigin), profile)
         synchronized(owners) { owners.getOrPut(deviceLaneKey(laneOrigin)) { linkedSetOf() }.add(owner) }
         val reply = handsClient.command(command.action, args.toString(), owner)
         if (notificationCommand && (sticky.notifStreamConsentVersion != notificationConsent || !notificationRouteApproved()))
             return DeviceLanePolicy.fail(command.commandId, "notification_scope_mismatch", "Notification forwarding approval changed before delivery.")
+        if (transcriptCommand && sticky.transcriptStreamConsentVersion != transcriptConsent)
+            return DeviceLanePolicy.fail(command.commandId, "transcript_scope_mismatch", "Transcript forwarding approval changed before delivery.")
         return DeviceResult(command.commandId, reply.ok, reply.resultJson, reply.errorCode, reply.message)
     }
     private suspend fun handleCommand(laneOrigin: String, command: DeviceCommand) {

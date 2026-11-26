@@ -34,6 +34,8 @@ internal object AccessibilityReadiness {
 
 data class HandsState(
     val serving: Boolean = false,
+    val alwaysOn: Boolean = false,
+    val batteryUnrestricted: Boolean = false,
     val consent: Boolean = false,
     val armed: Boolean = false,
     val backend: String = "hybrid",
@@ -65,6 +67,8 @@ class HandsRuntime(
     private val _localAuthorization = MutableStateFlow<String?>(null)
     val localAuthorization: StateFlow<String?> = _localAuthorization
     private val _state = MutableStateFlow(HandsState(
+        alwaysOn = preferences.getBoolean("always_on", false),
+        batteryUnrestricted = HandsAlwaysOn.isBatteryUnrestricted(context),
         backend = preferences.getString("backend", "hybrid") ?: "hybrid",
         target = preferences.getString("target", "agent") ?: "agent",
         protectedPackages = preferences.getStringSet("protected", emptySet()).orEmpty().toSet(),
@@ -101,6 +105,20 @@ class HandsRuntime(
         disarmControl()
         preferences.edit().putString("backend", backend).putString("target", target).apply()
         _state.value = state.value.copy(backend = backend, target = target)
+    }
+
+    @Synchronized fun setAlwaysOn(enabled: Boolean) {
+        HandsAlwaysOn.setEnabled(context, enabled)
+        _state.value = state.value.copy(
+            alwaysOn = enabled,
+            batteryUnrestricted = HandsAlwaysOn.isBatteryUnrestricted(context),
+        )
+    }
+
+    @Synchronized fun refreshNetworkEndpoints() {
+        if (_remoteAccess.value.enabled) {
+            _remoteAccess.value = _remoteAccess.value.copy(endpoints = remoteEndpoints())
+        }
     }
 
     fun protect(packages: Set<String>) {
@@ -355,8 +373,14 @@ class HandsRuntime(
         if (standaloneDeadline != 0L && (standaloneDeadline <= SystemClock.elapsedRealtime() || !standaloneHold.isHeld)) {
             standaloneDeadline = 0L; standaloneHold.release()
         }
-        _state.value = state.value.copy(consent = approved, armed = lease.active(), client = controllerLabel,
-            message = message ?: state.value.message)
+        _state.value = state.value.copy(
+            alwaysOn = HandsAlwaysOn.isEnabled(context),
+            batteryUnrestricted = HandsAlwaysOn.isBatteryUnrestricted(context),
+            consent = approved,
+            armed = lease.active(),
+            client = controllerLabel,
+            message = message ?: state.value.message,
+        )
         try {
             // Both targets require an unlocked phone. Keep the visible, bounded hold
             // while an agent reasons, without waking a sleeping or locked device.
@@ -385,6 +409,7 @@ class HandsRuntime(
             else -> st.target
         }
         return ok(JSONObject().put("service", "hermes-hands").put("protocol_version", 1)
+            .put("always_on", st.alwaysOn).put("battery_unrestricted", st.batteryUnrestricted)
             .put("armed", st.armed).put("consent_approved", st.consent).put("backend", st.backend)
             .put("target", st.target).put("effective_target", effectiveTarget)
             .put("expires_in_seconds", lease.remainingSeconds()).put("a11y_bound", CompanionAccessibilityService.bound)
@@ -466,6 +491,7 @@ class HandsRuntime(
             check(notifications.state.value.consentVersion == version) { "notification_scope_changed" }
             result ?: error("unsupported_action", action)
         } catch (failure: Exception) { failure(failure) }
+        if (action in RECORDER_ACTIONS) return error("recorder_disabled", "Hands recorder is disabled in this build.")
         if (action in HandsDeviceTools.META_ACTIONS) return try {
             (deviceTools.execute(action, args, ::readPermit) ?: error("unsupported_action", action)).also { reply ->
                 if (action == "device.accessibility.status" && reply.optBoolean("ok")) {
@@ -665,6 +691,7 @@ class HandsRuntime(
                 }
                 action == "device.secure_entry" -> ok(secureEntry.command(owner, args) { executionPermit(allowPrivate = true) })
                 action in HandsNotifications.ACTIONS -> checkNotNull(notifications.command(client.id, action, args) { executionPermit() })
+                action in RECORDER_ACTIONS -> error("recorder_disabled", "Hands recorder is disabled in this build.")
                 action in HandsSecureSettingsTools.ACTIONS -> checkNotNull(secureSettingsTools.execute(action, args) { executionPermit() })
                 action in HandsDeviceTools.ACTIONS -> checkNotNull(deviceTools.execute(action, args) { executionPermit() })
                 action in SCREEN_ACTIONS -> screenCommand(action, args) { executionPermit() }
@@ -1004,7 +1031,16 @@ class HandsRuntime(
             "device.media.sessions", "device.media.now_playing", "device.notifications.nls", "device.power.battery", "device.battery",
             "device.power.state", "device.power.thermal", "device.thermal",
             "device.telemetry", "device.gates.get", "device.power.wake", "device.keyguard.dismiss", "device.shizuku.connect")
-        val CAPABILITIES = SCREEN_ACTIONS + HandsDeviceTools.ACTIONS + HandsNotifications.ACTIONS + HandsSecureSettingsTools.ACTIONS + setOf("device.secure_entry", "device.permissions", "device.status", "device.arm", "device.arm.renew", "device.disarm",
+        private val RECORDER_ACTIONS = setOf(
+            "device.recorder.status",
+            "device.recorder.transcripts.list",
+            "device.recorder.transcripts.search",
+            "device.recorder.transcripts.ack",
+            "device.recorder.control",
+            "device.recorder.call_sync",
+            "device.recorder.audio.pull",
+        )
+        val CAPABILITIES = SCREEN_ACTIONS + HandsDeviceTools.ACTIONS + HandsNotifications.ACTIONS + RECORDER_ACTIONS + HandsSecureSettingsTools.ACTIONS + setOf("device.secure_entry", "device.permissions", "device.status", "device.arm", "device.arm.renew", "device.disarm",
             "device.agent_screen.start", "device.agent_screen.status", "device.agent_screen.stop", "device.device.info",
             "device.audio.volume.get", "device.audio.volume.set", "device.audio.ringer", "device.media.sessions",
             "device.media.now_playing", "device.media.control", "device.clipboard.get", "device.clipboard.set",

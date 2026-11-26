@@ -26,6 +26,7 @@ kc.sqlite
 keystore.properties
 *.keystore
 *.jks
+hands-recorder/libs/*.aar
 
 # Machine-specific Firebase client configuration; server keys remain outside this checkout.
 app/firebase-client.json
