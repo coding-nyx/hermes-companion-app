@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -131,7 +132,7 @@ fun ThreadsScreen(
     var showScheduled by rememberSaveable { mutableStateOf(false) }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     val unreadTotal = sessions.count { it.unread || it.unreadCount > 0 }
-    if (unreadTotal == 0 && unreadOnly) unreadOnly = false
+    LaunchedEffect(unreadTotal) { if (unreadTotal == 0) unreadOnly = false }
     val hiddenScheduled = if (showScheduled) 0 else sessions.count(SessionLists::isScheduled)
     val scoped = SessionLists.scheduledVisible(
         if (telegramOnly) SessionLists.bySource(sessions, SessionLists.SOURCE_TELEGRAM) else sessions, showScheduled)
@@ -175,7 +176,8 @@ fun ThreadsScreen(
                 app.hermes.companion.design.SearchField(query, { query = it }, placeholder = "Search conversations",
                     modifier = Modifier.fillMaxWidth().testTag("threads.filter"))
             }
-            if (sessions.isNotEmpty()) SortRow(
+            // Always shown, even on an empty list: the Show menu is how archived chats come back.
+            SortRow(
                 unreadOnly = unreadOnly,
                 unreadCount = unreadTotal,
                 onUnreadOnly = { unreadOnly = it },
@@ -282,6 +284,7 @@ fun ThreadsScreen(
                                 onDeleteRequest = onDeleteRequest,
                                 // A hairline only between rows: never above the first row or right under a group label.
                                 divider = rail.getOrNull(index - 1) is RailItem.Thread,
+                                botName = if (item.session.profileId == activeProfileId) agentName.orEmpty() else item.session.profileId,
                             )
                         }
                     }
@@ -388,17 +391,19 @@ private fun SortRow(
     // Any non-default scope is named on the chip, so a narrowed list never looks complete.
     val scope = listOfNotNull(if (telegramOnly) "Telegram only" else null, if (showArchived) "archived" else null,
         if (showScheduled) "scheduled" else null)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page)
-        .selectableGroup().testTag("threads.sort"),
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).testTag("threads.sort"),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilterChip("All", !unreadOnly, { onUnreadOnly(false) }, Modifier.testTag("threads.chip.all"), role = Role.Tab)
-        FilterChip(filterChipLabel("Unread", unreadCount), unreadOnly, { onUnreadOnly(true) }, Modifier.testTag("threads.chip.unread"), role = Role.Tab)
+        // The two filters are one choice group; the sort chip is a menu button outside it.
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip("All", !unreadOnly, { onUnreadOnly(false) }, Modifier.testTag("threads.chip.all"), role = Role.Tab)
+            FilterChip(filterChipLabel("Unread", unreadCount), unreadOnly, { onUnreadOnly(true) }, Modifier.testTag("threads.chip.unread"), role = Role.Tab)
+        }
         Box {
-            FilterChip((listOf("Sort: $sortName") + scope).joinToString(" · "), false, { menu = true },
+            MenuChip((listOf("Sort: $sortName") + scope).joinToString(" · "), { menu = true },
                 Modifier.testTag("threads.sort.menu").semantics {
                     stateDescription = listOfNotNull(if (telegramOnly) "Telegram only" else "All sources", if (showArchived) "Archived included" else null,
                         if (showScheduled) "Scheduled runs shown" else "Scheduled runs hidden").joinToString(", ")
-                }, trailingSymbol = "expand_more")
+                })
             DropdownMenu(menu, { menu = false }, containerColor = CompanionColor.VoidElevated) {
                 MenuGroupLabel("Sort by")
                 ThreadSort.entries.forEach { option ->
@@ -415,6 +420,20 @@ private fun SortRow(
                 DropdownMenuItem(text = { Text("Archived chats") }, leadingIcon = { Box(Modifier.size(24.dp)) { if (showArchived) app.hermes.companion.design.StudioSymbol("check", CompanionColor.Text) } },
                     onClick = { menu = false; onToggleArchived(!showArchived) }, modifier = Modifier.testTag("threads.filter.archived"))
             }
+        }
+    }
+}
+
+/** A chip-shaped menu button: same look as an unselected filter chip, but a plain button, never a choice. */
+@Composable
+private fun MenuChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val tokens = LocalCompanionTokens.current
+    Box(modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Row(Modifier.heightIn(min = 32.dp).clip(tokens.shapes.shape(tokens.shapes.pill)).background(tokens.colors.surfaceMuted)
+            .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = CompanionType.Label.copy(color = tokens.colors.textPrimary), maxLines = 1)
+            MaterialSymbol("expand_more", tokens.colors.textPrimary, size = 18.dp)
         }
     }
 }
@@ -451,6 +470,7 @@ private fun ThreadRow(
     onOpen: (SessionRef) -> Unit,
     onDeleteRequest: (SessionRef) -> Unit,
     divider: Boolean = true,
+    botName: String = "",
 ) {
     val largeText = LocalDensity.current.fontScale >= 1.3f
     val line = CompanionColor.Line
@@ -462,7 +482,7 @@ private fun ThreadRow(
         // State joins the meta line instead of costing every row a third line.
         if (session.archived) add("Archived") else if (session.ended) add("Ended")
     }.joinToString(" · ")
-    val preview = app.hermes.companion.domain.MessagePreview.plain(session.preview)
+    val preview = app.hermes.companion.domain.MessagePreview.rosterLine(session.preview)
     var optionsOpen by remember(session.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp)
         .drawBehind { if (divider) drawLine(line, Offset(72.dp.toPx(), 0f), Offset(size.width, 0f), 1.dp.toPx()) }
@@ -470,9 +490,13 @@ private fun ThreadRow(
             onLongClickLabel = "Request conversation deletion", onLongClick = { onDeleteRequest(session) })
         .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Md)
         .testTag("threads.row.${session.id}")
-        .semantics { stateDescription = listOfNotNull(if (unread) "Unread, $count new" else "Read", if (session.archived) "Archived" else if (session.ended) "Ended" else null).joinToString(", ") },
+        .semantics {
+            listOfNotNull(if (unread) "Unread, $count new" else null, if (session.archived) "Archived" else if (session.ended) "Ended" else null)
+                .joinToString(", ").ifBlank { null }?.let { stateDescription = it }
+        },
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        IdentityAvatar(session.profileId.ifBlank { session.id }, title)
+        // The avatar is the chat's bot (tint and initial), matching the chat header.
+        IdentityAvatar(session.profileId.ifBlank { session.id }, botName.ifBlank { session.profileId.ifBlank { title } })
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, style = CompanionType.RowTitle.copy(fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold),
@@ -481,7 +505,7 @@ private fun ThreadRow(
                 // Bold title plus the "N new" count already say unread; a dot only costs title width.
             }
             if (preview.isNotBlank() || meta.isNotBlank()) Text(preview.ifBlank { meta }, style = CompanionType.Secondary,
-                color = if (unread) CompanionColor.Text else CompanionColor.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = if (unread) CompanionColor.Text else CompanionColor.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.testTag("threads.meta.${session.id}"))
             if (preview.isNotBlank() && (session.archived || session.ended)) Text(if (session.archived) "Archived" else "Ended",
                 style = CompanionType.Caption, modifier = Modifier.testTag(if (session.archived) "threads.archived.${session.id}" else "threads.ended.${session.id}"))

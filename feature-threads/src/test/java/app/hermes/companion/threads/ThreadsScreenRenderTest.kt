@@ -383,4 +383,13 @@ class ThreadsScreenRenderTest {
         rule.onNodeWithTag("threads.refresh").performClick()
         assertEquals(1, refreshed)
     }
+
+    @Test fun emptyListStillOffersArchivedChats() {
+        var archived: Boolean? = null
+        rule.setContent { CompanionTheme { ThreadsScreen(sessions = emptyList(), showArchived = false, onToggleArchived = { archived = it }, nowMs = now) } }
+        rule.onNodeWithTag("threads.empty").assertIsDisplayed()
+        rule.onNodeWithTag("threads.sort.menu").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("threads.filter.archived").performClick()
+        assertEquals(true, archived)
+    }
 }
