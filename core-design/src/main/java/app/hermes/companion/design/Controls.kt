@@ -1,6 +1,9 @@
 package app.hermes.companion.design
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.Immutable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,8 +48,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Visual weight of an [ActionButton]. One accent, no fills except the primary. */
-enum class ActionKind { PRIMARY, GHOST, DANGER }
+/**
+ * Visual weight of an [ActionButton]. One PRIMARY per region; SECONDARY for every other button;
+ * TERTIARY for low-weight text actions; DANGER for stop/remove/revoke. DANGER_CONFIRM is only the
+ * confirm button of an irreversible dialog (and End call in voice).
+ */
+enum class ActionKind {
+    PRIMARY, SECONDARY, TERTIARY, DANGER, DANGER_CONFIRM;
+
+    companion object {
+        @Deprecated("Use SECONDARY", ReplaceWith("ActionKind.SECONDARY"))
+        val GHOST: ActionKind = SECONDARY
+    }
+}
 
 /** Centers text inside the action's touch target instead of using text as a 48dp spacer. */
 @Composable
@@ -64,50 +78,72 @@ fun ActionText(
 }
 
 /**
- * Shared action with a 48dp target, wrapping text and an explicit busy state.
- * Primary actions use the accent fill; secondary actions stay unfilled.
+ * Shared action with a 48dp target, a centred wrapping label and an explicit busy state.
+ * Disabled keeps the shape with a tonal fill; it never becomes an outline.
  */
 @Composable
 fun ActionButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    kind: ActionKind = ActionKind.GHOST,
+    kind: ActionKind = ActionKind.SECONDARY,
     enabled: Boolean = true,
     busy: Boolean = false,
-    busyLabel: String = "…",
+    /** Label while busy; null keeps [label]. */
+    busyLabel: String? = null,
 ) {
+    val tokens = LocalCompanionTokens.current
+    val palette = tokens.colors
     val active = enabled && !busy
     var focused by remember { mutableStateOf(false) }
-    val accent = when (kind) {
-        ActionKind.PRIMARY, ActionKind.GHOST -> CompanionColor.Action
-        ActionKind.DANGER -> CompanionColor.Danger
+    val style = actionStyle(kind, enabled, palette)
+    val shape = tokens.shapes.shape(tokens.shapes.medium)
+    val outline = when {
+        focused -> BorderStroke(2.dp, palette.focus)
+        else -> style.border
     }
-    val fg = if (!active) CompanionColor.TextMute else if (kind == ActionKind.PRIMARY) CompanionColor.OnAction else accent
-    val bg = if (kind == ActionKind.PRIMARY && active) CompanionColor.Action else Color.Transparent
-    val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (kind == ActionKind.PRIMARY) Arrangement.Center else Arrangement.Start,
+        horizontalArrangement = Arrangement.Center,
         modifier = modifier
             .clip(shape)
-            .background(bg)
-            .border(if (focused) 2.dp else 1.dp, if (focused) LocalCompanionTokens.current.colors.focus else if (kind == ActionKind.PRIMARY && active) accent else CompanionColor.LineStrong, shape)
+            .background(style.fill)
+            .then(if (outline != null) Modifier.border(outline, shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(enabled = active, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = if (kind == ActionKind.TERTIARY) 8.dp else 16.dp, vertical = 12.dp),
     ) {
         if (busy) {
-            SignalCursor()
+            // Drawn in the label colour: a signal block would vanish on an accent-filled button.
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = style.content, strokeWidth = 2.dp)
             Spacer(Modifier.width(CompanionSpace.Sm))
         }
         Text(
-            text = if (busy) busyLabel else label,
-            style = CompanionType.Button.copy(color = fg),
+            text = if (busy) busyLabel ?: label else label,
+            style = CompanionType.Button.copy(color = style.content),
+            textAlign = TextAlign.Center,
             maxLines = Int.MAX_VALUE,
             softWrap = true,
         )
+    }
+}
+
+/** Resolved colours for one [ActionKind]; exposed for components that draw their own action chrome. */
+@Immutable
+data class ActionStyle(val fill: Color, val content: Color, val border: BorderStroke?)
+
+fun actionStyle(kind: ActionKind, enabled: Boolean, palette: CompanionPalette): ActionStyle {
+    if (!enabled) {
+        val fill = if (kind == ActionKind.TERTIARY) Color.Transparent else palette.surfaceMuted
+        return ActionStyle(fill, palette.textTertiary, null)
+    }
+    return when (kind) {
+        ActionKind.PRIMARY -> ActionStyle(palette.action, palette.onAction, null)
+        ActionKind.SECONDARY -> ActionStyle(palette.surfaceMuted, palette.textPrimary, null)
+        ActionKind.TERTIARY -> ActionStyle(Color.Transparent, palette.textPrimary, null)
+        ActionKind.DANGER -> ActionStyle(Color.Transparent, palette.danger, BorderStroke(1.dp, palette.danger.copy(alpha = .4f)))
+        ActionKind.DANGER_CONFIRM -> ActionStyle(palette.danger, palette.onDanger, null)
     }
 }
 

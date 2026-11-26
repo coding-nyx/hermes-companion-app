@@ -52,8 +52,12 @@ class ComponentSpecimenRenderTest {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionButton("New chat", {}, kind = ActionKind.PRIMARY)
-                        ActionButton("Details", {})
+                        ActionButton("Details", {}, kind = ActionKind.SECONDARY)
+                        ActionButton("Not now", {}, kind = ActionKind.TERTIARY)
                         ActionButton("Stop", {}, kind = ActionKind.DANGER)
+                        ActionButton("Delete", {}, kind = ActionKind.DANGER_CONFIRM)
+                        ActionButton("Unavailable", {}, kind = ActionKind.PRIMARY, enabled = false)
+                        ActionButton("Saving…", {}, kind = ActionKind.PRIMARY, busy = true)
                     }
                     GroupedSection("Honest status", padded = true) {
                         StatusSummary("Native chat", "Connected · sample", tone = CompanionColor.Success)
