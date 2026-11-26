@@ -82,10 +82,11 @@ fun PreferenceRow(
                     Text(value, style = CompanionType.Secondary)
                 }
             }
-            if (!large && !value.isNullOrBlank()) Row(Modifier.widthIn(max = 112.dp), verticalAlignment = Alignment.CenterVertically,
+            // Values stay on one line; a long one ends in an ellipsis instead of wrapping beside the title.
+            if (!large && !value.isNullOrBlank()) Row(Modifier.widthIn(max = 160.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (valueBusy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
-                Text(value, style = CompanionType.Secondary)
+                Text(value, style = CompanionType.Secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             if (onClick != null) ControlIcon(if (selected) ControlGlyph.CHECK else ControlGlyph.CHEVRON)
         }
