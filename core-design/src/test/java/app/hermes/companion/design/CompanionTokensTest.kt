@@ -85,7 +85,15 @@ class CompanionTokensTest {
         assertEquals(-.9f, t.display.letterSpacing.value)
         assertEquals(15f, t.body.fontSize.value)
         assertEquals(22f, t.body.lineHeight.value)
-        assertEquals(26f, t.voiceCaption.fontSize.value)
+        assertEquals(22f, t.voiceCaption.fontSize.value)
+        assertEquals(30f, t.voiceCaption.lineHeight.value)
+        assertEquals(16f, t.transcript.fontSize.value)
+        assertEquals(24f, t.transcript.lineHeight.value)
+        assertEquals(30f, t.codeDisplay.fontSize.value)
+        assertEquals(36f, t.codeDisplay.lineHeight.value)
+        assertEquals(4f, t.codeDisplay.letterSpacing.value)
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Medium, t.codeDisplay.fontWeight)
+        assertEquals(GeistMono, t.codeDisplay.fontFamily)
         assertEquals(androidx.compose.ui.text.font.FontWeight.SemiBold, t.display.fontWeight)
         assertEquals(androidx.compose.ui.text.font.FontWeight.Medium, t.voiceCaption.fontWeight)
         assertEquals(15f, t.button.fontSize.value)
@@ -104,4 +112,55 @@ class CompanionTokensTest {
         assertEquals(200, CompanionMotion.StandardMs)
         assertEquals(300, CompanionMotion.EmphasizedMs)
     }
+
+    private fun luminance(c: Color): Double {
+        fun channel(v: Float) = if (v <= 0.03928f) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+        return 0.2126 * channel(c.red) + 0.7152 * channel(c.green) + 0.0722 * channel(c.blue)
+    }
+
+    private fun contrast(a: Color, b: Color): Double {
+        val (hi, lo) = listOf(luminance(a), luminance(b)).sortedDescending()
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    @Test fun identityTintsMatchSpecAndReadAtAa() {
+        val light = companionTokens(false).colors.identity
+        val dark = companionTokens(true).colors.identity
+        assertEquals(IdentityTintCount, light.size)
+        assertEquals(IdentityTintCount, dark.size)
+        fun hex(c: Color) = "%06X".format(c.toArgb() and 0xFFFFFF)
+        assertEquals("E3EBDF/4A6741 E1E7EF/3F5675 ECE1EA/6B4562 F1E8D2/7A5D1E DDEAE8/36625D EEDFDC/7D4740 E6E3F0/4F4878 E9E6E1/57534E".split(' '),
+            light.map { "${hex(it.container)}/${hex(it.content)}" })
+        assertEquals("1F2A1C/A9C49F 1C2430/A3B6D1 2B1E28/CDA6C3 2E2614/D9C08A 182927/99C6C0 2E1D1B/DDAAA4 221F30/B5ADDC 262422/C9C3BC".split(' '),
+            dark.map { "${hex(it.container)}/${hex(it.content)}" })
+        for (tint in light + dark) {
+            assertTrue("Tint ${hex(tint.content)} on ${hex(tint.container)} is below 4.5:1",
+                contrast(tint.content, tint.container) >= 4.5)
+        }
+        // Classic reuses the same tints; identity never follows the interface style.
+        assertEquals(light, companionTokens(false, InterfaceStyle.CLASSIC).colors.identity)
+        assertEquals(dark, companionTokens(true, InterfaceStyle.CLASSIC).colors.identity)
+        assertEquals(IdentityTintCount - 1, IdentityGroupTint)
+    }
+
+    @Test fun identityIndexIsStableFnv1a() {
+        // Fixed ids map to fixed tints on every device and across releases.
+        assertEquals(mapOf("default" to 6, "ash" to 7, "coder" to 2, "knight" to 4, "research" to 4, "ops" to 3, "" to 5, "Ünïcode" to 3),
+            listOf("default", "ash", "coder", "knight", "research", "ops", "", "Ünïcode").associateWith(::identityIndex))
+        repeat(200) { assertTrue(identityIndex("bot-$it") in 0 until IdentityTintCount) }
+    }
+
+    @Test fun avatarInitialUsesTheFirstGrapheme() {
+        assertEquals("K", avatarInitial("knight"))
+        assertEquals("É", avatarInitial(" école"))
+        assertEquals("?", avatarInitial("  "))
+        assertEquals("👍🏽", avatarInitial("👍🏽 thumbs"))
+    }
+
+    @Test fun filterChipsNeverShowZeroCounts() {
+        assertEquals("All", filterChipLabel("All", null))
+        assertEquals("Unread", filterChipLabel("Unread", 0))
+        assertEquals("Unread 3", filterChipLabel("Unread", 3))
+    }
 }
+

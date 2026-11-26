@@ -26,7 +26,27 @@ data class CompanionPalette(
     val signatureAccent: Color, val signatureContainer: Color,
     val ink: Color = textPrimary, val onInk: Color = background,
     val onDanger: Color = onAccent, val action: Color = ink, val onAction: Color = onInk,
+    /** Bot identity tints, indexed by [identityIndex]. Used only inside avatars. */
+    val identity: List<IdentityTint> = identityLight,
 )
+
+/** A muted avatar tint: [content] on [container] is at least 4.5:1. */
+@Immutable
+data class IdentityTint(val container: Color, val content: Color)
+
+/** Number of identity tints; groups and rooms always use the last one (stone). */
+const val IdentityTintCount = 8
+const val IdentityGroupTint = IdentityTintCount - 1
+
+/**
+ * Stable tint index for a bot or client id (FNV-1a 32-bit). Hash the id, never the display
+ * name, so a rename keeps its colour across devices.
+ */
+fun identityIndex(id: String): Int {
+    var h = 0x811C9DC5.toInt()
+    for (b in id.encodeToByteArray()) h = (h xor (b.toInt() and 0xFF)) * 0x01000193
+    return Math.floorMod(h, IdentityTintCount)
+}
 
 enum class LoadingIndicator { STANDARD, SIGNAL }
 enum class BrandSignature { NONE, SIGNAL }
@@ -70,6 +90,16 @@ fun companionTokens(dark: Boolean, interfaceStyle: InterfaceStyle = InterfaceSty
 }
 
 private fun color(hex: Long) = Color(hex or 0xFF000000)
+private fun tint(container: Long, content: Long) = IdentityTint(color(container), color(content))
+// Sage, Slate, Plum, Ochre, Lagoon, Rosewood, Iris, Stone. None is orange, so none competes with the accent.
+private val identityLight = listOf(
+    tint(0xE3EBDF, 0x4A6741), tint(0xE1E7EF, 0x3F5675), tint(0xECE1EA, 0x6B4562), tint(0xF1E8D2, 0x7A5D1E),
+    tint(0xDDEAE8, 0x36625D), tint(0xEEDFDC, 0x7D4740), tint(0xE6E3F0, 0x4F4878), tint(0xE9E6E1, 0x57534E),
+)
+private val identityDark = listOf(
+    tint(0x1F2A1C, 0xA9C49F), tint(0x1C2430, 0xA3B6D1), tint(0x2B1E28, 0xCDA6C3), tint(0x2E2614, 0xD9C08A),
+    tint(0x182927, 0x99C6C0), tint(0x2E1D1B, 0xDDAAA4), tint(0x221F30, 0xB5ADDC), tint(0x262422, 0xC9C3BC),
+)
 private val defaultLight = CompanionPalette(
     color(0xFAFAF9), color(0xFFFFFF), color(0xFFFFFF), color(0xF2F2F0),
     color(0x161514), color(0x57534E), color(0x6F6A65),
@@ -78,6 +108,7 @@ private val defaultLight = CompanionPalette(
     color(0xB42318), color(0xFDECEA), color(0xE5E3E0), color(0x6F6A65),
     color(0x161514), color(0x161514).copy(alpha = .48f), color(0x161514).copy(alpha = .12f),
     color(0xB04A0B), color(0xFBEEE4), onInk = color(0xFFFFFF), onDanger = color(0xFFFFFF),
+    identity = identityLight,
 )
 private val defaultDark = CompanionPalette(
     color(0x111110), color(0x1A1918), color(0x1A1918), color(0x232220),
@@ -87,6 +118,7 @@ private val defaultDark = CompanionPalette(
     color(0xF97066), color(0x3A1716), color(0x2E2C2A), color(0x8F8984),
     color(0xEDEDEB), Color.Black.copy(alpha = .60f), color(0xEDEDEB).copy(alpha = .16f),
     color(0xF59A52), color(0x3A2516), onInk = color(0x111110), onDanger = color(0x1F0A07),
+    identity = identityDark,
 )
 private val classicLight = defaultLight.copy(
     success = color(0x157A43), successContainer = color(0xE3F6EB), warning = color(0x8A5300),
@@ -119,7 +151,8 @@ object CompanionColor {
     val VoidSurface @Composable @ReadOnlyComposable get() = palette.surfaceMuted
     val SurfaceElevated @Composable @ReadOnlyComposable get() = palette.surfaceElevated
     val CardBorder @Composable @ReadOnlyComposable get() = palette.border
-    val BubbleUser @Composable @ReadOnlyComposable get() = palette.accentContainer
+    // User turns are quiet fills; the accent stays rare.
+    val BubbleUser @Composable @ReadOnlyComposable get() = palette.surfaceMuted
     val BubbleAssistant @Composable @ReadOnlyComposable get() = palette.surface
     val Line @Composable @ReadOnlyComposable get() = palette.border
     val LineStrong @Composable @ReadOnlyComposable get() = palette.borderStrong

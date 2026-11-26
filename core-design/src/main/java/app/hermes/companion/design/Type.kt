@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.sp
 
 /** Unmodified OFL font files retain their original names and internal name tables. */
 internal val Geist = FontFamily(Font(R.font.geist, weight = FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))), Font(R.font.geist, weight = FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))), Font(R.font.geist, weight = FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))), Font(R.font.geist, weight = FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))))
-internal val GeistMono = FontFamily(Font(R.font.geist_mono, variationSettings = FontVariation.Settings(FontVariation.weight(400))))
+internal val GeistMono = FontFamily(Font(R.font.geist_mono, weight = FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))), Font(R.font.geist_mono, weight = FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))))
 
 @Immutable
 data class CompanionTypographyTokens(
@@ -32,7 +32,11 @@ data class CompanionTypographyTokens(
     val secondary: TextStyle = role(14, 20),
     val meta: TextStyle = role(13, 18),
     val button: TextStyle = role(15, 20, FontWeight.Medium),
-    val voiceCaption: TextStyle = role(26, 34, FontWeight.Medium),
+    val voiceCaption: TextStyle = role(22, 30, FontWeight.Medium),
+    /** Message bodies in a conversation, user and assistant alike. */
+    val transcript: TextStyle = role(16, 24),
+    /** Pairing codes: mono, spaced digits that read aloud cleanly. */
+    val codeDisplay: TextStyle = role(30, 36, FontWeight.Medium).copy(fontFamily = GeistMono, letterSpacing = 4.sp),
     val bootWordmark: TextStyle = role(28, 34, FontWeight.SemiBold),
 )
 
@@ -61,5 +65,7 @@ object CompanionType {
     val Meta @Composable @ReadOnlyComposable get() = roles.meta.copy(color = CompanionColor.TextDim)
     val Button @Composable @ReadOnlyComposable get() = roles.button.copy(color = CompanionColor.Text)
     val VoiceCaption @Composable @ReadOnlyComposable get() = roles.voiceCaption.copy(color = CompanionColor.Text)
+    val Transcript @Composable @ReadOnlyComposable get() = roles.transcript.copy(color = CompanionColor.Text)
+    val CodeDisplay @Composable @ReadOnlyComposable get() = roles.codeDisplay.copy(color = CompanionColor.Text)
     val BootWordmark @Composable @ReadOnlyComposable get() = roles.bootWordmark.copy(color = CompanionColor.Text)
 }

@@ -1,5 +1,7 @@
 package app.hermes.companion
 
+import app.hermes.companion.design.ConnectionStatus
+import app.hermes.companion.design.HeaderContext
 import app.hermes.companion.design.ActionText
 
 import androidx.compose.foundation.layout.heightIn
@@ -614,7 +616,7 @@ fun CompanionShell(
                     onHostSwitch = { showHostSheet = true }, onSettings = { showSettingsSheet = true }, onConnections = onBackendConnections,
                     onChats = { onTab(MainTab.THREADS) },
                     context = {
-                        ConnectionContext(connectionStatus(state), state.hostName.ifBlank { state.origin.orEmpty().substringAfter("://") },
+                        HeaderContext(connectionStatus(state), state.hostName.ifBlank { state.origin.orEmpty().substringAfter("://") },
                             state.chatAgentName, { showHostSheet = true }, { showProfileSheet = true },
                             agentEnabled = state.origin != null && state.profiles.isNotEmpty() && !state.loading)
                     })
@@ -1041,7 +1043,7 @@ private fun Header(
         titleModifier = if (inChat) Modifier.testTag("header.session.actions") else Modifier,
         onTitleClick = if (inChat && !state.inRoom && app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId)) onSessionActions else null,
         context = if (inChat) null else ({
-            ConnectionContext(connectionStatus(state), host, profile, onHost, onAgent,
+            HeaderContext(connectionStatus(state), host, profile, onHost, onAgent,
                 agentEnabled = state.origin != null && state.profiles.isNotEmpty() && !state.loading)
         }),
         leading = if (!inChat) null else ({
@@ -1100,9 +1102,6 @@ internal fun threadMeta(session: SessionRef?, nowMs: Long = System.currentTimeMi
     return parts.joinToString(" · ")
 }
 
-/** What the header says about the link to the host. Always spelled out; the dot only supplements it. */
-internal enum class ConnectionStatus(val label: String) { CONNECTED("Connected"), CONNECTING("Connecting…"), OFFLINE("Offline") }
-
 internal fun connectionStatus(state: CompanionState): ConnectionStatus = when {
     state.origin == null -> ConnectionStatus.OFFLINE
     state.loading -> ConnectionStatus.CONNECTING
@@ -1111,44 +1110,3 @@ internal fun connectionStatus(state: CompanionState): ConnectionStatus = when {
     else -> ConnectionStatus.CONNECTING
 }
 
-/** Status label plus explicit host and agent controls, each a full 48dp target with a spoken name. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ConnectionContext(status: ConnectionStatus, host: String, agent: String?,
-    onHost: () -> Unit, onAgent: () -> Unit, agentEnabled: Boolean) {
-    FlowRow(Modifier.fillMaxWidth().testTag("header.context"), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.Center) {
-        Row(Modifier.heightIn(min = 48.dp).padding(end = 4.dp).testTag("header.status")
-            .semantics(mergeDescendants = true) { contentDescription = "Connection: ${status.label}" },
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val dot = when (status) {
-                ConnectionStatus.CONNECTED -> CompanionColor.Success
-                ConnectionStatus.CONNECTING -> CompanionColor.Warn
-                ConnectionStatus.OFFLINE -> CompanionColor.TextMute
-            }
-            Box(Modifier.size(8.dp).background(dot, androidx.compose.foundation.shape.CircleShape)
-                .then(if (status == ConnectionStatus.OFFLINE) Modifier.border(1.dp, CompanionColor.LineStrong, androidx.compose.foundation.shape.CircleShape) else Modifier))
-            Text(status.label, style = CompanionType.Caption, color = CompanionColor.TextDim, maxLines = 1)
-        }
-        ContextChip("computer", host.ifBlank { "Host" }, "Host: ${host.ifBlank { "none" }}. Switch host", "context.host", onHost)
-        if (agent != null) ContextChip("smart_toy", agent, "Agent: $agent. Switch agent", "context.agent", onAgent, agentEnabled)
-    }
-}
-
-@Composable
-private fun ContextChip(icon: String, text: String, description: String, tag: String, onClick: () -> Unit, enabled: Boolean = true) {
-    val tokens = LocalCompanionTokens.current
-    val shape = tokens.shapes.shape(tokens.shapes.pill)
-    Box(Modifier.heightIn(min = 48.dp).testTag(tag)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .semantics(mergeDescendants = true) { contentDescription = description },
-        contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = 168.dp).clip(shape).background(CompanionColor.VoidSurface)
-            .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MaterialSymbol(icon, if (enabled) CompanionColor.Text else CompanionColor.TextMute, size = 18.dp)
-            Text(text, style = CompanionType.Caption, color = if (enabled) CompanionColor.Text else CompanionColor.TextMute,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
