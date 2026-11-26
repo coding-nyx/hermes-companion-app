@@ -14,11 +14,12 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.hermes.companion.design.ActionButton
-import app.hermes.hands.ui.GlassCard
+import app.hermes.companion.design.CompanionColor
+import app.hermes.companion.design.CompanionSpace
+import app.hermes.companion.design.CompanionType
+import app.hermes.companion.design.PageToolbar
+import app.hermes.hands.ui.HandsSection
 import app.hermes.hands.ui.HandsTheme
-import app.hermes.hands.ui.HandsType
-import app.hermes.hands.ui.PageToolbar
-import app.hermes.hands.ui.SectionHeader
 
 /** Disabled stub while `:hands-recorder` is detached from app compilation. */
 class RecorderSettingsActivity : ComponentActivity() {
@@ -30,17 +31,15 @@ class RecorderSettingsActivity : ComponentActivity() {
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .background(HandsTheme.colors.background)
-                        .safeDrawingPadding()
-                        .padding(16.dp),
+                        .background(CompanionColor.Void)
+                        .safeDrawingPadding(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    PageToolbar("Hands", "RECORDER DISABLED")
-                    GlassCard(padded = true) {
-                        SectionHeader("Recorder disabled")
+                    PageToolbar("Hands", "Recorder off")
+                    HandsSection("Recorder disabled", Modifier.padding(horizontal = CompanionSpace.Page), divider = false) {
                         Text(
                             "On-device audio recording and transcription are disabled in this build.",
-                            style = HandsType.Body,
+                            style = CompanionType.Body,
                         )
                         ActionButton("Close", ::finish)
                     }

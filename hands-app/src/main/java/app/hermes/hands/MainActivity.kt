@@ -43,7 +43,15 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import app.hermes.companion.design.ActionButton
 import app.hermes.companion.design.ActionKind
+import app.hermes.companion.design.CompanionColor
+import app.hermes.companion.design.CompanionSpace
+import app.hermes.companion.design.CompanionType
+import app.hermes.companion.design.KeyValueRow
+import app.hermes.companion.design.LocalCompanionTokens
+import app.hermes.companion.design.PageToolbar
+import app.hermes.companion.design.SheetHeading
 import app.hermes.companion.device.DevicePrivacy
 import app.hermes.hands.engine.ShizukuStatus
 import app.hermes.hands.ui.*
@@ -59,7 +67,7 @@ private const val SECURE_SETTINGS_GRANT_COMMAND =
 private fun AccessibilitySwitch(enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("Hands Accessibility", modifier = Modifier.weight(1f), style = HandsType.Body)
+        Text("Hands Accessibility", modifier = Modifier.weight(1f), style = CompanionType.Body)
         Switch(checked = enabled, onCheckedChange = onChange,
             modifier = Modifier.testTag("hands.accessibility.toggle")
                 .semantics { contentDescription = "Hands Accessibility" })
@@ -238,7 +246,7 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color(0xCC000000))
+                                .background(LocalCompanionTokens.current.colors.scrim)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -272,20 +280,20 @@ class MainActivity : ComponentActivity() {
                 token?.let { (approvalId, secret) ->
                     AlertDialog(
                         onDismissRequest = { finishManualToken(false); token = null },
-                        shape = RoundedCornerShape(22.dp),
-                        containerColor = HandsTheme.colors.surfaceElevated,
-                        titleContentColor = HandsTheme.colors.textPrimary,
-                        textContentColor = HandsTheme.colors.textSecondary,
-                        title = { Text("Client token", style = HandsType.Title) },
+                        shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.large),
+                        containerColor = CompanionColor.SurfaceElevated,
+                        titleContentColor = CompanionColor.Text,
+                        textContentColor = CompanionColor.TextDim,
+                        title = { Text("Client token", style = CompanionType.TitleSmall) },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
                                     "Copy this token to your client's private credential storage. Closing without copying revokes it. Control still requires approval on this phone.",
-                                    style = HandsType.Body,
+                                    style = CompanionType.Body,
                                 )
-                                GlassInsetCard {
+                                InsetWell {
                                     SelectionContainer {
-                                        Text(secret, style = HandsType.Mono.copy(color = HandsTheme.colors.accent))
+                                        Text(secret, style = CompanionType.Mono)
                                     }
                                 }
                             }
@@ -427,14 +435,17 @@ fun HandsScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(HandsTheme.colors.background)
+            .background(CompanionColor.Void)
             .safeDrawingPadding()
             .testTag("hands.screen")
     ) {
-        PageToolbar("Hands", "${if (state.target == "agent") "AGENT" else "PHONE"} · ${if (state.serving) "ONLINE" else "OFF"}")
+        PageToolbar("Hands", "", actions = {
+            StatusChip(if (state.serving) "Online" else "Off", if (state.serving) StatusTone.ACTIVE else StatusTone.NEUTRAL,
+                Modifier.testTag("hands.status"))
+        })
 
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-            GlassSegmentedControl(
+        Box(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page, vertical = 4.dp)) {
+            SegmentedTabs(
                 items = listOf("Control", "Clients", "Access", "Alerts"),
                 selectedIndex = tab,
                 onSelect = { tab = it },
@@ -447,20 +458,20 @@ fun HandsScreen(
                 .clipToBounds()
                 .testTag("hands.viewport")
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = CompanionSpace.Page),
         ) {
             if (tab == 0) {
                 HandsSection("Session") {
                     if (privacyActive) {
-                        Text("Private entry is shielding remote access.", style = HandsType.Body)
+                        Text("Private entry is shielding remote access.", style = CompanionType.Body)
                         ActionButton("Finish private entry", onPrivateEntry, kind = ActionKind.PRIMARY)
                     }
-                    ProtocolStatus(
-                        "${if (state.armed) "Active controller" else "Control"}",
-                        if (state.armed) state.client else if (state.serving) "Ready for a controller" else "Off"
+                    if (state.serving) ProtocolStatus(
+                        if (state.armed) "Active controller" else "Control",
+                        if (state.armed) state.client else "Ready for a controller",
+                        if (state.armed) StatusTone.ACTIVE else StatusTone.NEUTRAL,
                     )
-                    Text(state.message, style = HandsType.Body, modifier = Modifier.testTag("hands.message"))
+                    Text(state.message, style = CompanionType.Body, modifier = Modifier.testTag("hands.message"))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!state.serving) ActionButton("Start service", onStart, Modifier.testTag("hands.start"), ActionKind.PRIMARY)
                         if (state.armed) ActionButton("Stop control", onDisarm, Modifier.testTag("hands.disarm"), ActionKind.DANGER)
@@ -471,10 +482,10 @@ fun HandsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Always-on host", style = HandsType.Body)
+                            Text("Always-on host", style = CompanionType.RowTitle)
                             Text(
                                 "Auto-start after reboot or updates and recover if closed in the background.",
-                                style = HandsType.Caption,
+                                style = CompanionType.Caption,
                             )
                         }
                         Switch(
@@ -487,7 +498,7 @@ fun HandsScreen(
                     if (!state.batteryUnrestricted && (state.alwaysOn || state.serving)) {
                         Text(
                             "Battery optimization is restricting background reliability on this phone.",
-                            style = HandsType.Caption.copy(color = HandsTheme.colors.warning),
+                            style = CompanionType.Caption.copy(color = CompanionColor.Warn),
                         )
                         ActionButton(
                             "Allow unrestricted battery",
@@ -496,20 +507,20 @@ fun HandsScreen(
                             ActionKind.PRIMARY,
                         )
                     } else if (state.batteryUnrestricted) {
-                        ProtocolStatus("Background battery", "Unrestricted")
+                        ProtocolStatus("Background battery", "Unrestricted", StatusTone.ACTIVE)
                     }
                 }
 
                 HandsSection("Work screen") {
-                    Choice("Auto (adaptive)", "Uses virtual display when locked; phone screen when unlocked.", state.target == "auto") { onTarget("auto") }
-                    Choice("Separate agent screen", "Work in another display while you use your phone. Requires Shizuku and Android 14+.", state.target == "agent") { onTarget("agent") }
-                    Choice("Phone screen", "The agent operates the screen you are using.", state.target == "primary") { onTarget("primary") }
+                    ChoiceRow("Auto (adaptive)", state.target == "auto", { onTarget("auto") }, detail = "Uses virtual display when locked; phone screen when unlocked.")
+                    ChoiceRow("Separate agent screen", state.target == "agent", { onTarget("agent") }, detail = "Work in another display while you use your phone. Requires Shizuku and Android 14+.")
+                    ChoiceRow("Phone screen", state.target == "primary", { onTarget("primary") }, detail = "The agent operates the screen you are using.")
                     if (state.target in setOf("agent", "auto")) {
                         Text(
                             if (state.displayId > 0) "Agent display ${state.displayId} · floating preview"
                             else if (state.target == "auto") "Virtual display auto-launches on demand when locked"
                             else "No agent display open",
-                            style = HandsType.Caption,
+                            style = CompanionType.Caption,
                         )
                         if (state.target == "agent") {
                             ActionButton(
@@ -523,10 +534,10 @@ fun HandsScreen(
                 }
 
                 HandsSection("Control engine") {
-                    Choice("Hybrid", "Accessibility on the phone screen; Shizuku for the separate screen and when Accessibility is unavailable.", state.backend == "hybrid") { onBackend("hybrid") }
-                    Choice("Shizuku", "Use the privileged Android backend for every screen action.", state.backend == "shizuku") { onBackend("shizuku") }
-                    Choice("Accessibility", "Operate the phone screen through Android Accessibility.", state.backend == "accessibility") { onBackend("accessibility") }
-                    Text(engine.message, style = HandsType.Caption, modifier = Modifier.testTag("hands.shizuku.status"))
+                    ChoiceRow("Hybrid", state.backend == "hybrid", { onBackend("hybrid") }, detail = "Accessibility on the phone screen; Shizuku for the separate screen and when Accessibility is unavailable.")
+                    ChoiceRow("Shizuku", state.backend == "shizuku", { onBackend("shizuku") }, detail = "Use the privileged Android backend for every screen action.")
+                    ChoiceRow("Accessibility", state.backend == "accessibility", { onBackend("accessibility") }, detail = "Operate the phone screen through Android Accessibility.")
+                    Text(engine.message, style = CompanionType.Caption, modifier = Modifier.testTag("hands.shizuku.status"))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionButton(if (engine.permissionGranted) "Connect Shizuku" else "Allow Shizuku", onShizuku, enabled = engine.running)
                         ActionButton(if (engine.installed) "Open Shizuku" else "Get Shizuku", onOpenShizuku)
@@ -536,10 +547,10 @@ fun HandsScreen(
                     AccessibilitySwitch(permissions.firstOrNull { it.id == "accessibility" }?.granted == true, onAccessibilityToggle)
                 }
 
-                HandsSection("Protected apps") {
+                HandsSection("Protected apps", divider = false) {
                     Text(
                         "Use exact package names or prefix.* rules. These apps cannot be opened, read or controlled. Saving changes ends the current session.",
-                        style = HandsType.Caption,
+                        style = CompanionType.Caption,
                     )
                     OutlinedTextField(
                         value = protectDraft,
@@ -557,26 +568,27 @@ fun HandsScreen(
                 HandsSection("Connect an agent") {
                     Text(
                         "Any authorized agent or app can use Hands. Your model and conversations stay in the agent you choose.",
-                        style = HandsType.Body,
+                        style = CompanionType.Body,
                     )
                     Text(
                         "Use the encrypted HTTP API directly or the optional MCP bridge over LAN or Tailscale. Companion can connect locally.",
-                        style = HandsType.Caption,
+                        style = CompanionType.Caption,
                     )
                 }
 
                 HandsSection("LAN / Tailscale") {
-                    ProtocolStatus("Remote access", if (remote.enabled) "On · encrypted TLS" else "Off")
-                    Text(remote.message, style = HandsType.Caption)
+                    ProtocolStatus("Remote access", if (remote.enabled) "On · encrypted" else "Off",
+                        if (remote.enabled) StatusTone.ACTIVE else StatusTone.NEUTRAL)
+                    Text(remote.message, style = CompanionType.Caption)
                     if (remote.enabled) {
                         if (remote.endpoints.isEmpty()) {
-                            Text("No network address available. Connect Wi-Fi or Tailscale.", style = HandsType.Body)
+                            Text("No network address available. Connect Wi-Fi or Tailscale.", style = CompanionType.Body)
                         }
                         remote.endpoints.forEach { endpoint ->
-                            SelectionContainer { Text(endpoint, style = HandsType.Mono) }
+                            SelectionContainer { Text(endpoint, style = CompanionType.Mono) }
                         }
-                        Text("Phone fingerprint · SHA-256", style = HandsType.Caption)
-                        SelectionContainer { Text(remote.fingerprint.chunked(8).joinToString(" "), style = HandsType.MonoSmall) }
+                        Text("Phone fingerprint · SHA-256", style = CompanionType.Caption)
+                        SelectionContainer { Text(remote.fingerprint.chunked(8).joinToString(" "), style = CompanionType.MonoSmall) }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ActionButton("Pair remote agent", onPair, Modifier.testTag("hands.remote.pair"), ActionKind.PRIMARY)
                             ActionButton("Copy fingerprint", onCopyFingerprint)
@@ -588,7 +600,7 @@ fun HandsScreen(
                                 "LAN / Tailscale encrypted access starts automatically when the service is running. Start the service on the Control tab."
                             else
                                 "Turn this on to accept paired agents at this phone's network addresses. Pairing needs your approval and control requires the service to be running.",
-                            style = HandsType.Body,
+                            style = CompanionType.Body,
                         )
                         ActionButton(
                             if (remote.starting) "Starting encrypted access…" else "Enable LAN / Tailscale",
@@ -597,18 +609,18 @@ fun HandsScreen(
                             ActionKind.PRIMARY,
                             enabled = state.serving && !remote.starting,
                         )
-                        if (!state.serving) Text("Start the service on the Control tab first.", style = HandsType.Caption)
+                        if (!state.serving) Text("Start the service on the Control tab first.", style = CompanionType.Caption)
                     }
                 }
 
                 HandsSection("Local connection") {
                     KeyValueRow("Phone endpoint", "127.0.0.1:8765")
-                    Text("Create a token for a client using an ADB or SSH tunnel. Companion connects from its Device tab.", style = HandsType.Caption)
+                    Text("Create a token for a client using an ADB or SSH tunnel. Companion connects from its Device tab.", style = CompanionType.Caption)
                     ActionButton("Create local token", onCreateToken, Modifier.testTag("hands.token.create"), ActionKind.PRIMARY)
                 }
 
-                HandsSection("Approved clients · ${clients.size}") {
-                    if (clients.isEmpty()) Text("No clients connected yet.", style = HandsType.Body)
+                HandsSection("Approved clients · ${clients.size}", divider = false) {
+                    if (clients.isEmpty()) Text("No clients connected yet.", style = CompanionType.Body)
                     clients.forEach { client ->
                         FlowRow(
                             Modifier.fillMaxWidth(),
@@ -617,7 +629,7 @@ fun HandsScreen(
                         ) {
                             Text(
                                 client.label,
-                                style = HandsType.Body,
+                                style = CompanionType.Body,
                                 modifier = Modifier.weight(1f).widthIn(min = 120.dp).padding(vertical = 12.dp),
                             )
                             ActionButton(
@@ -631,20 +643,22 @@ fun HandsScreen(
                     ActionButton("Revoke all clients", onRevoke, kind = ActionKind.DANGER, enabled = clients.isNotEmpty())
                 }
             } else if (tab == 2) {
-                HandsSection("Mobile permissions") {
+                HandsSection("Mobile permissions", divider = false) {
                     Text(
                         "Grant only the access you want agents to use. SMS, files and other direct data APIs still need an armed session. Notification sharing has its own approval in Alerts.",
-                        style = HandsType.Body,
+                        style = CompanionType.Body,
                     )
-                    permissions.forEach { access ->
-                        GroupSurface(padded = true) {
-                            ProtocolStatus(access.title, if (access.granted) "Allowed" else "Off")
-                            Text(access.summary, style = HandsType.Caption)
+                    permissions.forEachIndexed { index, access ->
+                        if (index > 0) HorizontalDivider(color = CompanionColor.Line)
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ProtocolStatus(access.title, if (access.granted) "Allowed" else "Off",
+                                if (access.granted) StatusTone.ACTIVE else StatusTone.NEUTRAL, titled = true)
+                            Text(access.summary, style = CompanionType.Caption)
                             if (access.id == "secure_settings") {
                                 if (!access.granted) {
-                                    Text("Run this once from a connected computer with Android debugging enabled:", style = HandsType.Caption)
+                                    Text("Run this once from a connected computer with Android debugging enabled:", style = CompanionType.Caption)
                                     SelectionContainer {
-                                        Text(SECURE_SETTINGS_GRANT_COMMAND, style = HandsType.MonoSmall,
+                                        Text(SECURE_SETTINGS_GRANT_COMMAND, style = CompanionType.MonoSmall,
                                             modifier = Modifier.testTag("hands.secure_settings.command"))
                                     }
                                     ActionButton("Copy command", onCopySecureGrant,
@@ -666,22 +680,28 @@ fun HandsScreen(
                     }
                     Text(
                         "Android can restrict SMS and call-log grants for some installers. If a request is blocked, use this app's Android permission settings.",
-                        style = HandsType.Caption,
+                        style = CompanionType.Caption,
                     )
                     ActionButton("Android app settings", { onPermission("app_settings") })
                 }
             } else {
-                HandsSection("Notifications") {
-                    ProtocolStatus("Sharing", if (notificationSharing.enabled) { if (notificationSharing.paused) "Paused" else "On" } else "Off")
-                    Text(notificationSharing.message, style = HandsType.Body)
+                HandsSection("Notifications", divider = false) {
+                    ProtocolStatus("Sharing", if (notificationSharing.enabled) { if (notificationSharing.paused) "Paused" else "On" } else "Off",
+                        when {
+                            !notificationSharing.enabled -> StatusTone.NEUTRAL
+                            notificationSharing.paused -> StatusTone.WARNING
+                            else -> StatusTone.ACTIVE
+                        })
+                    Text(notificationSharing.message, style = CompanionType.Body)
                     Text(
                         "Choose one approved client, specific apps and a content limit. Only that client receives the passive inbox. Sharing never wakes an agent or injects messages into a conversation.",
-                        style = HandsType.Caption,
+                        style = CompanionType.Caption,
                     )
-                    val appSummary = if ("*" in notificationSharing.packages) "All notifications" else "${notificationSharing.packages.size} apps"
+                    val appCount = notificationSharing.packages.size
+                    val appSummary = if ("*" in notificationSharing.packages) "All notifications" else "$appCount ${if (appCount == 1) "app" else "apps"}"
                     Text(
                         "$appSummary · ${notificationSharing.content} · ${notificationSharing.queued} queued",
-                        style = HandsType.MonoSmall,
+                        style = CompanionType.MonoSmall,
                     )
                     ActionButton(
                         "Choose notification sharing",
@@ -690,7 +710,7 @@ fun HandsScreen(
                         ActionKind.PRIMARY,
                         enabled = state.serving,
                     )
-                    if (!state.serving) Text("Start the service on Control first.", style = HandsType.Caption)
+                    if (!state.serving) Text("Start the service on Control first.", style = CompanionType.Caption)
                     if (notificationSharing.enabled) ActionButton("Stop sharing", onStopSharing, kind = ActionKind.DANGER)
                     ActionButton("Notification access", { onPermission("notifications") })
                 }
@@ -699,7 +719,7 @@ fun HandsScreen(
     }
 }
 
-/** Secure live dialog with iOS frosted glass card and Share to Agent pairing workflow. */
+/** Secure live pairing dialog: share instructions with an agent, then approve its request here. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 fun RemotePairingPanel(
@@ -717,7 +737,7 @@ fun RemotePairingPanel(
         buildAgentPairingInstruction(pairing.code, remote.endpoints, remote.fingerprint)
     }
 
-    GlassModalCard(
+    ModalSurface(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 500.dp)
@@ -730,22 +750,22 @@ fun RemotePairingPanel(
             SheetHeading("Pair an agent", onClose)
 
             pairing.pending?.let { pending ->
-                GlassStatusPill("Agent Connection Request", "PENDING", active = true)
+                StatusChip("Connection request · waiting for you", StatusTone.WARNING)
 
-                GlassInsetCard {
+                InsetWell {
                     Text(
                         "Allow ${pending.clientName} to connect?",
-                        style = HandsType.Title.copy(color = HandsTheme.colors.textPrimary),
+                        style = CompanionType.TitleSmall.copy(color = CompanionColor.Text),
                     )
                     Text(
                         "Request from ${pending.peerAddress}",
-                        style = HandsType.MonoSmall.copy(color = HandsTheme.colors.textSecondary),
+                        style = CompanionType.MonoSmall.copy(color = CompanionColor.TextDim),
                     )
                 }
 
                 Text(
                     "This agent receives its own revocable credential and can request control while the service is running.",
-                    style = HandsType.Body.copy(color = HandsTheme.colors.textSecondary),
+                    style = CompanionType.Body.copy(color = CompanionColor.TextDim),
                 )
 
                 FlowRow(
@@ -764,10 +784,10 @@ fun RemotePairingPanel(
             } ?: run {
                 Text(
                     "Share these instructions with your agent or enter this code in your agent's pairing setup, then approve its request here.",
-                    style = HandsType.Body.copy(color = HandsTheme.colors.textSecondary),
+                    style = CompanionType.Body.copy(color = CompanionColor.TextDim),
                 )
 
-                GlassInsetCard {
+                InsetWell {
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center,
@@ -778,17 +798,17 @@ fun RemotePairingPanel(
                         ) {
                             Text(
                                 text = pairing.code,
-                                style = HandsType.LargeTitle.copy(
+                                style = CompanionType.Mono.copy(
                                     fontSize = 32.sp,
-                                    letterSpacing = 4.sp,
-                                    color = HandsTheme.colors.accent,
-                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 40.sp,
+                                    letterSpacing = 2.sp,
+                                    fontWeight = FontWeight.Medium,
                                 ),
                                 modifier = Modifier.testTag("hands.pair.code"),
                             )
                             Text(
                                 "Expires in ${pairing.expiresInSeconds} seconds · one use",
-                                style = HandsType.Caption.copy(color = HandsTheme.colors.textTertiary),
+                                style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
                             )
                         }
                     }
@@ -808,7 +828,7 @@ fun RemotePairingPanel(
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, instruction)
                                 }
-                                context.startActivity(Intent.createChooser(sendIntent, "Share Agent Pairing Instructions"))
+                                context.startActivity(Intent.createChooser(sendIntent, "Share pairing instructions"))
                             }
                         },
                         modifier = Modifier.testTag("hands.pair.share"),
@@ -819,7 +839,7 @@ fun RemotePairingPanel(
                         onClick = {
                             if (onCopyPrompt != null) onCopyPrompt(instruction)
                             else {
-                                val clip = ClipData.newPlainText("Hands Agent Instruction", instruction)
+                                val clip = ClipData.newPlainText("Hands pairing instructions", instruction)
                                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
                             }
                         },
@@ -828,60 +848,32 @@ fun RemotePairingPanel(
                     )
                 }
 
-                GlassInsetCard {
+                InsetWell {
                     Text(
-                        "Connection endpoints:",
-                        style = HandsType.Caption.copy(color = HandsTheme.colors.textTertiary, fontWeight = FontWeight.SemiBold),
+                        "Connection addresses",
+                        style = CompanionType.Caption.copy(color = CompanionColor.TextMute, fontWeight = FontWeight.SemiBold),
                     )
                     remote.endpoints.forEach { endpoint ->
                         SelectionContainer {
-                            Text(endpoint, style = HandsType.MonoSmall.copy(color = HandsTheme.colors.textPrimary))
+                            Text(endpoint, style = CompanionType.MonoSmall.copy(color = CompanionColor.Text))
                         }
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Verify the phone fingerprint before sending the code:",
-                        style = HandsType.Caption.copy(color = HandsTheme.colors.textTertiary, fontWeight = FontWeight.SemiBold),
+                        "Check this phone's fingerprint before sending the code",
+                        style = CompanionType.Caption.copy(color = CompanionColor.TextMute, fontWeight = FontWeight.SemiBold),
                     )
                     SelectionContainer {
                         Text(
                             remote.fingerprint.chunked(8).joinToString(" "),
-                            style = HandsType.MonoSmall.copy(color = HandsTheme.colors.textSecondary),
+                            style = CompanionType.MonoSmall.copy(color = CompanionColor.TextDim),
                         )
                     }
                 }
             }
             if (pairing.message.isNotEmpty()) {
-                Text(pairing.message, style = HandsType.Caption.copy(color = HandsTheme.colors.textTertiary))
+                Text(pairing.message, style = CompanionType.Caption.copy(color = CompanionColor.TextMute))
             }
-        }
-    }
-}
-
-@Composable
-private fun HandsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    GlassCard(padded = true, modifier = Modifier.fillMaxWidth()) {
-        SectionHeader(title)
-        content()
-    }
-}
-
-@Composable
-private fun Choice(title: String, detail: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(HandsShapes.Small)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected, null, modifier = Modifier.size(22.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = HandsType.Subtitle.copy(color = HandsTheme.colors.textPrimary))
-            Text(detail, style = HandsType.Caption.copy(color = HandsTheme.colors.textSecondary))
         }
     }
 }

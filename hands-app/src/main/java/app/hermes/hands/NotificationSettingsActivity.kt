@@ -7,11 +7,11 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -20,6 +20,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.hermes.companion.design.ActionButton
+import app.hermes.companion.design.ActionKind
+import app.hermes.companion.design.CompanionColor
+import app.hermes.companion.design.CompanionSpace
+import app.hermes.companion.design.CompanionType
+import app.hermes.companion.design.GroupSurface
+import app.hermes.companion.design.GroupedSection
+import app.hermes.companion.design.PageToolbar
+import app.hermes.companion.design.PreferenceToggle
+import app.hermes.companion.design.SheetHeading
+import app.hermes.companion.design.StatusStrip
 import app.hermes.hands.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -83,14 +94,15 @@ class NotificationSettingsActivity : ComponentActivity() {
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .background(HandsTheme.colors.background)
-                            .safeDrawingPadding()
-                            .padding(16.dp),
+                            .background(CompanionColor.Void)
+                            .safeDrawingPadding(),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        PageToolbar("Notification sharing", "LOCAL APPROVAL")
-                        Text(failure ?: "Stopping control before approval…", style = HandsType.Body)
-                        GlassButton("Cancel", { finish() }, kind = GlassButtonKind.GHOST)
+                        PageToolbar("Notification sharing", "Local approval")
+                        Column(Modifier.padding(horizontal = CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Text(failure ?: "Stopping control before approval…", style = CompanionType.Body)
+                            ActionButton("Cancel", { finish() })
+                        }
                     }
                 } else {
                     val accessGranted = MobilePermissions.states(this).firstOrNull { it.id == "notifications" }?.granted == true
@@ -183,26 +195,27 @@ private fun NotificationConsentContent(
     Column(
         Modifier
             .fillMaxSize()
-            .background(HandsTheme.colors.background)
+            .background(CompanionColor.Void)
             .safeDrawingPadding()
             .testTag("hands.notifications.consent"),
     ) {
-        PageToolbar("Notification sharing", if (enabled) "SHARING ENABLED" else "SHARING OFF")
+        val closeApps = {
+            packages = specificApps
+            choosingApps = false
+        }
+        SheetHeading(
+            title = if (choosingApps) "Choose apps" else "Notification sharing",
+            onClose = if (choosingApps) closeApps else onClose,
+            modifier = Modifier.padding(start = CompanionSpace.Page, end = 4.dp, top = 4.dp),
+        )
         Column(
             Modifier
                 .weight(1f)
                 .clipToBounds()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+                .padding(horizontal = CompanionSpace.Page, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            SheetHeading(
-                title = if (choosingApps) "Observed apps" else "Notification approval",
-                onClose = if (choosingApps) ({
-                    packages = specificApps
-                    choosingApps = false
-                }) else onClose,
-            )
 
             if (choosingApps) {
                 HandsNotificationAppPicker(
@@ -219,55 +232,45 @@ private fun NotificationConsentContent(
             } else {
                 Text(
                     text = "Choose exactly who receives notifications and what they may read. Agents cannot expand this approval.",
-                    style = HandsType.Body.copy(color = HandsTheme.colors.textSecondary),
+                    style = CompanionType.Secondary,
                 )
 
-                // Warning & shortcut if notification access is not granted in Android settings
+                // Shortcut when notification access is not granted in Android settings
                 if (!accessGranted) {
-                    GlassCard(borderStroke = BorderStroke(1.dp, HandsTheme.colors.warning)) {
-                        Text(
-                            text = "Notification access is required in Android settings before notifications can be shared.",
-                            style = HandsType.Body.copy(color = HandsTheme.colors.warning),
-                        )
-                        GlassButton(
-                            label = "Open Android notification access",
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                }
-                            },
-                            kind = GlassButtonKind.PRIMARY,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    StatusStrip(
+                        "Allow notification access in Android settings before notifications can be shared.",
+                        tone = CompanionColor.Warn,
+                        actionLabel = "Open settings",
+                        onAction = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        },
+                    )
                 }
 
-                // Master Toggle Card
-                GlassCard {
-                    GlassPreferenceToggle(
+                GroupSurface {
+                    PreferenceToggle(
                         title = "Share notifications",
-                        checked = enabled,
-                        onCheckedChange = { enabled = it },
+                        on = enabled,
+                        onToggle = { enabled = !enabled },
                         summary = "Stream incoming notifications to the chosen agent.",
                         modifier = Modifier.testTag("hands.notifications.enabled"),
                     )
                 }
 
-                // Recipient Section
-                GlassGroupedSection("Recipient") {
+                GroupedSection("Recipient") {
                     if (clients.isEmpty()) {
                         Text(
                             text = "No approved client. Connect an app or agent from the Clients tab first.",
-                            style = HandsType.Body.copy(color = HandsTheme.colors.textSecondary),
+                            style = CompanionType.Secondary,
                             modifier = Modifier.padding(vertical = 4.dp),
                         )
                     } else {
                         clients.forEach { client ->
-                            GlassPreferenceRow(
+                            ChoiceRow(
                                 title = client.label,
-                                summary = "Client ${client.id.take(8)}",
                                 selected = recipient == client.id,
-                                value = if (recipient == client.id) "Selected" else null,
                                 onClick = { recipient = client.id },
                                 modifier = Modifier.testTag("hands.notifications.client.${client.id}"),
                             )
@@ -275,27 +278,24 @@ private fun NotificationConsentContent(
                     }
                 }
 
-                // Scope Section
                 val isAllApps = "*" in packages
-                GlassGroupedSection("Scope") {
-                    GlassPreferenceRow(
+                GroupedSection("Scope") {
+                    ChoiceRow(
                         title = "All notifications",
-                        summary = "Share notifications from all apps (except protected & suppressed apps)",
+                        detail = "Every app except protected and suppressed apps",
                         selected = isAllApps,
-                        value = if (isAllApps) "Selected" else null,
                         onClick = { packages = setOf("*") },
                         modifier = Modifier.testTag("hands.notifications.scope.all"),
                     )
 
-                    GlassPreferenceRow(
+                    ChoiceRow(
                         title = "Specific apps only",
-                        summary = if (isAllApps) {
-                            if (specificApps.isEmpty()) "Tap to select apps" else "${specificApps.size} apps configured"
+                        detail = if (isAllApps) {
+                            if (specificApps.isEmpty()) "Tap to choose apps" else "${specificApps.size} apps chosen"
                         } else {
-                            if (packages.isEmpty()) "Tap to select at least 1 app" else "${packages.size} selected"
+                            if (packages.isEmpty()) "Choose at least 1 app" else "${packages.size} selected"
                         },
                         selected = !isAllApps,
-                        value = if (!isAllApps) "${packages.size} selected" else null,
                         onClick = {
                             if (isAllApps) {
                                 packages = specificApps
@@ -306,37 +306,33 @@ private fun NotificationConsentContent(
                     )
                 }
 
-                // Allowed Content Section
-                GlassGroupedSection("Allowed content") {
+                GroupedSection("Allowed content") {
                     listOf(
                         "metadata" to "App and event only",
                         "title" to "Include title",
                         "full" to "Include title and message",
                     ).forEach { (mode, label) ->
-                        GlassPreferenceRow(
+                        ChoiceRow(
                             title = label,
                             selected = content == mode,
-                            value = if (content == mode) "Selected" else null,
                             onClick = { content = mode },
                             modifier = Modifier.testTag("hands.notifications.content.$mode"),
                         )
                     }
-
-                    GlassPreferenceToggle(
+                    HorizontalDivider(color = CompanionColor.Line)
+                    PreferenceToggle(
                         title = "Call notifications",
-                        checked = calls,
-                        onCheckedChange = { calls = it },
+                        on = calls,
+                        onToggle = { calls = !calls },
                         summary = "Call alerts only; not call audio or complete call state.",
                     )
                 }
 
-                // Retention Section
-                GlassGroupedSection("Retention") {
+                GroupedSection("Keep for") {
                     listOf(2, 15, 60).forEach { minutes ->
-                        GlassPreferenceRow(
+                        ChoiceRow(
                             title = "$minutes minutes",
                             selected = retention == minutes,
-                            value = if (retention == minutes) "Selected" else null,
                             onClick = { retention = minutes },
                         )
                     }
@@ -344,34 +340,30 @@ private fun NotificationConsentContent(
 
                 Text(
                     text = "The inbox is passive and bounded. No agent wakes or chat injection happens automatically. Hands and Companion service events and Telegram clients are excluded. Changing approval discards queued events.",
-                    style = HandsType.Caption.copy(color = HandsTheme.colors.textTertiary),
+                    style = CompanionType.Caption,
                 )
 
-                // Failure strip
                 failure?.let {
-                    GlassStatusStrip(it, tone = HandsTheme.colors.danger)
+                    StatusStrip(it, tone = CompanionColor.Danger)
                 }
 
                 // Explanatory guidance if Save is disabled while sharing is toggled ON
                 if (enabled && !canSave) {
-                    GlassInsetCard {
+                    InsetWell {
                         Text(
-                            text = "To start sharing, please complete:",
-                            style = HandsType.Body.copy(
-                                color = HandsTheme.colors.warning,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            ),
+                            text = "To start sharing",
+                            style = CompanionType.BodyEmphasis,
                         )
                         if (!accessGranted) {
-                            Text("• Grant Android Notification access above", style = HandsType.Caption.copy(color = HandsTheme.colors.textPrimary))
+                            Text("• Allow notification access above", style = CompanionType.Secondary.copy(color = CompanionColor.Text))
                         }
                         if (clients.isEmpty()) {
-                            Text("• Connect an agent on the Clients tab", style = HandsType.Caption.copy(color = HandsTheme.colors.textPrimary))
+                            Text("• Connect an agent on the Clients tab", style = CompanionType.Secondary.copy(color = CompanionColor.Text))
                         } else if (!hasValidRecipient) {
-                            Text("• Select a recipient agent above", style = HandsType.Caption.copy(color = HandsTheme.colors.textPrimary))
+                            Text("• Choose a recipient above", style = CompanionType.Secondary.copy(color = CompanionColor.Text))
                         }
                         if (packages.isEmpty()) {
-                            Text("• Choose at least 1 observed app or select All notifications above", style = HandsType.Caption.copy(color = HandsTheme.colors.textPrimary))
+                            Text("• Choose at least 1 app, or All notifications", style = CompanionType.Secondary.copy(color = CompanionColor.Text))
                         }
                     }
                 }
@@ -382,17 +374,16 @@ private fun NotificationConsentContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    GlassButton(
+                    ActionButton(
                         label = "Save sharing",
                         onClick = { onSave(NotificationChoices(enabled, recipient, packages, content, retention, calls)) },
                         modifier = Modifier.testTag("hands.notifications.save"),
-                        kind = GlassButtonKind.PRIMARY,
+                        kind = ActionKind.PRIMARY,
                         enabled = canSave,
                     )
-                    GlassButton(
+                    ActionButton(
                         label = "Cancel",
                         onClick = onClose,
-                        kind = GlassButtonKind.GHOST,
                     )
                 }
             }

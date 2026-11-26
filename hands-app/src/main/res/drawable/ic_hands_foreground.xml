@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hands pointing hand in Studio colours, paired with Companion's robot: warm white on ink, one orange tap arc. Safe zone is the centre 66 dp of the 108 dp canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- tap -->
+    <path
+        android:pathData="M45,25a10,10 0 0,1 16,0"
+        android:strokeWidth="3"
+        android:strokeColor="#F59A52"
+        android:strokeLineCap="round" />
+    <!-- hand: index finger, knuckles, palm and thumb -->
+    <path
+        android:pathData="M48,60V36a5,5 0 0,1 10,0V51a4,4 0 0,1 8,0V54a4,4 0 0,1 8,0V66c0,9 -7,15 -15,15h-5c-5,0 -8,-2 -11,-6l-9,-12a4,4 0 0,1 6,-5l8,6z"
+        android:fillColor="#232220"
+        android:strokeWidth="3"
+        android:strokeColor="#FAFAF9"
+        android:strokeLineJoin="round" />
+</vector>
