@@ -1,4 +1,5 @@
-# Hermes Companion Studio r2. Mirrors core-design Tokens.kt and Type.kt.
+# Hermes Companion Studio r3 (release revamp). Mirrors core-design Tokens.kt, Type.kt and Controls.kt ActionKind.
+# Companion and Hands share these tokens; Hands has no theme of its own.
 # Classic dark decorative border retains the accepted 1.70:1 contrast debt.
 # Interactive outlines use border-strong or focus in both sets.
 meta:
@@ -38,6 +39,15 @@ sets:
       on-action: '#FFFFFF'
       on-danger: '#FFFFFF'
       elevated-shadow-dp: 0
+      identity:  # avatar tints, container / content; index = FNV-1a(id) mod 8; groups use 7
+        - {name: sage, container: '#E3EBDF', content: '#4A6741'}
+        - {name: slate, container: '#E1E7EF', content: '#3F5675'}
+        - {name: plum, container: '#ECE1EA', content: '#6B4562'}
+        - {name: ochre, container: '#F1E8D2', content: '#7A5D1E'}
+        - {name: lagoon, container: '#DDEAE8', content: '#36625D'}
+        - {name: rosewood, container: '#EEDFDC', content: '#7D4740'}
+        - {name: iris, container: '#E6E3F0', content: '#4F4878'}
+        - {name: stone, container: '#E9E6E1', content: '#57534E'}
     dark:
       background: '#111110'
       surface: '#1A1918'
@@ -68,6 +78,15 @@ sets:
       on-action: '#111110'
       on-danger: '#1F0A07'
       elevated-shadow-dp: 0
+      identity:
+        - {name: sage, container: '#1F2A1C', content: '#A9C49F'}
+        - {name: slate, container: '#1C2430', content: '#A3B6D1'}
+        - {name: plum, container: '#2B1E28', content: '#CDA6C3'}
+        - {name: ochre, container: '#2E2614', content: '#D9C08A'}
+        - {name: lagoon, container: '#182927', content: '#99C6C0'}
+        - {name: rosewood, container: '#2E1D1B', content: '#DDAAA4'}
+        - {name: iris, container: '#221F30', content: '#B5ADDC'}
+        - {name: stone, container: '#262422', content: '#C9C3BC'}
     shapes: {family: rounded, extra-small-dp: 6, small-dp: 8, medium-dp: 10, large-dp: 14, extra-large-dp: 14, pill-dp: 999}
     loading-indicator: standard
     brand-signature: none
@@ -133,6 +152,7 @@ sets:
       on-action: '#080D17'
       on-danger: '#080D17'
       elevated-shadow-dp: 0
+    identity: same as default  # identity tints never follow the interface style
     shapes: {family: cut, steps-dp: [4, 6, 10, 14, 18]}
     loading-indicator: signal
     brand-signature: signal
@@ -142,7 +162,9 @@ typography:
   family: Geist
   font: res/font/geist.ttf
   display: {size-sp: 30, line-sp: 36, weight: 600, tracking-sp: -0.9}
-  voice-caption: {size-sp: 26, line-sp: 34, weight: 500}
+  voice-caption: {size-sp: 22, line-sp: 30, weight: 500}
+  transcript: {size-sp: 16, line-sp: 24, weight: 400}
+  code-display: {family: Geist Mono, size-sp: 30, line-sp: 36, weight: 500, tracking-sp: 4, features: [tnum]}
   boot-wordmark: {size-sp: 28, line-sp: 34, weight: 600}
   title: {size-sp: 22, line-sp: 28, weight: 600}
   title-small: {size-sp: 17, line-sp: 22, weight: 600}
@@ -158,6 +180,14 @@ typography:
   mono: {family: Geist Mono, font: res/font/geist_mono.ttf, size-sp: 13, line-sp: 18, weight: 400, features: [tnum]}
   navigation-label: {size-sp: 12, line-sp: 16, weight: 500}
   tracking-sp: 0
+actions:  # ActionKind; labels centred, min 48 x 48 dp, radius medium, padding 16 dp (tertiary 8 dp)
+  primary: {fill: action, content: on-action}
+  secondary: {fill: surface-muted, content: text-primary}
+  tertiary: {fill: none, content: text-primary}
+  danger: {fill: none, content: danger, border: {color: danger, alpha: 0.40, width-dp: 1}}
+  danger-confirm: {fill: danger, content: on-danger, use: irreversible dialog confirm and End call only}
+  disabled: {fill: surface-muted, content: text-tertiary}
+  ghost: deprecated alias of secondary
 icons:
   family: Material Symbols Outlined
   weight: 300

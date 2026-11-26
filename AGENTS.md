@@ -2,7 +2,11 @@
 
 ## UI design verification
 
-- Follow the shipped **Studio** design: warm stone neutrals, ink (`#161514` light / `#EDEDEB` dark) for primary actions, and a single burnt-orange accent (`#B04A0B` / `#F59A52`) reserved for send, active voice, unread and selection. Rounded corners (6–14 dp), flat grouped sections, Geist for text and Geist Mono only for code and terminal output, Material Symbols through `StudioSymbol`. Do not reintroduce neon, cut corners, scanlines or machine typography.
+- Follow the shipped **Studio** design in both Companion and Hands: warm stone neutrals, ink (`#161514` light / `#EDEDEB` dark) for primary actions, and a single burnt-orange accent (`#B04A0B` / `#F59A52`) reserved for send, active voice, unread, selection and "an agent is in control of this phone". Bot identity tints (`palette.identity`) appear only inside avatars. Rounded corners (6–14 dp; pill for chips, the composer and status chips), flat grouped sections, Geist for text and Geist Mono only for code, addresses, fingerprints and pairing codes, Material Symbols through `StudioSymbol`. Hands has no theme of its own. Do not reintroduce neon, glass, iOS system colours, cut corners, scanlines or machine typography.
+- Buttons follow `ActionKind`: one PRIMARY (ink) per region, SECONDARY tonal for the rest, TERTIARY text for low-weight actions, DANGER as danger text with a faint outline. Filled danger is only for an irreversible confirm in a dialog and for End call. Button labels are always centred.
+- Never show a zero count, the same status twice on one screen, or an internal name (Studio, Classic, ARM, Hybrid, MCP) in user copy. Every empty list uses `EmptyState` with an action when one exists.
+- Chat: user turns are right-aligned `surfaceMuted` bubbles; assistant turns are unbubbled text with the speaker shown once per run. Message actions are visible only under the latest reply; elsewhere they are long-press only. The composer floats as a rounded `surface` container with a circular send button.
+- Scrolling surfaces draw `TopScrollEdge` when scrolled; headers never carry scroll state.
 - Write copy for a mainstream, non-technical reader: sentence case everywhere (never ALL CAPS labels), plain words instead of protocol jargon, and one short line that says what a setting does. Fix the source string; never rely on render-time case mapping.
 - The hidden **Classic** style exists only as a token set (`companionTokens(..., InterfaceStyle.CLASSIC)`). Components read tokens such as `brandSignature` or `shapes`; they never branch on a style name (`ComponentStyleBoundaryTest` enforces this). Keep `docs/design/tokens.yaml` in sync with `Tokens.kt`.
 - Use the existing Companion surfaces, colors, typography and controls for new screens and sheets.
@@ -13,7 +17,7 @@
 - In stacked forms, keep labels inside fields instead of repeating the label above an identical placeholder. Preserve a full 48 dp editable/accessibility target and allow large text to grow.
 - Main screens share PageToolbar; its context row carries the connection status (dot plus a word such as Connected, Connecting… or Offline, never colour alone) and explicit Host and Agent controls with 48 dp targets and spoken names. Do not add a second header row.
 - Navigation is a full-width bottom bar: Bots, Chats, a filled ink **Voice** action in the centre (a product decision), Device and More. Every item keeps the same height and aligned icon/label slots; the selected destination gets an accent-wash pill plus a heavier label, and unread or armed state is a ringed badge with a state description. Large text (1.5x and up) splits the bar into two rows. The bar is hidden inside every chat (ordinary chats, bots, native groups and Companion rooms); chat surfaces keep Android's bottom safe area when it is hidden.
-- The inactive chat composer is one line with a 48 dp input target. Show editing tools only while the composer is active; grow with text and preserve the complete multiline draft when it collapses.
+- The inactive chat composer is one line inside the floating composer (56 dp tall, 48 dp input target). Show editing tools only while the composer is active; grow with text and preserve the complete multiline draft when it collapses.
 
 ## hermes-companion skill ships with the plugin
 
