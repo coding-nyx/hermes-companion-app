@@ -24,6 +24,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -62,7 +64,6 @@ fun BotsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var searchVisible by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("All") }
-    var reverseSort by rememberSaveable { mutableStateOf(false) }
     val selectionColor = CompanionColor.Text
     var options by remember { mutableStateOf(false) }
     var newMenu by remember { mutableStateOf(false) }
@@ -123,24 +124,18 @@ fun BotsScreen(
             }
         } else if (state.selected == null) {
             if (searchVisible) SearchField(query, { query = it }, placeholder = "Search bots and groups", modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = 4.dp).testTag("bots.search"))
-            FlowRow(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page)) {
-                listOf("All", "Bots", "Groups").forEach { label ->
-                    val count = when (label) { "Bots" -> state.bots.count { showHidden || !it.hidden }; "Groups" -> state.groups.size; else -> state.bots.count { showHidden || !it.hidden } + state.groups.size }
-                    Column(Modifier.widthIn(min = 64.dp).heightIn(min = 48.dp).testTag("bots.filter.${label.lowercase()}")
-                        .drawBehind { if (filter == label) drawLine(selectionColor, Offset(0f, size.height - 1.dp.toPx()), Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx()) }
-                        .clickable(role = Role.Tab) { filter = label }.semantics { this.selected = filter == label },
-                        verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.padding(horizontal = 12.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
-                            Text("$label $count", style = CompanionType.Label, color = if (filter == label) CompanionColor.Text else CompanionColor.TextDim)
-                        }
+            // Filters only when groups exist or can be made; counts never appear here.
+            if (state.groups.isNotEmpty() || state.capabilities?.canCreate == true)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("All", "Bots", "Groups").forEach { label ->
+                        FilterChip(label, filter == label, { filter = label }, Modifier.testTag("bots.filter.${label.lowercase()}"), role = Role.Tab)
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { reverseSort = !reverseSort }, modifier = Modifier.size(48.dp).testTag("bots.sort").semantics { contentDescription = "Reverse conversation order" }) { StudioSymbol("tune", color = CompanionColor.TextDim) }
-            }
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("bots.loading"))
-            HorizontalDivider(color = CompanionColor.Line)
-            LazyColumn(Modifier.weight(1f).testTag("bots.list"), contentPadding = PaddingValues(bottom = 12.dp)) {
+            val listState = rememberLazyListState()
+            TopScrollEdge(listState.canScrollBackward)
+            LazyColumn(Modifier.weight(1f).testTag("bots.list"), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
                 state.groupError?.let { item { Text(it, style = CompanionType.Caption, color = CompanionColor.Warn, modifier = Modifier.padding(CompanionSpace.Page)) } }
                 if (state.capabilities != null && !state.capabilities.driver) item { Text("Group worker unavailable. Existing conversations are still readable.", style = CompanionType.Caption, modifier = Modifier.padding(CompanionSpace.Page)) }
                 items(state.pending.filter { it.kind == "create-group" }, key = { "pending:${it.id}" }) { op ->
@@ -149,25 +144,27 @@ fun BotsScreen(
                         TextButton(onClick = { onRecover(op) }, enabled = !busy) { Text("Check / recover") }
                     }
                 }
-                val groups = state.groups.filter { "${it.name} ${it.members.joinToString { m -> m.name }}".contains(query, true) }.sortedByDescending { it.updatedAt }.let { if (reverseSort) it.reversed() else it }
+                val groups = state.groups.filter { "${it.name} ${it.members.joinToString { m -> m.name }}".contains(query, true) }.sortedByDescending { it.updatedAt }
                 if (filter != "Bots") {
-                    items(groups, key = { "group:${it.id}" }) { group ->
-                        ConversationRow(group.name, group.members.joinToString { it.name }, group.id, true,
-                            Modifier.testTag("bots.group.${group.id}"), meta = "Group · ${group.members.size}", stamp = rosterTime(group.updatedAt), enabled = !busy, onClick = { onOpenGroup(group) })
+                    itemsIndexed(groups, key = { _, it -> "group:${it.id}" }) { index, group ->
+                        app.hermes.companion.backend.RosterRow(group.id, group.name, group.members.joinToString { it.name }, true, rosterTime(group.updatedAt),
+                            Modifier.testTag("bots.group.${group.id}"), divider = index > 0, enabled = !busy, onClick = { onOpenGroup(group) })
                     }
                     if (filter == "Groups" && groups.isEmpty()) item {
-                        Text(if (query.isBlank()) "Create a group to bring 2–6 bots into one conversation." else "No matching groups", style = CompanionType.Caption, modifier = Modifier.padding(CompanionSpace.Page))
+                        if (query.isBlank()) EmptyState("groups", "No group chats yet", "Bring 2 to 6 bots into one conversation.",
+                            if (state.capabilities?.canCreate == true) "New group" else null, { createGroup = true })
+                        else EmptyState("search", "No matches", "Try another name or word.", null, null)
                     }
                 }
                 if (filter != "Groups") {
                     val bots = state.bots.filter { (showHidden || !it.hidden) && "${it.title} ${it.owner.profile} ${it.description} ${it.section}".contains(query, true) }
-                        .sortedWith(compareByDescending<NativeBot> { it.pinned }.thenBy { it.section }.thenByDescending { it.updatedAt }).let { if (reverseSort) it.reversed() else it }
-                    items(bots, key = { "bot:${it.owner.profile}" }) { bot ->
+                        .sortedWith(compareByDescending<NativeBot> { it.pinned }.thenBy { it.section }.thenByDescending { it.updatedAt })
+                    itemsIndexed(bots, key = { _, it -> "bot:${it.owner.profile}" }) { index, bot ->
                         var editMenu by remember { mutableStateOf(false) }
                         // The host heads the page; repeating it on every row is noise.
-                        ConversationRow(bot.title, MessagePreview.plain(bot.preview.ifBlank { bot.description }).ifBlank { "@${if (bot.owner.profile == "default") "hermes" else bot.owner.profile} · ${bot.model.ifBlank { "Profile model" }}" },
-                            bot.owner.profile, false, Modifier.testTag("bots.open.${bot.owner.profile}"),
-                            stamp = rosterTime(bot.updatedAt), enabled = !busy, onClick = { onOpenBot(bot) }, trailing = {
+                        app.hermes.companion.backend.RosterRow(bot.owner.profile, bot.title, MessagePreview.rosterLine(bot.preview.ifBlank { bot.description }),
+                            false, rosterTime(bot.updatedAt), Modifier.testTag("bots.open.${bot.owner.profile}"),
+                            divider = index > 0 || (filter != "Bots" && groups.isNotEmpty()), enabled = !busy, onClick = { onOpenBot(bot) }, trailing = {
                                 Box {
                                     IconButton(onClick = { editMenu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = "Options for ${bot.title}" }) { ControlIcon(ControlGlyph.MORE) }
                                     DropdownMenu(editMenu, { editMenu = false }, containerColor = CompanionColor.VoidElevated) {
@@ -176,7 +173,10 @@ fun BotsScreen(
                                 }
                             })
                     }
-                    if (bots.isEmpty() && !state.loading) item { Text(if (query.isBlank()) "Create your first bot with +" else "No matching bots", style = CompanionType.Caption, modifier = Modifier.padding(CompanionSpace.Page)) }
+                    if (bots.isEmpty() && !state.loading && (filter == "Bots" || groups.isEmpty())) item {
+                        if (query.isBlank()) EmptyState("smart_toy", "No bots yet", "Create a bot to start chatting.", "New bot", { createBot = true })
+                        else EmptyState("search", "No matches", "Try another name or word.", null, null)
+                    }
                 }
             }
         } else {
@@ -260,35 +260,6 @@ private fun BotSectionLabel(label: String, count: Int) {
     Text("$label · $count", style = CompanionType.Caption, modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = 8.dp))
 }
 
-@Composable
-private fun ConversationRow(title: String, preview: String, identity: String, group: Boolean,
-    modifier: Modifier = Modifier, enabled: Boolean = true, meta: String = "", stamp: String = "", onClick: () -> Unit,
-    trailing: (@Composable () -> Unit)? = null) {
-    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    Row(modifier.fillMaxWidth().heightIn(min = 66.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-        .padding(horizontal = CompanionSpace.Page, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        BotAvatar(title, group)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            if (largeText) {
-                Text(title, style = CompanionType.RowTitle)
-                if (meta.isNotBlank()) Text(meta, style = CompanionType.Meta)
-            } else Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, style = CompanionType.RowTitle, modifier = Modifier.weight(1f))
-                if (meta.isNotBlank()) Text(meta, style = CompanionType.Meta)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(preview, style = CompanionType.Secondary, color = CompanionColor.TextDim, maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (!largeText && stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta, color = CompanionColor.TextDim)
-            }
-            if (largeText && stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta, color = CompanionColor.TextDim)
-        }
-        trailing?.invoke()
-    }
-    HorizontalDivider(color = CompanionColor.Line)
-}
-
 /** Display host timestamps without manufacturing activity for undated rows. */
 private fun rosterTime(value: Long): String {
     if (value <= 0) return ""
@@ -303,15 +274,10 @@ private fun rosterTime(value: Long): String {
     }
 }
 
-/** Offline avatars use neutral initials and the shared group symbol. */
+/** Avatars take the stable identity tint; groups use the shared stone group symbol. */
 @Composable
 internal fun BotAvatar(identity: String, group: Boolean, small: Boolean = false) {
-    val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small)
-    Box(Modifier.size(if (small) 28.dp else 32.dp).clip(shape).background(CompanionColor.VoidSurface).border(1.dp, CompanionColor.Line, shape),
-        contentAlignment = Alignment.Center) {
-        if (group) MaterialSymbol("groups", CompanionColor.Text)
-        else Text(identity.firstOrNull()?.uppercase() ?: "?", style = CompanionType.RowTitle, color = CompanionColor.Text)
-    }
+    IdentityAvatar(identity, identity, size = if (small) 28.dp else 40.dp, group = group)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

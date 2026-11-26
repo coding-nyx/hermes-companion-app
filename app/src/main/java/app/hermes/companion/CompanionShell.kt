@@ -904,7 +904,7 @@ private fun ProfilePicker(state: CompanionState, onSelect: (String) -> Unit, onO
                     .heightIn(min = 48.dp).clickable { onSelect(profile.id) }
                     .padding(vertical = CompanionSpace.Xs),
             ) {
-                ProfileGlyph(code = profile.glyph, selected = selected)
+                app.hermes.companion.design.IdentityAvatar(profile.id, profile.displayName, size = 28.dp)
                 Text(
                     text = profile.displayName,
                     style = CompanionType.Caption.copy(
@@ -1019,11 +1019,11 @@ private fun Header(
     val title = when {
         inChat -> state.openRoom?.title ?: state.openSession?.let(state::chatTitle) ?: "Chat"
         state.tab == MainTab.THREADS -> "Chats"
-        state.tab == MainTab.CONSOLE -> state.openAgent?.let { it.title.ifBlank { it.id } } ?: "Coding agents"
+        state.tab == MainTab.CONSOLE -> state.openAgent?.let { it.title.ifBlank { it.id } } ?: "Coding sessions"
         state.tab == MainTab.REVIEW -> "Code review"
         state.tab == MainTab.REMINDERS -> "Schedules"
         state.tab == MainTab.PROFILES -> "Agent profiles"
-        state.tab == MainTab.GATEWAY -> "Hosts"
+        state.tab == MainTab.GATEWAY -> "Hermes hosts"
         else -> "Device"
     }
     if (compact && inChat) {

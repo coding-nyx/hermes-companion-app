@@ -1,12 +1,15 @@
 package app.hermes.companion.backend
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,37 +21,38 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.companion.backend.*
 import app.hermes.companion.design.*
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BackendRoster(state: BackendWorkspaceState,onOpen:(AgentBot)->Unit,onRefresh:()->Unit,searchVisible:Boolean=false) {
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
-    var reverse by remember { mutableStateOf(false) }
+    val hasGroups=state.bots.any { it.group }
+    LaunchedEffect(hasGroups) { if(!hasGroups) filter="All" }
+    val listState=rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
         if(searchVisible) SearchField(search,{search=it},"Search bots and group chats",Modifier.padding(horizontal=CompanionSpace.Page,vertical=4.dp).testTag("backend.search"))
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal=CompanionSpace.Page),horizontalArrangement=Arrangement.spacedBy(20.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
-            listOf("All","Bots","Groups").forEach { value ->
-                val count=when(value) { "Bots" -> state.bots.count { !it.group }; "Groups" -> state.bots.count { it.group }; else -> state.bots.size }
-                RosterTab("$value $count",filter==value,{filter=value},Modifier.testTag("backend.filter.${value.lowercase()}"))
+        // Filters only earn a row when there is something to tell apart.
+        if(hasGroups) RosterFilters(listOf("All" to null,"Bots" to null,"Groups" to null),filter,{filter=it},"backend.filter")
+        TopScrollEdge(listState.canScrollBackward)
+        val visible=state.bots.filter { (filter!="Bots" || !it.group) && (filter!="Groups" || it.group) && "${it.name} ${it.description} ${it.preview}".contains(search.trim(),true) }
+        LazyColumn(Modifier.weight(1f).testTag("backend.roster"),state=listState,contentPadding=PaddingValues(top=4.dp,bottom=12.dp)) {
+            itemsIndexed(visible,key={ _,bot -> bot.id }) { index,bot ->
+                val preview=MessagePreview.rosterLine(bot.preview.ifBlank { bot.description })
+                RosterRow(bot.id,bot.name,preview.ifBlank { if(bot.group) "${bot.members.size} bots" else "" },bot.group,bot.timestamp,
+                    divider=index>0,modifier=Modifier.testTag("backend.bot.${bot.id}"),onClick={onOpen(bot)})
             }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick={reverse=!reverse},modifier=Modifier.size(48.dp).testTag("backend.sort").semantics { contentDescription="Reverse conversation order" }) { StudioSymbol("tune",color=CompanionColor.TextDim) }
-        }
-        Hairline()
-        val visible=state.bots.filter { (filter!="Bots" || !it.group) && (filter!="Groups" || it.group) && "${it.name} ${it.description} ${it.preview}".contains(search.trim(),true) }.let { if(reverse) it.reversed() else it }
-        LazyColumn(Modifier.weight(1f).testTag("backend.roster"),contentPadding=PaddingValues(bottom=12.dp)) {
-            items(visible,key={it.id}) { bot ->
-                // The connection already heads the roster; repeating it on every row is noise.
-                BackendRosterRow(bot.name,MessagePreview.plain(bot.preview.ifBlank { bot.description }),bot.group,
-                    if(bot.group) "Group · ${bot.members.size}" else if(state.sample) bot.description else "",bot.timestamp,
-                    Modifier.testTag("backend.bot.${bot.id}"),onClick={onOpen(bot)})
+            if(visible.isEmpty()) item {
+                if(search.isNotBlank()) EmptyState("search","No matches","Try another name or word.",null,null)
+                else EmptyState("smart_toy","No bots on this host","Create a bot in Hermes, then refresh.","Refresh",onRefresh)
             }
-            if(visible.isEmpty()) item { Text(if(search.isNotBlank()) "No matching conversations" else "No bots returned by this host. Refresh or create one where supported.",style=CompanionType.Caption,modifier=Modifier.padding(CompanionSpace.Page)) }
         }
     }
 }
@@ -56,41 +60,50 @@ fun BackendRoster(state: BackendWorkspaceState,onOpen:(AgentBot)->Unit,onRefresh
 /** Host-backed chat management. Null on runtimes that cannot rename, pin or delete chats. */
 class ThreadRosterActions(val rename:(AgentThread,String)->Unit,val pin:(AgentThread,Boolean)->Unit,val delete:(AgentThread)->Unit)
 
-@OptIn(ExperimentalLayoutApi::class,ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,searchVisible:Boolean=false,actions:ThreadRosterActions?=null) {
+fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,searchVisible:Boolean=false,actions:ThreadRosterActions?=null,
+    onNewChat:(()->Unit)?=null) {
     var search by remember { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<AgentThread?>(null) }
     var deleting by remember { mutableStateOf<AgentThread?>(null) }
     var filter by remember { mutableStateOf("All") }
+    val rooms=state.threads.any { it.group }
+    val archived=state.threads.any { it.archived }
+    val filters=buildList {
+        add("All" to null); add("Unread" to state.threads.count { it.unreadCount>0 })
+        if(rooms) add("Rooms" to null)
+        if(archived) add("Archived" to null)
+    }
+    LaunchedEffect(filters.size) { if(filters.none { it.first==filter }) filter="All" }
     val visible=state.threads.filter { thread ->
         (when(filter) { "Unread" -> thread.unreadCount>0; "Rooms" -> thread.group; "Archived" -> thread.archived; else -> !thread.archived }) &&
             "${thread.title} ${thread.preview} ${state.bots.find { bot->bot.id==thread.botId }?.name}".contains(search,true)
     }.sortedByDescending { it.pinned }
+    val listState=rememberLazyListState()
+    val pinnedAny=visible.any { it.pinned }
     Column(Modifier.fillMaxSize()) {
         if(searchVisible) SearchField(search,{search=it},"Search chats",Modifier.padding(horizontal=CompanionSpace.Page,vertical=4.dp).testTag("backend.thread.search"))
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal=CompanionSpace.Page),horizontalArrangement=Arrangement.spacedBy(20.dp)) {
-            listOf("All","Unread","Rooms","Archived").forEach { value ->
-                val count=when(value) { "All" -> state.threads.count { !it.archived }; "Unread" -> state.threads.count { it.unreadCount>0 }; "Rooms" -> state.threads.count { it.group }; else -> 0 }
-                RosterTab(if(value=="Archived") value else "$value $count",filter==value,{filter=value},Modifier.testTag("backend.thread.filter.${value.lowercase()}"))
-            }
-        }
-        Hairline()
-        LazyColumn(Modifier.weight(1f).testTag("backend.threads"),contentPadding=PaddingValues(bottom=12.dp)) {
+        if(state.threads.isNotEmpty()) RosterFilters(filters,filter,{filter=it},"backend.thread.filter")
+        TopScrollEdge(listState.canScrollBackward)
+        LazyColumn(Modifier.weight(1f).testTag("backend.threads"),state=listState,contentPadding=PaddingValues(top=4.dp,bottom=12.dp)) {
             listOf(true,false).forEach { pinned ->
                 val section=visible.filter { it.pinned==pinned }
                 if(section.isNotEmpty()) {
-                    item(key="section:$pinned") {
-                        Text(if(pinned) "Pinned" else "Recent",style=CompanionType.Caption.copy(fontWeight=FontWeight.SemiBold),modifier=Modifier.fillMaxWidth().padding(horizontal=CompanionSpace.Page,vertical=16.dp))
-                        Hairline()
+                    // Section labels only when pinned chats split the list.
+                    if(pinnedAny) item(key="section:$pinned") {
+                        Text(if(pinned) "Pinned" else "Recent",style=CompanionType.Meta,
+                            modifier=Modifier.fillMaxWidth().semantics { heading() }.padding(start=CompanionSpace.Page,end=CompanionSpace.Page,top=12.dp,bottom=4.dp))
                     }
-                    items(section,key={it.id}) { thread ->
+                    itemsIndexed(section,key={ _,thread -> thread.id }) { index,thread ->
                         val bot=state.bots.find {it.id==thread.botId}
                         val manageable=actions!=null && !thread.group
+                        val preview=MessagePreview.rosterLine(thread.preview.ifBlank {bot?.preview.orEmpty()})
                         Box {
-                            BackendRosterRow(thread.title,MessagePreview.plain(thread.preview.ifBlank {bot?.preview.orEmpty()}),thread.group,"",thread.timestamp,
-                                Modifier.testTag("backend.thread.${thread.id}"),unreadCount=thread.unreadCount,messageCount=thread.messageCount,onClick={onOpen(thread)},
+                            RosterRow(thread.botId.ifBlank { thread.id },thread.title,preview,thread.group,thread.timestamp,
+                                lead=bot?.name?.takeUnless { thread.group || it==thread.title },divider=index>0,
+                                modifier=Modifier.testTag("backend.thread.${thread.id}"),unreadCount=thread.unreadCount,onClick={onOpen(thread)},
                                 onLongClick=if(manageable) ({ menuFor=thread.id }) else null)
                             if(manageable) DropdownMenu(menuFor==thread.id,{ menuFor=null },containerColor=CompanionColor.VoidElevated,
                                 modifier=Modifier.testTag("backend.thread.menu")) {
@@ -102,7 +115,14 @@ fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,
                     }
                 }
             }
-            if(visible.isEmpty()) item { Text(if(state.threads.isEmpty()) "Open a bot to start a conversation, then return here to browse its chats." else "No matching conversations",style=CompanionType.Caption,modifier=Modifier.padding(CompanionSpace.Page)) }
+            if(visible.isEmpty()) item {
+                when {
+                    search.isNotBlank() -> EmptyState("search","No matches","Try another title or word.",null,null)
+                    state.threads.isEmpty() -> EmptyState("chat_bubble","No chats yet","Start a conversation with one of your bots.",
+                        if(onNewChat!=null) "New chat" else null,onNewChat)
+                    else -> EmptyState("chat_bubble","Nothing here","Chats that match this filter appear here.",null,null)
+                }
+            }
         }
     }
     renaming?.let { thread -> RenameThreadSheet(thread,{ title -> actions?.rename(thread,title); renaming=null },{ renaming=null }) }
@@ -110,9 +130,8 @@ fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,
         AlertDialog(onDismissRequest={ deleting=null },containerColor=CompanionColor.VoidElevated,modifier=Modifier.testTag("backend.delete.dialog"),
             title={ Text("Delete this chat?") },
             text={ Text("\u201c${thread.title}\u201d and its messages will be deleted from ${state.connection?.name ?: "this host"}. This can\u2019t be undone.",style=CompanionType.Body) },
-            confirmButton={ TextButton(onClick={ actions?.delete(thread); deleting=null },modifier=Modifier.heightIn(min=48.dp).testTag("backend.delete.confirm")) {
-                Text("Delete",color=CompanionColor.Danger) } },
-            dismissButton={ TextButton(onClick={ deleting=null },modifier=Modifier.heightIn(min=48.dp).testTag("backend.delete.cancel")) { Text("Cancel") } })
+            confirmButton={ ActionButton("Delete",{ actions?.delete(thread); deleting=null },kind=ActionKind.DANGER_CONFIRM,modifier=Modifier.testTag("backend.delete.confirm")) },
+            dismissButton={ ActionButton("Cancel",{ deleting=null },kind=ActionKind.TERTIARY,modifier=Modifier.testTag("backend.delete.cancel")) })
     }
 }
 
@@ -134,54 +153,63 @@ private fun RenameThreadSheet(thread:AgentThread,onRename:(String)->Unit,onDismi
     }
 }
 
+/** One row of filter chips; each keeps a stable test tag such as `backend.filter.groups`. */
 @Composable
-private fun RosterTab(label:String,active:Boolean,onClick:()->Unit,modifier:Modifier=Modifier) {
-    val ink=CompanionColor.Text
-    Box(modifier.heightIn(min=48.dp).drawBehind { if(active) drawLine(ink,Offset(0f,size.height-1.dp.toPx()),Offset(size.width,size.height-1.dp.toPx()),2.dp.toPx()) }
-        .clickable(role=Role.Tab,onClick=onClick).semantics { selected=active }.padding(vertical=14.dp),contentAlignment=Alignment.Center) {
-        Text(label,style=CompanionType.Secondary.copy(fontWeight=FontWeight.Medium),color=if(active) CompanionColor.Text else CompanionColor.TextDim)
+private fun RosterFilters(options:List<Pair<String,Int?>>,selected:String,onSelect:(String)->Unit,tagPrefix:String) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=CompanionSpace.Page).selectableGroup(),
+        horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+        options.forEach { (label,count) ->
+            FilterChip(filterChipLabel(label,count),label==selected,{ onSelect(label) },
+                Modifier.testTag("$tagPrefix.${label.lowercase()}"),role=Role.Tab)
+        }
     }
 }
 
-/** Full-width editorial row. Meta moves below the title when text grows. */
+/**
+ * Compact roster row: tinted avatar, title with time, and one preview line. Hairlines are inset
+ * to the text and never drawn above the first row. [lead] prefixes the preview (a chat's bot).
+ */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun BackendRosterRow(title:String,preview:String,group:Boolean,host:String,stamp:String,
-    modifier:Modifier=Modifier,unreadCount:Int=0,messageCount:Int=0,onClick:()->Unit,onLongClick:(()->Unit)?=null) {
+internal fun RosterRow(id:String,title:String,preview:String,group:Boolean,stamp:String,modifier:Modifier=Modifier,
+    lead:String?=null,divider:Boolean=true,unreadCount:Int=0,enabled:Boolean=true,onClick:()->Unit,onLongClick:(()->Unit)?=null,
+    trailing:(@Composable ()->Unit)?=null) {
     val largeText=LocalDensity.current.fontScale>=1.3f
-    Row(modifier.fillMaxWidth().heightIn(min=66.dp)
-        .then(if(onLongClick==null) Modifier.clickable(role=Role.Button,onClick=onClick)
-            else Modifier.combinedClickable(role=Role.Button,onClick=onClick,onLongClick=onLongClick,onLongClickLabel="Chat actions"))
-        .semantics { stateDescription=if(unreadCount>0) "Unread, $unreadCount new" else "Read" }
-        .padding(horizontal=CompanionSpace.Page,vertical=14.dp),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        val shape=LocalCompanionTokens.current.shapes.shape(8.dp)
-        Box(Modifier.size(32.dp).background(CompanionColor.VoidSurface,shape).border(1.dp,CompanionColor.Line,shape),contentAlignment=Alignment.Center) {
-            if(group) StudioSymbol("groups",color=CompanionColor.Text) else Text(title.take(1).uppercase(),style=CompanionType.RowTitle)
-        }
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text(title,style=CompanionType.RowTitle.copy(fontWeight=if(unreadCount>0) FontWeight.Bold else FontWeight.SemiBold),modifier=Modifier.weight(1f,fill=false))
-                if(unreadCount>0) Box(Modifier.size(7.dp).background(CompanionColor.Signal,CircleShape))
-                if(!largeText && host.isNotBlank()) { Spacer(Modifier.weight(1f));Text(host,style=CompanionType.Meta,color=CompanionColor.TextDim) }
+    val line=CompanionColor.Line
+    val unread=unreadCount>0
+    Row(modifier.fillMaxWidth().heightIn(min=72.dp)
+        .drawBehind { if(divider) drawLine(line,Offset(72.dp.toPx(),0f),Offset(size.width,0f),1.dp.toPx()) }
+        .then(if(onLongClick==null) Modifier.clickable(enabled=enabled,role=Role.Button,onClick=onClick)
+            else Modifier.combinedClickable(enabled=enabled,role=Role.Button,onClick=onClick,onLongClick=onLongClick,onLongClickLabel="Chat actions"))
+        .semantics { stateDescription=if(unread) "Unread, $unreadCount new" else "Read" }
+        .padding(horizontal=CompanionSpace.Page,vertical=12.dp),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        IdentityAvatar(id,title,group=group)
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text(title,style=CompanionType.RowTitle.copy(fontWeight=if(unread) FontWeight.Bold else FontWeight.SemiBold),
+                    maxLines=if(largeText) 2 else 1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
+                if(!largeText && stamp.isNotBlank()) Text(stamp,style=CompanionType.Meta,color=CompanionColor.TextDim,maxLines=1)
             }
-            if(largeText && host.isNotBlank()) Text(host,style=CompanionType.Meta,color=CompanionColor.TextDim)
-            if(host.isNotBlank() && !largeText) Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.Top) {
-                Text(preview,style=CompanionType.Secondary,color=if(unreadCount>0) CompanionColor.Text else CompanionColor.TextDim,modifier=Modifier.weight(1f))
-                if(stamp.isNotBlank()) Text(stamp,style=CompanionType.Meta,color=CompanionColor.TextDim)
-            } else {
-                if(preview.isNotBlank()) Text(preview,style=CompanionType.Secondary,color=if(unreadCount>0) CompanionColor.Text else CompanionColor.TextDim)
-                if(largeText) Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) { RosterMeta(stamp,unreadCount,messageCount) }
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                val text=buildAnnotatedString {
+                    if(lead!=null) { withStyle(SpanStyle(fontWeight=FontWeight.Medium,color=CompanionColor.Text)) { append(lead) }; if(preview.isNotBlank()) append(" · ") }
+                    append(preview.ifBlank { if(lead==null) "No messages yet" else "" })
+                }
+                Text(text,style=CompanionType.Secondary,
+                    color=when { preview.isBlank() && lead==null -> CompanionColor.TextMute; unread -> CompanionColor.Text; else -> CompanionColor.TextDim },
+                    maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
+                if(unread) UnreadPill(unreadCount)
             }
+            if(largeText && stamp.isNotBlank()) Text(stamp,style=CompanionType.Meta,color=CompanionColor.TextDim)
         }
-        if(!largeText && host.isBlank()) Column(horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(4.dp)) { RosterMeta(stamp,unreadCount,messageCount) }
+        trailing?.invoke()
     }
-    Hairline()
 }
 
 @Composable
-private fun RosterMeta(stamp:String,unreadCount:Int,messageCount:Int) {
-    if(stamp.isNotBlank()) Text(stamp,style=CompanionType.Meta,color=CompanionColor.TextDim)
-    if(unreadCount>0) Text("$unreadCount new",style=CompanionType.Caption.copy(fontWeight=FontWeight.SemiBold),color=CompanionColor.Signal,
-        modifier=Modifier.background(CompanionColor.SignalDim,CircleShape).padding(horizontal=8.dp,vertical=2.dp))
-    else if(messageCount>0) Text("$messageCount msgs",style=CompanionType.Meta,color=CompanionColor.TextDim)
+private fun UnreadPill(count:Int) {
+    Box(Modifier.heightIn(min=20.dp).widthIn(min=20.dp).background(CompanionColor.Signal,CircleShape).padding(horizontal=6.dp),
+        contentAlignment=Alignment.Center) {
+        Text(if(count>99) "99+" else "$count",style=CompanionType.Caption.copy(fontWeight=FontWeight.SemiBold),color=CompanionColor.OnAccent)
+    }
 }
