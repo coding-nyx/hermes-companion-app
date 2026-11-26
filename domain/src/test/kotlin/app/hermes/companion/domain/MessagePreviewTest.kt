@@ -44,6 +44,10 @@ class MessagePreviewTest {
         assertEquals("Email me at priya@example.com when the build is green.", MessagePreview.rosterLine("Email me at priya@example.com when the build is green."))
         assertEquals("Sent the invite to ops@lab.example and Nyx.", MessagePreview.rosterLine("Sent the **invite** to ops@lab.example and Nyx."))
         assertEquals("Reply from bot@hermes.local: deploy finished", MessagePreview.rosterLine("Reply from `bot@hermes.local`: deploy finished\nDetails follow."))
+        // Review cases: prose with an address, package versions and a git remote pass through unchanged.
+        assertEquals("Sent the invite to priya@example.com, she'll confirm tomorrow.", MessagePreview.rosterLine("Sent the invite to priya@example.com, she'll confirm tomorrow."))
+        assertEquals("Upgraded react@18.3.1 and vite@5.0.", MessagePreview.rosterLine("Upgraded react@18.3.1 and vite@5.0."))
+        assertEquals("Pushed to git@github.com:org/repo.", MessagePreview.rosterLine("Pushed to git@github.com:org/repo."))
         // With a separator, an address still marks a status dump.
         assertEquals("Personal…", MessagePreview.rosterLine("Personal · me@example.com"))
     }
