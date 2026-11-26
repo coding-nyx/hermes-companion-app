@@ -1,0 +1,488 @@
+<title>Studio release frames</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&display=block">
+<style>
+/* Layout: a review board. Each screen is one row: its light frame beside its dark frame, at 360 x 780 phone size.
+   Page chrome follows the viewer's theme; each frame pins its own Studio palette from docs/design/release-revamp.md. */
+:root {
+  --page: #F2F1EE; --page-ink: #161514; --page-dim: #57534E; --page-line: #DEDBD6; --page-accent: #B04A0B;
+  --f-text: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --f-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --page: #0B0B0A; --page-ink: #EDEDEB; --page-dim: #ABA6A1; --page-line: #2A2826; --page-accent: #F59A52; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --page: #0B0B0A; --page-ink: #EDEDEB; --page-dim: #ABA6A1; --page-line: #2A2826; --page-accent: #F59A52; color-scheme: dark; }
+
+/* Studio palettes, one per frame theme (Tokens.kt defaultLight / defaultDark + release additions). */
+.t-light {
+  --bg: #FAFAF9; --surface: #FFFFFF; --muted: #F2F2F0; --line: #E5E3E0; --line-strong: #6F6A65;
+  --text: #161514; --text2: #57534E; --text3: #6F6A65;
+  --accent: #B04A0B; --accent-c: #FBEEE4; --on-accent: #FFFFFF; --ink: #161514; --on-ink: #FFFFFF;
+  --danger: #B42318; --on-danger: #FFFFFF; --warn: #8F5B00;
+  --t0c: #E3EBDF; --t0: #4A6741; --t1c: #E1E7EF; --t1: #3F5675; --t2c: #ECE1EA; --t2: #6B4562; --t3c: #F1E8D2; --t3: #7A5D1E;
+  --t4c: #DDEAE8; --t4: #36625D; --t5c: #EEDFDC; --t5: #7D4740; --t6c: #E6E3F0; --t6: #4F4878; --t7c: #E9E6E1; --t7: #57534E;
+}
+.t-dark {
+  --bg: #111110; --surface: #1A1918; --muted: #232220; --line: #2E2C2A; --line-strong: #8F8984;
+  --text: #EDEDEB; --text2: #ABA6A1; --text3: #8F8984;
+  --accent: #F59A52; --accent-c: #3A2516; --on-accent: #111110; --ink: #EDEDEB; --on-ink: #111110;
+  --danger: #F97066; --on-danger: #1F0A07; --warn: #E5B454;
+  --t0c: #1F2A1C; --t0: #A9C49F; --t1c: #1C2430; --t1: #A3B6D1; --t2c: #2B1E28; --t2: #CDA6C3; --t3c: #2E2614; --t3: #D9C08A;
+  --t4c: #182927; --t4: #99C6C0; --t5c: #2E1D1B; --t5: #DDAAA4; --t6c: #221F30; --t6: #B5ADDC; --t7c: #262422; --t7: #C9C3BC;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--page-ink); font-family: var(--f-text); font-size: 15px; line-height: 1.47;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 64px;
+}
+.board { max-width: 1180px; margin: 0 auto; display: grid; gap: 56px; }
+.intro { display: grid; gap: 10px; max-width: 68ch; }
+.intro h1 { font-size: 32px; line-height: 38px; letter-spacing: -0.8px; font-weight: 600; margin: 0; text-wrap: balance; }
+.intro p { margin: 0; color: var(--page-dim); }
+.intro .meta { font-family: var(--f-mono); font-size: 12px; color: var(--page-dim); }
+.screen { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 32px; align-items: start; border-top: 1px solid var(--page-line); padding-top: 28px; }
+.notes h2 { font-size: 20px; line-height: 26px; margin: 0 0 8px; font-weight: 600; text-wrap: balance; }
+.notes p { margin: 0 0 10px; color: var(--page-dim); font-size: 14px; }
+.notes ul { margin: 0; padding-left: 18px; color: var(--page-dim); font-size: 14px; display: grid; gap: 4px; }
+.notes code { font-family: var(--f-mono); font-size: 12.5px; color: var(--page-ink); }
+.pair { display: flex; flex-wrap: wrap; gap: 24px; }
+.pair figure { margin: 0; display: grid; gap: 8px; }
+.pair figcaption { font-family: var(--f-mono); font-size: 12px; color: var(--page-dim); }
+@media (max-width: 860px) { .screen { grid-template-columns: 1fr; } }
+
+/* ---------- Phone frame ---------- */
+.phone {
+  width: 360px; max-width: 100%; height: 780px; border-radius: 28px; overflow: hidden; position: relative;
+  background: var(--bg); color: var(--text); font-family: var(--f-text); font-size: 15px; line-height: 22px;
+  display: flex; flex-direction: column; border: 1px solid var(--page-line);
+  font-variant-numeric: tabular-nums;
+}
+.sb { height: 36px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; font-size: 13px; font-weight: 500; color: var(--text); }
+.sb .ms { font-size: 16px; }
+.ms { font-family: "Material Symbols Outlined"; font-weight: normal; font-style: normal; font-size: 24px; line-height: 1; letter-spacing: normal; text-transform: none; display: inline-block; white-space: nowrap; direction: ltr; -webkit-font-feature-settings: "liga"; font-feature-settings: "liga"; -webkit-font-smoothing: antialiased; font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24; }
+.ms.fill { font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 24; }
+.scroll { flex: 1; overflow: hidden; position: relative; }
+.edge { height: 1px; background: var(--line); flex: none; }
+
+/* Header (PageToolbar + HeaderContext) */
+.tb { padding: 4px 20px 0; display: flex; align-items: center; min-height: 56px; gap: 4px; flex: none; }
+.tb h3 { margin: 0; flex: 1; font-size: 22px; line-height: 28px; font-weight: 600; }
+.ib { width: 48px; height: 48px; display: grid; place-items: center; color: var(--text); flex: none; }
+.ctx { display: flex; align-items: center; gap: 8px; padding: 0 20px 4px; min-height: 48px; flex: none; flex-wrap: wrap; }
+.status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); flex: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 8px; border-radius: 999px; background: var(--muted); font-size: 12px; color: var(--text); }
+.chip .ms { font-size: 18px; }
+
+/* Rosters */
+.row { display: flex; gap: 12px; padding: 12px 20px; min-height: 72px; align-items: flex-start; position: relative; }
+.row + .row::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: 1px; background: var(--line); }
+.av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; font-size: 17px; flex: none; }
+.av.s28 { width: 28px; height: 28px; font-size: 12px; }
+.av.s20 { width: 20px; height: 20px; font-size: 9px; }
+.av.s24 { width: 24px; height: 24px; font-size: 10px; box-shadow: 0 0 0 2px var(--bg); }
+.tn0 { background: var(--t0c); color: var(--t0); } .tn1 { background: var(--t1c); color: var(--t1); } .tn2 { background: var(--t2c); color: var(--t2); }
+.tn3 { background: var(--t3c); color: var(--t3); } .tn4 { background: var(--t4c); color: var(--t4); } .tn5 { background: var(--t5c); color: var(--t5); }
+.tn6 { background: var(--t6c); color: var(--t6); } .tn7 { background: var(--t7c); color: var(--t7); }
+.rt { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.rt .top { display: flex; align-items: baseline; gap: 8px; }
+.rt b { font-weight: 600; font-size: 15px; line-height: 20px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rt .time { font-size: 13px; color: var(--text2); flex: none; }
+.rt .pv { font-size: 14px; line-height: 20px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rt .pv.none { color: var(--text3); }
+.rt .pv em { font-style: normal; font-weight: 500; color: var(--text); }
+.unread b { font-weight: 700; }
+.unread .pv { color: var(--text); }
+.badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; display: grid; place-items: center; }
+
+/* Filter chips */
+.fchips { display: flex; gap: 8px; padding: 8px 20px; flex: none; }
+.fc { height: 32px; padding: 0 14px; border-radius: 999px; background: var(--muted); font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; color: var(--text); }
+.fc.on { background: var(--ink); color: var(--on-ink); }
+
+/* Bottom navigation */
+.nav { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); padding: 8px 4px 18px; border-top: 1px solid var(--line); background: var(--bg); }
+.ni { display: grid; justify-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text2); }
+.ni .pill { width: 56px; height: 32px; border-radius: 16px; display: grid; place-items: center; color: var(--text2); }
+.ni.on { color: var(--text); font-weight: 600; }
+.ni.on .pill { background: var(--accent-c); color: var(--text); }
+.ni.voice .pill { background: var(--ink); color: var(--on-ink); }
+
+/* Empty state */
+.empty { display: grid; justify-items: center; text-align: center; padding: 120px 40px 0; gap: 0; }
+.empty .disc { width: 64px; height: 64px; border-radius: 50%; background: var(--muted); display: grid; place-items: center; color: var(--text2); }
+.empty .disc .ms { font-size: 32px; }
+.empty h4 { margin: 16px 0 0; font-size: 17px; line-height: 22px; font-weight: 600; }
+.empty p { margin: 6px 0 0; font-size: 14px; line-height: 20px; color: var(--text2); max-width: 280px; }
+.btn { height: 48px; padding: 0 20px; border-radius: 10px; font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; }
+.btn.primary { background: var(--ink); color: var(--on-ink); }
+.btn.secondary { background: var(--muted); color: var(--text); }
+.btn.tertiary { background: transparent; color: var(--text); padding: 0 8px; }
+.btn.danger { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 40%, transparent); }
+.btn.sm { height: 40px; padding: 0 16px; font-size: 14px; }
+.empty .btn { margin-top: 20px; }
+
+/* Chat */
+.chathead { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 4px; min-height: 56px; flex: none; }
+.chathead .ttl { flex: 1; display: flex; align-items: center; gap: 10px; font-size: 16px; line-height: 20px; font-weight: 600; }
+.transcript { padding: 8px 20px 0; display: grid; gap: 20px; align-content: start; }
+.ub { justify-self: end; max-width: 80%; background: var(--muted); border-radius: 14px 14px 6px 14px; padding: 10px 14px; font-size: 16px; line-height: 24px; }
+.dl { justify-self: end; font-size: 13px; color: var(--text2); margin-top: -16px; display: flex; align-items: center; gap: 6px; }
+.turn { display: grid; gap: 6px; }
+.spk { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text2); }
+.spk span { font-weight: 400; color: var(--text3); }
+.ab { font-size: 16px; line-height: 24px; }
+.ab p { margin: 0 0 8px; }
+.ab p:last-child { margin: 0; }
+.tool { display: inline-flex; align-items: center; gap: 6px; background: var(--muted); border-radius: 8px; padding: 6px 8px; font-size: 13px; line-height: 18px; color: var(--text2); justify-self: start; max-width: 100%; }
+.tool .ms { font-size: 16px; }
+.tool code { font-family: var(--f-mono); font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acts { display: flex; gap: 0; margin-left: -12px; color: var(--text3); }
+.acts .ib { color: var(--text3); }
+.acts .ms { font-size: 20px; }
+.composer { flex: none; margin: 0 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; min-height: 56px; display: flex; align-items: center; padding: 4px 4px 4px 16px; gap: 0; }
+.composer .ph { flex: 1; font-size: 16px; color: var(--text3); }
+.send { width: 48px; height: 48px; display: grid; place-items: center; }
+.send i { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-style: normal; }
+.send.empty i { background: var(--muted); color: var(--text3); }
+.send.ready i { background: var(--accent); color: var(--on-accent); }
+
+/* Voice */
+.vhead { display: flex; align-items: center; gap: 4px; padding: 4px 8px 4px 4px; min-height: 56px; flex: none; }
+.vhead .ttl { flex: 1; display: grid; }
+.vhead .ttl b { font-size: 16px; line-height: 20px; font-weight: 600; }
+.vhead .ttl span { font-size: 13px; line-height: 18px; color: var(--text2); }
+.vbody { flex: 1; display: grid; grid-template-rows: auto auto 1fr; justify-items: center; padding: 72px 24px 0; }
+.orb { width: 160px; height: 160px; border-radius: 50%; background: var(--accent); position: relative; display: grid; place-items: center; }
+.orb::before { content: ""; position: absolute; inset: -22px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 18%, transparent); z-index: -1; animation: breathe 1.6s ease-in-out infinite; }
+.orbwrap { position: relative; isolation: isolate; }
+@keyframes breathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .orb::before { animation: none; } }
+.stage { margin-top: 34px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text2); }
+.caps { align-self: start; margin-top: 36px; display: grid; gap: 10px; width: 100%; }
+.caps .you { font-size: 14px; line-height: 20px; color: var(--text2); }
+.caps .reply { font-size: 22px; line-height: 30px; font-weight: 500; }
+.calls { flex: none; display: flex; justify-content: center; gap: 40px; padding: 0 0 34px; }
+.cc { display: grid; justify-items: center; gap: 6px; width: 72px; font-size: 13px; color: var(--text2); }
+.cc i { width: 64px; height: 64px; border-radius: 50%; background: var(--muted); color: var(--text); display: grid; place-items: center; font-style: normal; }
+.cc i .ms { font-size: 28px; }
+.cc.active i { background: var(--ink); color: var(--on-ink); }
+.cc.end i { background: var(--danger); color: var(--on-danger); }
+
+/* Hands */
+.hhead { display: flex; align-items: center; padding: 4px 20px 0; min-height: 56px; flex: none; }
+.hhead h3 { margin: 0; flex: 1; font-size: 22px; line-height: 28px; font-weight: 600; }
+.schip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; border-radius: 999px; background: var(--muted); font-size: 12px; font-weight: 500; }
+.schip.live { background: var(--accent-c); }
+.schip.live .dot { background: var(--accent); }
+.seg { margin: 8px 20px 12px; background: var(--muted); border-radius: 12px; padding: 4px; display: grid; grid-template-columns: repeat(4, 1fr); flex: none; }
+.seg span { height: 40px; display: grid; place-items: center; border-radius: 9px; font-size: 14px; font-weight: 500; color: var(--text2); }
+.seg span.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
+.hscroll { flex: 1; overflow: hidden; padding: 4px 20px 0; display: grid; gap: 24px; align-content: start; }
+.grp { display: grid; gap: 4px; }
+.grp > h5 { margin: 0 0 4px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text2); }
+.pr { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 0; position: relative; }
+.pr + .pr::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--line); }
+.pr.inset + .pr.inset::before { left: 36px; }
+.pr .tx { flex: 1; display: grid; }
+.pr .tx b { font-weight: 600; font-size: 15px; line-height: 20px; }
+.pr .tx span { font-size: 14px; line-height: 20px; color: var(--text2); }
+.pr .val { font-size: 14px; color: var(--text2); text-align: right; }
+.pr > .ms { color: var(--text2); }
+.radio { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line-strong); flex: none; position: relative; }
+.radio.on { box-shadow: inset 0 0 0 2px var(--ink); }
+.radio.on::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--ink); }
+.toggle { width: 44px; height: 26px; border-radius: 13px; background: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); position: relative; flex: none; }
+.toggle::after { content: ""; position: absolute; left: 4px; top: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--line-strong); }
+.toggle.on { background: var(--ink); box-shadow: none; }
+.toggle.on::after { left: 22px; background: var(--on-ink); }
+.btnrow { display: flex; gap: 8px; padding-top: 8px; flex-wrap: wrap; }
+.allowed { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text2); }
+.allowed .ms { font-size: 18px; }
+.lead { font-size: 14px; line-height: 20px; color: var(--text2); margin: 0; }
+.foot { font-size: 13px; line-height: 18px; color: var(--text3); }
+</style>
+
+<main class="board">
+  <header class="intro">
+    <h1>Studio release frames</h1>
+    <p>The target look for the Companion and Hands release revamp. Each screen appears in the light and dark Studio palettes at phone size. The build spec is <code>docs/design/release-revamp.md</code>; numbers in the notes refer to its sections.</p>
+    <p class="meta">360 × 780 dp · Geist / Geist Mono · ink actions · one burnt-orange accent · 8 identity tints</p>
+  </header>
+
+  <!-- ============ BOTS ============ -->
+  <section class="screen">
+    <div class="notes">
+      <h2>Bots</h2>
+      <p>Tinted avatars give each bot an identity. The header says the connection once, in words.</p>
+      <ul>
+        <li>No counts in the title; no tab row when the host has no groups (§3.2)</li>
+        <li>Rows are 72 dp with hairlines inset to the text</li>
+        <li>A bot with no history reads "No messages yet"</li>
+        <li>Accent appears only on unread</li>
+      </ul>
+    </div>
+    <div class="pair">
+      <figure><div class="phone t-light" id="bots-light"></div><figcaption>Light</figcaption></figure>
+      <figure><div class="phone t-dark" id="bots-dark"></div><figcaption>Dark</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- ============ CHATS EMPTY ============ -->
+  <section class="screen">
+    <div class="notes">
+      <h2>Chats, empty</h2>
+      <p>One filter row, no zero counts, and an empty state that starts a chat.</p>
+      <ul>
+        <li><code>FilterChipRow</code>: Rooms and Archived appear only when they have items (§3.3)</li>
+        <li><code>EmptyState</code> sits at 30% height with a PRIMARY action (§2.8)</li>
+        <li>New is the same <code>add</code> symbol on Bots and Chats</li>
+      </ul>
+    </div>
+    <div class="pair">
+      <figure><div class="phone t-light" id="chats-light"></div><figcaption>Light</figcaption></figure>
+      <figure><div class="phone t-dark" id="chats-dark"></div><figcaption>Dark</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- ============ CHAT ============ -->
+  <section class="screen">
+    <div class="notes">
+      <h2>Chat</h2>
+      <p>The person's turns are quiet bubbles on the right. The bot's turns are plain reading text.</p>
+      <ul>
+        <li>No "You" label and no "Sent"; delivery shows only when it is not sent (§3.4)</li>
+        <li>Actions sit under the latest reply only; others are long-press</li>
+        <li>The scroll edge marks that the transcript continues above</li>
+        <li>The floating composer has a circular send: muted when empty, accent with text</li>
+      </ul>
+    </div>
+    <div class="pair">
+      <figure><div class="phone t-light" id="chat-light"></div><figcaption>Light · scrolled, typing</figcaption></figure>
+      <figure><div class="phone t-dark" id="chat-dark"></div><figcaption>Dark · empty composer</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- ============ VOICE ============ -->
+  <section class="screen">
+    <div class="notes">
+      <h2>Voice call</h2>
+      <p>A call screen with one focal point. The orb fills with the accent while it hears you and turns ink while the bot speaks.</p>
+      <ul>
+        <li>Only the latest two captions; the full transcript stays in the chat (§3.5)</li>
+        <li>64 dp round controls; End is the one sanctioned filled-red control</li>
+        <li>With reduced motion, the halo is still</li>
+      </ul>
+    </div>
+    <div class="pair">
+      <figure><div class="phone t-light" id="voice-light"></div><figcaption>Light · hearing you</figcaption></figure>
+      <figure><div class="phone t-dark" id="voice-dark"></div><figcaption>Dark · speaking, speaker on</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- ============ HANDS CONTROL ============ -->
+  <section class="screen">
+    <div class="notes">
+      <h2>Hands, Control</h2>
+      <p>Hands now looks like Companion. Status appears once, as a chip; sections are flat groups, not glass cards.</p>
+      <ul>
+        <li>The chip says Off, Ready or Agent in control (accent) (§4.1)</li>
+        <li>Opaque segmented tabs; content scrolls under them</li>
+        <li>Stop control is DANGER text with an outline, never a filled red button</li>
+        <li>"Control method: Automatic" replaces "Control engine: Hybrid"</li>
+      </ul>
+    </div>
+    <div class="pair">
+      <figure><div class="phone t-light" id="hands-light"></div><figcaption>Light · ready</figcaption></figure>
+      <figure><div class="phone t-dark" id="hands-dark"></div><figcaption>Dark · agent in control</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- ============ HANDS ACCESS ============ -->
+  <section class="screen">
+    <div class="notes">
+      <h2>Hands, Access</h2>
+      <p>One grouped list instead of a card per permission. Each row ends in either Allow or Allowed.</p>
+      <ul>
+        <li><code>PermissionRow</code> with a SECONDARY Allow (§4.4)</li>
+        <li>One intro line; installer caveats move to the footer</li>
+      </ul>
+    </div>
+    <div class="pair">
+      <figure><div class="phone t-light" id="access-light"></div><figcaption>Light</figcaption></figure>
+      <figure><div class="phone t-dark" id="access-dark"></div><figcaption>Dark</figcaption></figure>
+    </div>
+  </section>
+</main>
+
+<template id="tpl-bots">
+  <div class="sb"><span>3:20</span><span><span class="ms">signal_wifi_4_bar</span> <span class="ms">battery_full</span></span></div>
+  <div class="tb"><h3>Bots</h3><span class="ib"><span class="ms">search</span></span><span class="ib"><span class="ms">add</span></span></div>
+  <div class="ctx"><span class="status"><span class="dot"></span>Connected</span><span class="chip"><span class="ms">computer</span>Hermes<span class="ms">expand_more</span></span></div>
+  <div class="scroll">
+    <div class="row unread"><span class="av tn0">A</span><div class="rt"><div class="top"><b>ash</b><span class="time">2:14 PM</span></div><div class="top"><span class="pv">Inbox: 3 new from Priya about the launch…</span><span class="badge">3</span></div></div></div>
+    <div class="row"><span class="av tn1">C</span><div class="rt"><div class="top"><b>coder</b><span class="time">1:02 PM</span></div><span class="pv">You: ship the composer fix before lunch</span></div></div>
+    <div class="row"><span class="av tn3">D</span><div class="rt"><div class="top"><b>default</b></div><span class="pv none">No messages yet</span></div></div>
+    <div class="row"><span class="av tn5">K</span><div class="rt"><div class="top"><b>knight</b><span class="time">Mon</span></div><span class="pv">what'z up</span></div></div>
+    <div class="row"><span class="av tn6">R</span><div class="rt"><div class="top"><b>research</b><span class="time">Sun</span></div><span class="pv">Ticket is single-use. Mint one per connect.</span></div></div>
+  </div>
+  <nav class="nav">
+    <span class="ni on"><span class="pill"><span class="ms">smart_toy</span></span>Bots</span>
+    <span class="ni"><span class="pill"><span class="ms">chat_bubble</span></span>Chats</span>
+    <span class="ni voice"><span class="pill"><span class="ms">graphic_eq</span></span>Voice</span>
+    <span class="ni"><span class="pill"><span class="ms">smartphone</span></span>Device</span>
+    <span class="ni"><span class="pill"><span class="ms">more_horiz</span></span>More</span>
+  </nav>
+</template>
+
+<template id="tpl-chats">
+  <div class="sb"><span>3:20</span><span><span class="ms">signal_wifi_4_bar</span> <span class="ms">battery_full</span></span></div>
+  <div class="tb"><h3>Chats</h3><span class="ib"><span class="ms">search</span></span><span class="ib"><span class="ms">add</span></span></div>
+  <div class="ctx"><span class="status"><span class="dot"></span>Connected</span><span class="chip"><span class="ms">computer</span>Hermes<span class="ms">expand_more</span></span><span class="chip"><span class="ms">smart_toy</span>coder<span class="ms">expand_more</span></span></div>
+  <div class="fchips"><span class="fc on">All</span><span class="fc">Unread</span></div>
+  <div class="scroll">
+    <div class="empty">
+      <span class="disc"><span class="ms">chat_bubble</span></span>
+      <h4>No chats yet</h4>
+      <p>Start a conversation with one of your bots.</p>
+      <span class="btn primary">New chat</span>
+    </div>
+  </div>
+  <nav class="nav">
+    <span class="ni"><span class="pill"><span class="ms">smart_toy</span></span>Bots</span>
+    <span class="ni on"><span class="pill"><span class="ms">chat_bubble</span></span>Chats</span>
+    <span class="ni voice"><span class="pill"><span class="ms">graphic_eq</span></span>Voice</span>
+    <span class="ni"><span class="pill"><span class="ms">smartphone</span></span>Device</span>
+    <span class="ni"><span class="pill"><span class="ms">more_horiz</span></span>More</span>
+  </nav>
+</template>
+
+<template id="tpl-chat">
+  <div class="sb"><span>3:23</span><span><span class="ms">signal_wifi_4_bar</span> <span class="ms">battery_full</span></span></div>
+  <div class="chathead"><span class="ib"><span class="ms">arrow_back</span></span><span class="ttl"><span class="av s28 tn1">C</span>coder</span><span class="ib"><span class="ms">smart_toy</span></span><span class="ib"><span class="ms">more_horiz</span></span></div>
+  <div class="edge"></div>
+  <div class="scroll">
+    <div class="transcript">
+      <div class="ub">The websocket dies after 30 s on gated dashboards. Can you check the gateway journal?</div>
+      <div class="turn">
+        <div class="spk"><span class="av s20 tn1">C</span>coder</div>
+        <span class="tool"><span class="ms">terminal</span>Ran <code>journalctl -u hermes-gateway</code> · 1.2s</span>
+        <div class="ab"><p>The ticket is single-use. Each reconnect reuses the first one, so the gateway closes the socket after its 30-second grace period.</p><p>Minting a ticket per connect fixes it. I've drafted the change in <b>ws_ticket.py</b>.</p></div>
+        <div class="acts"><span class="ib"><span class="ms">content_copy</span></span><span class="ib"><span class="ms">volume_up</span></span><span class="ib"><span class="ms">refresh</span></span><span class="ib"><span class="ms">more_horiz</span></span></div>
+      </div>
+      <div class="ub">Ship it, and add a test for the reconnect.</div>
+      <div class="dl"><span class="ms" style="font-size:14px">progress_activity</span>Sending…</div>
+    </div>
+  </div>
+  <div class="composer"><span class="ph" data-ph></span><span class="ib" style="color:var(--text2)"><span class="ms">mic</span></span><span class="send" data-send><i><span class="ms">arrow_upward</span></i></span></div>
+</template>
+
+<template id="tpl-voice">
+  <div class="sb"><span>3:24</span><span><span class="ms">signal_wifi_4_bar</span> <span class="ms">battery_full</span></span></div>
+  <div class="vhead"><span class="ib"><span class="ms">close</span></span><span class="ttl"><b>coder</b><span>Gateway reconnect fix</span></span><span class="ib"><span class="ms">chat_bubble</span></span></div>
+  <div class="vbody">
+    <div class="orbwrap"><div class="orb" data-orb></div></div>
+    <div class="stage" data-stage></div>
+    <div class="caps">
+      <div class="you">You: Did the reconnect test pass?</div>
+      <div class="reply">Yes. All twelve reconnect cases pass, including the 30-second expiry.</div>
+    </div>
+  </div>
+  <div class="calls">
+    <span class="cc"><i><span class="ms">mic</span></i>Mute</span>
+    <span class="cc" data-speaker><i><span class="ms">volume_up</span></i>Speaker</span>
+    <span class="cc end"><i><span class="ms fill">call_end</span></i>End</span>
+  </div>
+</template>
+
+<template id="tpl-hands">
+  <div class="sb"><span>3:25</span><span><span class="ms">signal_wifi_4_bar</span> <span class="ms">battery_full</span></span></div>
+  <div class="hhead"><h3>Hands</h3><span class="schip" data-chip><span class="dot"></span><span data-chiptext></span></span></div>
+  <div class="seg"><span class="on">Control</span><span>Clients</span><span>Access</span><span>Alerts</span></div>
+  <div class="edge"></div>
+  <div class="hscroll">
+    <div class="grp">
+      <h5>Session</h5>
+      <div class="pr"><div class="tx"><b>Status</b></div><span class="val" data-status></span></div>
+      <div class="btnrow" data-session></div>
+      <div class="pr"><div class="tx"><b>Always on</b><span>Start automatically after a restart or update.</span></div><span class="toggle on"></span></div>
+    </div>
+    <div class="grp">
+      <h5>Agent screen</h5>
+      <div class="pr inset"><span class="radio"></span><div class="tx"><b>Automatic</b><span>A separate screen while locked, your screen while unlocked.</span></div></div>
+      <div class="pr inset"><span class="radio on"></span><div class="tx"><b>Separate screen</b><span>Agents work on a hidden screen while you use your phone.</span></div></div>
+      <div class="pr inset"><span class="radio"></span><div class="tx"><b>This screen</b><span>Agents use the screen you see.</span></div></div>
+    </div>
+    <div class="grp">
+      <h5>Control method</h5>
+      <div class="pr inset"><span class="radio on"></span><div class="tx"><b>Automatic</b><span>Accessibility on your screen, Shizuku for the separate screen.</span></div></div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-access">
+  <div class="sb"><span>3:26</span><span><span class="ms">signal_wifi_4_bar</span> <span class="ms">battery_full</span></span></div>
+  <div class="hhead"><h3>Hands</h3><span class="schip"><span class="dot"></span>Ready</span></div>
+  <div class="seg"><span>Control</span><span>Clients</span><span class="on">Access</span><span>Alerts</span></div>
+  <div class="edge"></div>
+  <div class="hscroll">
+    <p class="lead">Choose what agents can use. Each one still needs you to start control.</p>
+    <div class="grp">
+      <div class="pr inset"><span class="ms">sms</span><div class="tx"><b>Read SMS</b><span>Message history while in control</span></div><span class="btn secondary sm">Allow</span></div>
+      <div class="pr inset"><span class="ms">send</span><div class="tx"><b>Send SMS</b><span>Send messages you ask for</span></div><span class="btn secondary sm">Allow</span></div>
+      <div class="pr inset"><span class="ms">contacts</span><div class="tx"><b>Contacts</b><span>Names and phone numbers</span></div><span class="allowed">Allowed<span class="ms">check</span></span></div>
+      <div class="pr inset"><span class="ms">call_log</span><div class="tx"><b>Call history</b><span>Recent calls, not audio</span></div><span class="btn secondary sm">Allow</span></div>
+      <div class="pr inset"><span class="ms">notifications</span><div class="tx"><b>Notifications</b><span>Only apps you choose in Alerts</span></div><span class="allowed">Allowed<span class="ms">check</span></span></div>
+      <div class="pr inset"><span class="ms">bar_chart</span><div class="tx"><b>App usage</b><span>Which apps you used recently</span></div><span class="btn secondary sm">Allow</span></div>
+      <div class="pr inset"><span class="ms">do_not_disturb_on</span><div class="tx"><b>Do Not Disturb</b><span>Turn interruptions on or off</span></div><span class="btn secondary sm">Allow</span></div>
+    </div>
+    <span class="btn tertiary" style="justify-self:start">Android app settings</span>
+    <span class="foot">Some installers block SMS and call history. If a request is blocked, allow it in Android app settings.</span>
+  </div>
+</template>
+
+<script>
+  function mount(id, tpl, setup) {
+    const el = document.getElementById(id);
+    el.appendChild(document.getElementById(tpl).content.cloneNode(true));
+    if (setup) setup(el);
+  }
+  ["bots-light", "bots-dark"].forEach(id => mount(id, "tpl-bots"));
+  ["chats-light", "chats-dark"].forEach(id => mount(id, "tpl-chats"));
+  mount("chat-light", "tpl-chat", el => {
+    el.querySelector("[data-ph]").textContent = "Also bump the version";
+    el.querySelector("[data-ph]").style.color = "var(--text)";
+    el.querySelector("[data-send]").classList.add("ready");
+  });
+  mount("chat-dark", "tpl-chat", el => {
+    el.querySelector("[data-ph]").textContent = "Message coder…";
+    el.querySelector("[data-send]").classList.add("empty");
+  });
+  mount("voice-light", "tpl-voice", el => { el.querySelector("[data-stage]").textContent = "Hearing you…"; });
+  mount("voice-dark", "tpl-voice", el => {
+    el.querySelector("[data-stage]").textContent = "Speaking";
+    const orb = el.querySelector("[data-orb]");
+    orb.style.background = "var(--ink)";
+    orb.style.setProperty("--accent", "var(--ink)");
+    el.querySelector("[data-speaker]").classList.add("active");
+  });
+  mount("hands-light", "tpl-hands", el => {
+    el.querySelector("[data-chiptext]").textContent = "Ready";
+    el.querySelector("[data-status]").textContent = "Ready for an agent";
+    el.querySelector("[data-session]").innerHTML = '<span class="btn secondary">Stop service</span>';
+  });
+  mount("hands-dark", "tpl-hands", el => {
+    el.querySelector("[data-chip]").classList.add("live");
+    el.querySelector("[data-chiptext]").textContent = "Agent in control";
+    el.querySelector("[data-status]").textContent = "Research agent is in control";
+    el.querySelector("[data-session]").innerHTML = '<span class="btn danger">Stop control</span><span class="btn secondary">Stop service</span>';
+  });
+  ["access-light", "access-dark"].forEach(id => mount(id, "tpl-access"));
+</script>
