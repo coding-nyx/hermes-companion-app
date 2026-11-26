@@ -321,21 +321,16 @@ fun ChatScreen(
                     else "Write a message below.", action = null, onAction = null)
             }
         } else if (!loading && messages.isEmpty()) {
-            val draft = DraftThread.isDraft(threadId)
+            // Only an error reaches here; the plain empty state is handled above.
             FetchPane(
-                label = if (!error.isNullOrBlank()) "Could not load this conversation" else "Start a conversation",
-                hint = when {
-                    !error.isNullOrBlank() -> error
-                    draft -> "Write your first message to create this conversation."
-                    historySource.isNotBlank() -> "Write a message below."
-                    else -> "Write a message below."
-                },
+                label = "Could not load this conversation",
+                hint = error.orEmpty(),
                 scanning = false,
-                retryLabel = if (!error.isNullOrBlank()) "Retry" else null,
-                onRetry = if (!error.isNullOrBlank()) onRetryHistory else null,
+                retryLabel = "Retry",
+                onRetry = onRetryHistory,
                 modifier = Modifier
                     .weight(1f)
-                    .testTag(if (!error.isNullOrBlank()) "chat.history.failed" else "chat.empty"),
+                    .testTag("chat.history.failed"),
             )
         } else {
         Box(
