@@ -24,6 +24,7 @@ import app.hermes.companion.model.*
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun GatewayScreen(
+    relayHealthChecking: Boolean = false,
     status: DashboardStatus?,
     hud: GatewayHud,
     nativeVoiceStatus: app.hermes.companion.model.NativeVoiceStatus? = null,
@@ -91,7 +92,7 @@ fun GatewayScreen(
     Column(modifier.fillMaxSize().background(CompanionColor.Void).verticalScroll(rememberScrollState()).padding(16.dp).testTag("gateway.surface"),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         ConnectionModePreference(relayHealth?.mode.orEmpty(), relayHealth?.connectionSettings == true, paired,
-            connectionModeBusy, connectionModeError, onConnectionMode)
+            connectionModeBusy, connectionModeError, onConnectionMode, checking = relayHealthChecking)
         GroupedSection("Connections", padded = true) {
             StatusSummary("Chats", if (relayHealth?.mode == "standalone") "Connected · basic chat" else if (nativeChatConnected) "Connected" else "Not connected yet", tone = if (nativeChatConnected) CompanionColor.Text else CompanionColor.Warn,
                 modifier = Modifier.testTag("gateway.native.status"))

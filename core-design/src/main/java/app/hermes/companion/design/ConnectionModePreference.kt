@@ -14,16 +14,18 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectionModePreference(mode: String, configurable: Boolean, paired: Boolean, busy: Boolean,
-    error: String?, onApply: (String) -> Unit, modifier: Modifier = Modifier) {
+    error: String?, onApply: (String) -> Unit, modifier: Modifier = Modifier,
+    /** True only while the relay health check is in flight; an unknown mode alone shows no spinner. */
+    checking: Boolean = false) {
     var open by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable(mode) { mutableStateOf(mode) }
-    val label = when (mode) { "proxy" -> "Full Hermes"; "standalone" -> "Basic chat"; else -> "Checking" }
+    val label = when (mode) { "proxy" -> "Full Hermes"; "standalone" -> "Basic chat"; else -> if (checking) "Checking" else null }
     GroupSurface(modifier) {
         PreferenceRow("Connection type", when (mode) {
             "proxy" -> "Everything Hermes offers, including Bots and group chats"
             "standalone" -> "Simple chats and phone tools. Bots and group chats are off."
             else -> "Connect to a host to see which features it offers"
-        }, value = label, valueBusy = mode !in setOf("proxy", "standalone"), onClick = { open = true },
+        }, value = label, valueBusy = checking && mode !in setOf("proxy", "standalone"), onClick = { open = true },
             modifier = Modifier.testTag("connection.mode.open"))
     }
     if (open) ModalBottomSheet(onDismissRequest = { if (!busy) open = false },

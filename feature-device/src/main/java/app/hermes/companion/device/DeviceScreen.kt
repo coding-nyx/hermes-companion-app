@@ -119,6 +119,7 @@ fun DeviceScreen(
     connectionModeBusy: Boolean = false,
     connectionModeError: String? = null,
     onConnectionMode: (String) -> Unit = {},
+    relayHealthChecking: Boolean = false,
     smsReadGranted: Boolean = false,
     smsPermissionCanRequest: Boolean = true,
     smsPermissionMessage: String = "Allow SMS reading only if you want an agent in control to read your message history. This does not allow sending SMS.",
@@ -214,7 +215,7 @@ fun DeviceScreen(
             }
         }
         ConnectionModePreference(relayHealth?.mode.orEmpty(), relayHealth?.connectionSettings == true,
-            phase == PairingPhase.PAIRED, connectionModeBusy, connectionModeError, onConnectionMode)
+            phase == PairingPhase.PAIRED, connectionModeBusy, connectionModeError, onConnectionMode, checking = relayHealthChecking)
         when (phase) {
             PairingPhase.IDLE -> GroupedSection("Connect to Hermes", padded = true) {
                 Text("Not paired yet", style = CompanionType.RowTitle, modifier = Modifier.testTag("device.status"))

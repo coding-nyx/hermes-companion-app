@@ -35,10 +35,11 @@ class HostToolsController(
 
     fun loadConnectionHealth() {
         val origin = _state.value.origin ?: return
+        applyIfOrigin(origin) { it.copy(relayHealthLoading = true) }
         scope.launch {
             val health = try { client(origin).companionHealth(origin) }
-            catch (t: Throwable) { if (t is CancellationException) throw t; null }
-            applyIfOrigin(origin) { it.copy(relayHealth = health) }
+            catch (t: Throwable) { if (t is CancellationException) { applyIfOrigin(origin) { it.copy(relayHealthLoading = false) }; throw t }; null }
+            applyIfOrigin(origin) { it.copy(relayHealth = health, relayHealthLoading = false) }
         }
     }
 
