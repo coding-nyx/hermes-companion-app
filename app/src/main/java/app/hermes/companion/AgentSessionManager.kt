@@ -62,7 +62,8 @@ class AgentSessionManager(
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 val unsupported = (t as? DashboardException)?.code == "http_404"
-                _state.update { it.copy(agentSessionsLoading = false, agentSessions = emptyList(), agentError = if (unsupported) "host plugin has no agent sessions · update hermes-companion" else agentError(t)) }
+                // A failed refresh keeps the rows already shown; only a host without the plugin truly has none.
+                _state.update { it.withAgentSessionsFailure(unsupported, agentError(t)) }
             }
         }
     }

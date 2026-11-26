@@ -65,6 +65,8 @@ fun CodeReviewScreen(
     onStageFile: (String, Boolean) -> Unit,
     onCommit: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** A failed refresh: one line above the kept file list, or a message instead of a false "No changes". */
+    error: String? = null,
 ) {
     var commitMessage by remember { mutableStateOf("") }
 
@@ -154,6 +156,11 @@ fun CodeReviewScreen(
                     }
                 }
             }
+        } else if (status == null && !error.isNullOrBlank() && !isLoading) {
+            app.hermes.companion.design.PullRefresh(false, onRefresh, Modifier.weight(1f).testTag("review.refresh")) {
+                FetchPane(label = "Couldn’t read changes", hint = error, retryLabel = "Retry", onRetry = onRefresh,
+                    modifier = Modifier.fillMaxSize().testTag("review.failed"))
+            }
         } else if (isLoading && status == null) {
             FetchPane(
                 label = "Reading changes…",
@@ -167,6 +174,7 @@ fun CodeReviewScreen(
             val treeEmpty = status?.stagedFiles.isNullOrEmpty() &&
                 status?.modifiedFiles.isNullOrEmpty() &&
                 status?.untrackedFiles.isNullOrEmpty()
+            if (!error.isNullOrBlank()) StatusStrip(error, modifier = Modifier.testTag("review.error"))
             // Refresh is a pull on the file list; the sections carry their own counts.
             app.hermes.companion.design.PullRefresh(isLoading, onRefresh, Modifier.weight(1f).testTag("review.refresh")) {
             if (treeEmpty && !isLoading) {

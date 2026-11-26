@@ -20,14 +20,19 @@ fun RemindersScreen(
     onTriggerJob: (String) -> Unit, onToggleJob: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onStartChat: (() -> Unit)? = null,
+    /** A failed refresh: shown as one line above the kept list, or instead of an empty state. */
+    error: String? = null,
 ) {
     var selectedId by remember { mutableStateOf<String?>(null) }
     var runRequest by remember { mutableStateOf<CronJob?>(null) }
     val selected = jobs.firstOrNull { it.id == selectedId }
     Column(modifier.fillMaxSize().testTag("reminders.screen")) {
         // No summary line or Refresh button: the sections carry their counts and refresh is a pull.
+        if (!error.isNullOrBlank() && jobs.isNotEmpty()) StatusStrip(error, modifier = Modifier.testTag("reminders.error"))
         app.hermes.companion.design.PullRefresh(isLoading, onRefresh, Modifier.weight(1f).testTag("reminders.refresh")) {
-        if (jobs.isEmpty()) FetchPane(if (isLoading) "Loading schedules…" else "No schedules yet",
+        if (jobs.isEmpty() && !error.isNullOrBlank() && !isLoading) FetchPane("Couldn’t load schedules", hint = error,
+            retryLabel = "Retry", onRetry = onRefresh, modifier = Modifier.fillMaxSize().testTag("reminders.failed"))
+        else if (jobs.isEmpty()) FetchPane(if (isLoading) "Loading schedules…" else "No schedules yet",
             hint = if (isLoading) "Reading scheduled work from this host."
                 else "To create one, ask an agent in a chat, for example “Every morning at 8, summarise my inbox.” It will show up here.",
             actionLabel = if (isLoading) null else onStartChat?.let { "Start a chat" }, onAction = if (isLoading) null else onStartChat,
