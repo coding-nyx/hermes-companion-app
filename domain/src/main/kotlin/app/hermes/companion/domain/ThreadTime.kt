@@ -4,39 +4,36 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 /**
- * Compact, glanceable time for the thread rail and chat header. Mono-width friendly:
- * `now` · `5m` · `3h` · `2d` · `Sep 4` · `2025-12-01`. Pure function of (then, now, zone).
+ * One time format for every list and the chat header, like a messaging app:
+ * today `14:05` (the locale's clock), the last week `Mon`, this year `Nov 24`, older `Nov 24, 2025`.
+ * Never an ISO date. Pure function of (then, now, zone, locale).
  */
 object ThreadTime {
-    private val monthDay = DateTimeFormatter.ofPattern("MMM d", Locale.US)
-    private val isoDay = DateTimeFormatter.ISO_LOCAL_DATE
-
-    fun relative(epochMs: Long, nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+    fun relative(
+        epochMs: Long,
+        nowMs: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault(),
+    ): String {
         if (epochMs <= 0L) return ""
-        val delta = nowMs - epochMs
-        if (delta < 0L) return "now"
-        val sec = delta / 1_000
-        val min = sec / 60
-        val hour = min / 60
+        val then = Instant.ofEpochMilli(epochMs).atZone(zone)
+        val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone)
+        val days = today.toEpochDay() - then.toLocalDate().toEpochDay()
         return when {
-            sec < 60 -> "now"
-            min < 60 -> "${min}m"
-            hour < 24 -> "${hour}h"
-            hour < 24 * 7 -> "${hour / 24}d"
-            else -> {
-                val then = LocalDate.ofInstant(Instant.ofEpochMilli(epochMs), zone)
-                val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone)
-                if (then.year == today.year) monthDay.format(then) else isoDay.format(then)
-            }
+            days <= 0L -> DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).format(then)
+            days < 7L -> DateTimeFormatter.ofPattern("EEE", locale).format(then)
+            then.year == today.year -> DateTimeFormatter.ofPattern("MMM d", locale).format(then)
+            else -> DateTimeFormatter.ofPattern("MMM d, yyyy", locale).format(then)
         }
     }
 
-    /** Group header for a time-sorted rail. `Today` · `Yesterday` · `This week` · `Sep 2026` · `2025`. */
+    /** Group label for a time-sorted list: `Today` · `Yesterday` · `This week` · `Earlier`. */
     fun dayGroup(epochMs: Long, nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
-        if (epochMs <= 0L) return "No date"
+        if (epochMs <= 0L) return "Earlier"
         val then = LocalDate.ofInstant(Instant.ofEpochMilli(epochMs), zone)
         val today = LocalDate.ofInstant(Instant.ofEpochMilli(nowMs), zone)
         val days = today.toEpochDay() - then.toEpochDay()
@@ -44,8 +41,7 @@ object ThreadTime {
             days <= 0L -> "Today"
             days == 1L -> "Yesterday"
             days < 7L -> "This week"
-            then.year == today.year -> DateTimeFormatter.ofPattern("MMM yyyy", Locale.US).format(then)
-            else -> then.year.toString()
+            else -> "Earlier"
         }
     }
 }
