@@ -150,18 +150,19 @@ fun AppearanceScreen(
                     Text("Your conversations, in your preferred light.", style = CompanionType.Body,
                         color = CompanionColor.TextDim, modifier = Modifier.padding(14.dp))
                     Hairline()
-                    Column(Modifier.fillMaxWidth().background(CompanionColor.VoidSurface).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("You", style = CompanionType.RowTitle)
-                        Text("Check the Companion prototype.", style = CompanionType.Body)
-                    }
-                    Hairline()
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Coder", style = CompanionType.RowTitle)
-                            Text("Hermes · Lab", style = CompanionType.Meta, color = CompanionColor.TextDim)
+                    // A small chat in the shipped style: your turn as a right-aligned bubble, the bot's as plain text.
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                            Text("Check the Companion prototype.", style = CompanionType.Transcript,
+                                modifier = Modifier.widthIn(max = 240.dp)
+                                    .background(CompanionColor.BubbleUser, androidx.compose.foundation.shape.RoundedCornerShape(14.dp, 14.dp, 6.dp, 14.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp))
                         }
-                        Text("Ready to review.", style = CompanionType.Body)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            app.hermes.companion.design.IdentityAvatar("coder", "coder", size = 20.dp)
+                            Text("coder", style = CompanionType.Label, color = CompanionColor.TextDim)
+                        }
+                        Text("Ready to review.", style = CompanionType.Transcript)
                     }
                     Hairline()
                     FlowRow(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
