@@ -417,6 +417,7 @@ fun CompanionShell(
                 },
                 onDismiss = { showProfileSheet = false },
                 hostName = state.hostName, switching = state.sessionsLoading || state.loading,
+                onOpenDashboard = state.origin?.let { origin -> { runCatching { uriHandler.openUri(origin) } } },
             )
         }
         if (showModelSheet) {
@@ -613,13 +614,13 @@ fun CompanionShell(
                     composerBottomControls = if (state.isVoiceStreamActive) ({
                         VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
                     }) else null,
-                    onProfiles = { showProfileSheet = true }, profilesEnabled = state.origin != null && state.profiles.isNotEmpty() && !state.loading,
+                    onProfiles = { showProfileSheet = true }, profilesEnabled = state.origin != null && !state.loading,
                     onHostSwitch = { showHostSheet = true }, onSettings = { showSettingsSheet = true }, onConnections = onBackendConnections,
                     onChats = { onTab(MainTab.THREADS) },
                     context = {
                         HeaderContext(connectionStatus(state), state.hostName.ifBlank { state.origin.orEmpty().substringAfter("://") },
                             state.chatAgentName, { showHostSheet = true }, { showProfileSheet = true },
-                            agentEnabled = state.origin != null && state.profiles.isNotEmpty() && !state.loading)
+                            agentEnabled = state.origin != null && !state.loading)
                     })
                 MainTab.THREADS -> ThreadsScreen(
                     showToolbar = false,
@@ -730,7 +731,7 @@ fun CompanionShell(
                     modifier = body,
                 )
                 MainTab.GATEWAY -> GatewayScreen(
-                    relayHealth = state.relayHealth, connectionModeBusy = state.connectionModeBusy,
+                    relayHealth = state.relayHealth, relayHealthChecking = state.relayHealthLoading, connectionModeBusy = state.connectionModeBusy,
                     connectionModeError = state.connectionModeError, onConnectionMode = onConnectionMode,
                     paired = state.pairingPhase == app.hermes.companion.model.PairingPhase.PAIRED,
                     status = state.status,
@@ -784,7 +785,7 @@ fun CompanionShell(
                     onOpenHandsRecorder = onOpenHandsRecorder,
                     transcriptForwardingAvailable = false,
                     handsInstalled = handsInstalled, onCheckHandsInstalled = onCheckHandsInstalled,
-                    relayHealth = state.relayHealth, connectionModeBusy = state.connectionModeBusy,
+                    relayHealth = state.relayHealth, relayHealthChecking = state.relayHealthLoading, connectionModeBusy = state.connectionModeBusy,
                     connectionModeError = state.connectionModeError, onConnectionMode = onConnectionMode,
                     phase = state.pairingPhase,
                     code = state.pairingCode,
@@ -1059,7 +1060,7 @@ private fun Header(
         onTitleClick = if (inChat && !state.inRoom && app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId)) onSessionActions else null,
         context = if (inChat) null else ({
             HeaderContext(connectionStatus(state), host, profile, onHost, onAgent,
-                agentEnabled = state.origin != null && state.profiles.isNotEmpty() && !state.loading)
+                agentEnabled = state.origin != null && !state.loading)
         }),
         leading = if (!inChat) null else ({
             androidx.compose.material3.IconButton(onClick = onCloseChat, modifier = Modifier.testTag("chat.back").semantics { contentDescription = "Back to chats" }) {
@@ -1067,7 +1068,7 @@ private fun Header(
             }
             chatAvatar()
         }), actions = {
-            if (inChat) ProfileSwitchAction(onAgent, state.origin != null && state.profiles.isNotEmpty() && !state.loading)
+            if (inChat) ProfileSwitchAction(onAgent, state.origin != null && !state.loading)
             if (!inChat && state.tab == MainTab.THREADS) androidx.compose.material3.IconButton(onClick = onNewChat,
                 enabled = !state.loading && !state.creatingThread && state.activeProfileId != null,
                 modifier = Modifier.testTag("threads.new").semantics { contentDescription = "New chat" }) {

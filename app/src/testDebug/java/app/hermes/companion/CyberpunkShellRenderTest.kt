@@ -74,9 +74,11 @@ class CyberpunkShellRenderTest {
         rule.onNodeWithTag("nav.profile.sheet.peer-only").assertDoesNotExist()
         rule.onNodeWithTag("nav.profile.sheet.inferred-only").assertDoesNotExist()
     }
-    @Test fun noProfilesDisablesTheVisibleEntryPoint() {
+    @Test fun noProfilesKeepsTheEntryPointAndOffersTheDashboard() {
         mount(state().copy(profiles = emptyList()))
-        rule.onNodeWithTag("context.agent").assertIsDisplayed().assertIsNotEnabled()
+        rule.onNodeWithTag("context.agent").assertIsDisplayed().assertIsEnabled().performClick()
+        rule.onNodeWithTag("nav.profile.empty").assertIsDisplayed()
+        rule.onNodeWithText("Open Hermes dashboard").assertIsDisplayed()
     }
     @Test fun choosingAnotherProfileRequiresVoiceConfirmationButCurrentDoesNot() {
         var changed = 0

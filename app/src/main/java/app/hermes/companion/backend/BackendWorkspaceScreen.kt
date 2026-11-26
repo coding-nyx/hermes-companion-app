@@ -91,7 +91,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 HeaderContext(workspaceStatus(state), connectionLabel(connection),
                     if (state.section == "Device") null else (selectedBot?.name ?: "Agent"),
                     onHost = { coordinator.section("Connections") }, onAgent = { profiles = true },
-                    agentEnabled = !state.connecting && profileBots.isNotEmpty())
+                    agentEnabled = !state.connecting)
             }) else null,
             leading=if(headerThread==null) null else ({
                 IconButton(onClick=back,modifier=Modifier.size(48.dp).testTag("backend.chat.back").semantics {contentDescription="Back to bots"}) {ControlIcon(ControlGlyph.BACK)}
@@ -104,7 +104,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                     IconButton(onClick = { searchVisible = !searchVisible }, modifier = Modifier.size(48.dp)
                         .testTag("backend.search.toggle").semantics { contentDescription = "Search ${state.section.lowercase()}" }) { MaterialSymbol("search", CompanionColor.Text) }
                 }
-                if (state.thread != null) ProfileSwitchAction({ profiles = true }, !state.connecting && profileBots.isNotEmpty())
+                if (state.thread != null) ProfileSwitchAction({ profiles = true }, !state.connecting)
                 val chatBot=selectedBot
                 val canStartChat=state.capabilities.threadActions && chatBot!=null
                 if(state.thread==null && state.section in setOf("Bots","Chats") && (state.capabilities.createBot || state.capabilities.nativeGroups || canStartChat)) Box {
@@ -229,6 +229,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         onOpenAll = { profiles = false; coordinator.section("Bots") }, onDismiss = { profiles = false },
         hostName = connection.name, switching = state.busy || state.loadingHistory,
         switchingLabel = if (state.busy) "Finish or stop the current turn before switching." else "Loading conversation…",
+        onOpenDashboard = if (connection.runtime == AgentRuntime.HERMES && !state.sample) ({ changeConversation { onHermesTools(connection.endpoint) } }) else null,
     )
     if (pendingVoiceChange != null) {
         AlertDialog(onDismissRequest = { pendingVoiceChange = null }, containerColor = CompanionColor.VoidElevated,
