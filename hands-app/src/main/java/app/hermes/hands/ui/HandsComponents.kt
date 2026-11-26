@@ -1,12 +1,15 @@
 package app.hermes.hands.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
@@ -14,81 +17,111 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import app.hermes.companion.design.ActionButton
+import app.hermes.companion.design.ActionKind
 import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionType
 import app.hermes.companion.design.LocalCompanionTokens
+import app.hermes.companion.design.MaterialSymbol
 
-/** What a status dot means. Off is neutral, never alarming. */
-enum class StatusTone { NEUTRAL, ACTIVE, WARNING, DANGER }
-
-/** Dot plus a word, as in Companion's connection status; colour is never the only signal. */
+/** Large text moves trailing controls under their labels instead of squeezing them. */
 @Composable
-fun StatusChip(text: String, tone: StatusTone = StatusTone.NEUTRAL, modifier: Modifier = Modifier) {
+internal fun largeText() = LocalDensity.current.fontScale >= 1.5f
+
+/**
+ * One option in a single-choice list. The accent marks the selection. Control pages lead with
+ * the radio; settings forms put it at the end of the row.
+ */
+@Composable
+fun ChoiceRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    trailingRadio: Boolean = false,
+) {
     val tokens = LocalCompanionTokens.current
-    val dot = when (tone) {
-        StatusTone.ACTIVE -> CompanionColor.Success
-        StatusTone.WARNING -> CompanionColor.Warn
-        StatusTone.DANGER -> CompanionColor.Danger
-        StatusTone.NEUTRAL -> CompanionColor.TextMute
-    }
+    @Composable fun Radio() = RadioButton(
+        selected, null,
+        colors = RadioButtonDefaults.colors(selectedColor = CompanionColor.Accent, unselectedColor = CompanionColor.LineStrong),
+    )
     Row(
         modifier
-            .clip(tokens.shapes.shape(tokens.shapes.pill))
-            .background(CompanionColor.VoidSurface)
-            .padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(tokens.shapes.shape(tokens.shapes.small))
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(
-            Modifier.size(8.dp).background(dot, CircleShape)
-                .then(if (tone == StatusTone.NEUTRAL) Modifier.border(1.dp, CompanionColor.LineStrong, CircleShape) else Modifier),
-        )
-        Text(text, style = CompanionType.Caption.copy(color = CompanionColor.Text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!trailingRadio) Radio()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = CompanionType.RowTitle)
+            if (!detail.isNullOrBlank()) Text(detail, style = CompanionType.Secondary)
+        }
+        if (trailingRadio) Radio()
     }
 }
 
-/** A labelled status; [titled] makes the label the row's title. The chip moves under its label at large text. */
+/** A permission or setup item: symbol, name, one line of purpose and a trailing action or state. */
 @Composable
-fun ProtocolStatus(label: String, value: String, tone: StatusTone = StatusTone.NEUTRAL, modifier: Modifier = Modifier, titled: Boolean = false) {
-    val labelStyle = if (titled) CompanionType.RowTitle else CompanionType.Secondary
-    if (LocalDensity.current.fontScale >= 1.4f) {
-        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(label, style = labelStyle)
-            StatusChip(value, tone)
-        }
-    } else {
-        Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = labelStyle, modifier = Modifier.weight(1f).padding(end = 8.dp))
-            StatusChip(value, tone)
-        }
-    }
-}
-
-/** A flat titled section separated by a hairline, as on Companion's settings pages. */
-@Composable
-fun HandsSection(
+fun PermissionRow(
+    symbol: String,
     title: String,
+    description: String,
     modifier: Modifier = Modifier,
-    divider: Boolean = true,
-    content: @Composable ColumnScope.() -> Unit,
+    trailing: @Composable () -> Unit,
 ) {
-    Column(modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = CompanionType.TitleSmall)
-            content()
+    val large = largeText()
+    Column(modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MaterialSymbol(symbol, CompanionColor.TextDim, size = 24.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = CompanionType.RowTitle)
+                if (description.isNotBlank()) Text(description, style = CompanionType.Secondary)
+            }
+            if (!large) trailing()
         }
-        if (divider) HorizontalDivider(color = CompanionColor.Line)
+        if (large) Box(Modifier.padding(start = 36.dp)) { trailing() }
     }
 }
 
-/** A quiet well for codes, addresses and requester details. */
+/** "Allowed" plus a check; tapping it opens the matching Android setting when one exists. */
+@Composable
+fun AllowedState(modifier: Modifier = Modifier, onManage: (() -> Unit)? = null) {
+    Row(
+        modifier
+            .heightIn(min = 48.dp)
+            .then(if (onManage != null) Modifier.clickable(role = Role.Button, onClick = onManage) else Modifier)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("Allowed", style = CompanionType.Meta)
+        MaterialSymbol("check", CompanionColor.TextDim, size = 18.dp)
+    }
+}
+
+/** Hairline between rows of a group, inset to the text column after a 24dp symbol. */
+@Composable
+fun RowDivider(inset: Boolean = true) {
+    HorizontalDivider(Modifier.padding(start = if (inset) 36.dp else 0.dp), color = CompanionColor.Line)
+}
+
+/** A quiet plate for codes, commands and requester details. Never nested inside another plate. */
 @Composable
 fun InsetWell(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val tokens = LocalCompanionTokens.current
@@ -117,88 +150,37 @@ fun ModalSurface(modifier: Modifier = Modifier, content: @Composable ColumnScope
     )
 }
 
-/** Page tabs with equal 48dp targets; large text or narrow screens wrap them into two rows. */
+/** A warning sentence with one action under it; the action keeps a real button and test tag. */
 @Composable
-fun SegmentedTabs(
-    items: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = LocalCompanionTokens.current
-    BoxWithConstraints(
-        modifier.fillMaxWidth()
-            .clip(tokens.shapes.shape(tokens.shapes.medium))
-            .background(CompanionColor.VoidSurface)
-            .padding(4.dp),
-    ) {
-        val compactGrid = LocalDensity.current.fontScale >= 1.5f || maxWidth < 250.dp
-        val columns = if (compactGrid) 2 else items.size.coerceAtLeast(1)
-        val itemShape = tokens.shapes.shape(tokens.shapes.small)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items.withIndex().chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    row.forEach { item ->
-                        val selected = selectedIndex == item.index
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(itemShape)
-                                .background(if (selected) CompanionColor.VoidElevated else Color.Transparent)
-                                .then(if (selected) Modifier.border(1.dp, CompanionColor.Line, itemShape) else Modifier)
-                                .clickable(role = Role.Tab, onClick = { onSelect(item.index) })
-                                .testTag("hands.tab.${item.value.lowercase()}")
-                                .padding(horizontal = 6.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                item.value,
-                                style = CompanionType.Label.copy(
-                                    color = if (selected) CompanionColor.Text else CompanionColor.TextDim,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                                maxLines = if (compactGrid) 2 else 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-        }
+fun NoticeRow(text: String, actionLabel: String, onAction: () -> Unit, actionModifier: Modifier = Modifier) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text, style = CompanionType.Secondary.copy(color = CompanionColor.Warn))
+        ActionButton(actionLabel, onAction, actionModifier, ActionKind.SECONDARY)
     }
 }
 
-/** One option in a single-choice list. The accent marks the selection. */
+/** A selectable mono value (address, fingerprint) with a trailing copy button. */
 @Composable
-fun ChoiceRow(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit,
+fun CopyableValue(
+    value: String,
+    copyLabel: String,
     modifier: Modifier = Modifier,
-    detail: String? = null,
-    value: String? = null,
+    style: TextStyle = CompanionType.Mono,
+    onCopy: (() -> Unit)? = null,
 ) {
-    val tokens = LocalCompanionTokens.current
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(tokens.shapes.shape(tokens.shapes.small))
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(
-            selected, null,
-            colors = RadioButtonDefaults.colors(selectedColor = CompanionColor.Accent, unselectedColor = CompanionColor.LineStrong),
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = CompanionType.RowTitle)
-            if (!detail.isNullOrBlank()) Text(detail, style = CompanionType.Caption)
-        }
-        if (!value.isNullOrBlank()) Text(value, style = CompanionType.Caption)
+    val context = LocalContext.current
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        SelectionContainer(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(value, style = style) }
+        IconButton(
+            onClick = {
+                if (onCopy != null) onCopy()
+                else context.getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText(copyLabel, value))
+            },
+            modifier = Modifier.size(48.dp).semantics { contentDescription = copyLabel },
+        ) { MaterialSymbol("content_copy", CompanionColor.TextDim, size = 20.dp) }
     }
 }
+
+/** Fallback detail that tells same-named agents apart without truncating their ids. */
+fun agentEnding(id: String): String = "Agent ending ${id.takeLast(4).uppercase()}"

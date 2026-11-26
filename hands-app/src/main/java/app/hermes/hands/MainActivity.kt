@@ -3,7 +3,6 @@ package app.hermes.hands
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -13,30 +12,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
@@ -48,10 +42,17 @@ import app.hermes.companion.design.ActionKind
 import app.hermes.companion.design.CompanionColor
 import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
-import app.hermes.companion.design.KeyValueRow
+import app.hermes.companion.design.GroupedSection
+import app.hermes.companion.design.IdentityAvatar
 import app.hermes.companion.design.LocalCompanionTokens
 import app.hermes.companion.design.PageToolbar
+import app.hermes.companion.design.PreferenceRow
+import app.hermes.companion.design.PreferenceToggle
+import app.hermes.companion.design.SegmentedControl
 import app.hermes.companion.design.SheetHeading
+import app.hermes.companion.design.StatusChip
+import app.hermes.companion.design.StatusTone
+import app.hermes.companion.design.TopScrollEdge
 import app.hermes.companion.device.DevicePrivacy
 import app.hermes.hands.engine.ShizukuStatus
 import app.hermes.hands.ui.*
@@ -62,17 +63,6 @@ import kotlinx.coroutines.withContext
 
 private const val SECURE_SETTINGS_GRANT_COMMAND =
     "adb shell pm grant app.hermes.hands android.permission.WRITE_SECURE_SETTINGS"
-
-@Composable
-private fun AccessibilitySwitch(enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text("Hands Accessibility", modifier = Modifier.weight(1f), style = CompanionType.Body)
-        Switch(checked = enabled, onCheckedChange = onChange,
-            modifier = Modifier.testTag("hands.accessibility.toggle")
-                .semantics { contentDescription = "Hands Accessibility" })
-    }
-}
 
 fun buildAgentPairingInstruction(code: String, endpoints: List<String>, fingerprint: String): String {
     val endpoint = endpoints.firstOrNull() ?: "https://<PHONE_IP>:8766"
@@ -189,7 +179,7 @@ class MainActivity : ComponentActivity() {
                                 try {
                                     val issued = withContext(Dispatchers.IO) {
                                         val id = runtime.beginLocalAuthorization().also { manualApprovalId = it }
-                                        runtime.issueLocalClient("Local API client", id).also { manualClientId = it.first.id }
+                                        runtime.issueLocalClient("Local agent", id).also { manualClientId = it.first.id }
                                     }
                                     if (runtime.localAuthorization.value == manualApprovalId) token = checkNotNull(manualApprovalId) to issued.second
                                     else finishManualToken(false)
@@ -214,7 +204,7 @@ class MainActivity : ComponentActivity() {
                     onPair = { lifecycleScope.launch { actSuspend { withContext(Dispatchers.IO) { runtime.openRemotePairing() } } } },
                     onCopyFingerprint = {
                         getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("Hands TLS fingerprint", remote.fingerprint))
+                            .setPrimaryClip(ClipData.newPlainText("Hands phone fingerprint", remote.fingerprint))
                     },
                     onRevokeClient = runtime::revokeClient,
                     permissions = grants,
@@ -284,11 +274,11 @@ class MainActivity : ComponentActivity() {
                         containerColor = CompanionColor.SurfaceElevated,
                         titleContentColor = CompanionColor.Text,
                         textContentColor = CompanionColor.TextDim,
-                        title = { Text("Client token", style = CompanionType.TitleSmall) },
+                        title = { Text("Local token", style = CompanionType.TitleSmall) },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
-                                    "Copy this token to your client's private credential storage. Closing without copying revokes it. Control still requires approval on this phone.",
+                                    "Copy this token into the agent's private settings. Closing without copying removes it. Control still needs your approval on this phone.",
                                     style = CompanionType.Body,
                                 )
                                 InsetWell {
@@ -312,7 +302,7 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         dismissButton = {
-                            ActionButton("Close", onClick = { finishManualToken(false); token = null })
+                            ActionButton("Close", onClick = { finishManualToken(false); token = null }, kind = ActionKind.TERTIARY)
                         },
                         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
                     )
@@ -389,6 +379,68 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+
+/** The one status word in the header. The safety state (an agent in control) always wins. */
+internal fun headerStatus(state: HandsState, privacyActive: Boolean): Pair<String, StatusTone> = when {
+    privacyActive -> "Private entry" to StatusTone.CAUTION
+    state.armed -> "Agent in control" to StatusTone.LIVE
+    state.serving -> "Ready" to StatusTone.READY
+    else -> "Off" to StatusTone.IDLE
+}
+
+/** Runtime feedback worth showing; defaults that only repeat the status are dropped. */
+internal fun sessionNotice(state: HandsState): String? =
+    state.message.takeUnless { it.isBlank() || it in statusOnlyMessages }
+
+private val statusOnlyMessages = setOf(HandsState().message, "Control is off.",
+    "Ready for a controller while the service is running.")
+
+/** Alerts row value, derived from state so it can never contradict the switch. */
+internal fun sharingSummary(sharing: HandsNotificationState): String {
+    if (!sharing.enabled) return "Off"
+    if (sharing.paused) return "Paused"
+    val apps = if ("*" in sharing.packages) "all apps" else sharing.packages.size.let { "$it ${if (it == 1) "app" else "apps"}" }
+    val content = when (sharing.content) { "metadata" -> "app only"; "title" -> "titles"; else -> "titles and messages" }
+    val waiting = if (sharing.queued > 0) " · ${sharing.queued} waiting" else ""
+    return "On · $apps · $content$waiting"
+}
+
+private fun permissionSymbol(id: String): String = when (id) {
+    "sms_read" -> "sms"
+    "sms_send" -> "send"
+    "contacts" -> "contacts"
+    "call_log" -> "call_log"
+    "calls" -> "smartphone"
+    "calendar" -> "schedule"
+    "location" -> "turn_right"
+    "files" -> "folder"
+    "notifications" -> "notifications"
+    "usage" -> "bar_chart"
+    "dnd" -> "do_not_disturb_on"
+    "brightness" -> "brightness_auto"
+    "overlay" -> "open_in_full"
+    "accessibility" -> "pan_tool"
+    "secure_settings" -> "shield"
+    "service_notifications" -> "notifications"
+    "battery_unrestricted" -> "power_settings_new"
+    else -> "settings"
+}
+
+private fun shizukuValue(engine: ShizukuStatus): String = when {
+    !engine.installed -> "Not installed"
+    !engine.running -> "Not running"
+    !engine.permissionGranted -> "Not allowed"
+    engine.bound -> "Connected"
+    else -> "Allowed"
+}
+
+@Composable
+private fun AccessibilitySwitch(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Switch(checked = enabled, onCheckedChange = onChange,
+        modifier = Modifier.testTag("hands.accessibility.toggle")
+            .semantics { contentDescription = "Hands Accessibility" })
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HandsScreen(
@@ -430,7 +482,8 @@ fun HandsScreen(
     onBatteryOptimization: () -> Unit = {},
 ) {
     var tab by remember(initialTab) { mutableIntStateOf(initialTab) }
-    var protectDraft by remember(state.protectedPackages) { mutableStateOf(state.protectedPackages.joinToString("\n")) }
+    val scroll = remember(tab) { ScrollState(0) }
+    val (statusText, statusTone) = headerStatus(state, privacyActive)
 
     Column(
         Modifier
@@ -439,289 +492,391 @@ fun HandsScreen(
             .safeDrawingPadding()
             .testTag("hands.screen")
     ) {
-        PageToolbar("Hands", "", actions = {
-            StatusChip(if (state.serving) "Online" else "Off", if (state.serving) StatusTone.ACTIVE else StatusTone.NEUTRAL,
-                Modifier.testTag("hands.status"))
-        })
-
-        Box(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page, vertical = 4.dp)) {
-            SegmentedTabs(
-                items = listOf("Control", "Clients", "Access", "Alerts"),
-                selectedIndex = tab,
+        // At large text the chip moves under the title (Companion's context row) so it never squeezes "Hands".
+        val chip: @Composable () -> Unit = { StatusChip(statusText, statusTone, Modifier.testTag("hands.status")) }
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) PageToolbar("Hands", "", context = chip)
+        else PageToolbar("Hands", "", actions = { chip() })
+        // Opaque and outside the scroller: content scrolls under the tabs, never through them.
+        Box(Modifier.fillMaxWidth().background(CompanionColor.Void).padding(horizontal = CompanionSpace.Page, vertical = 4.dp)) {
+            SegmentedControl(
+                options = listOf("Control", "Clients", "Access", "Alerts"),
+                selected = tab,
                 onSelect = { tab = it },
+                role = Role.Tab,
             )
         }
-
+        TopScrollEdge(scroll.value > 0, Modifier.padding(top = 4.dp))
         Column(
             Modifier
                 .weight(1f)
                 .clipToBounds()
                 .testTag("hands.viewport")
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = CompanionSpace.Page),
+                .verticalScroll(scroll)
+                .padding(horizontal = CompanionSpace.Page)
+                .padding(top = 12.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            if (tab == 0) {
-                HandsSection("Session") {
-                    if (privacyActive) {
-                        Text("Private entry is shielding remote access.", style = CompanionType.Body)
-                        ActionButton("Finish private entry", onPrivateEntry, kind = ActionKind.PRIMARY)
-                    }
-                    if (state.serving) ProtocolStatus(
-                        if (state.armed) "Active controller" else "Control",
-                        if (state.armed) state.client else "Ready for a controller",
-                        if (state.armed) StatusTone.ACTIVE else StatusTone.NEUTRAL,
-                    )
-                    Text(state.message, style = CompanionType.Body, modifier = Modifier.testTag("hands.message"))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!state.serving) ActionButton("Start service", onStart, Modifier.testTag("hands.start"), ActionKind.PRIMARY)
-                        if (state.armed) ActionButton("Stop control", onDisarm, Modifier.testTag("hands.disarm"), ActionKind.DANGER)
-                        if (state.serving) ActionButton("Stop service", onStopService, Modifier.testTag("hands.stop.service"), kind = ActionKind.GHOST)
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Always-on host", style = CompanionType.RowTitle)
-                            Text(
-                                "Auto-start after reboot or updates and recover if closed in the background.",
-                                style = CompanionType.Caption,
-                            )
-                        }
-                        Switch(
-                            checked = state.alwaysOn,
-                            onCheckedChange = onAlwaysOn,
-                            modifier = Modifier.testTag("hands.always_on.toggle")
-                                .semantics { contentDescription = "Always-on host" },
-                        )
-                    }
-                    if (!state.batteryUnrestricted && (state.alwaysOn || state.serving)) {
-                        Text(
-                            "Battery optimization is restricting background reliability on this phone.",
-                            style = CompanionType.Caption.copy(color = CompanionColor.Warn),
-                        )
-                        ActionButton(
-                            "Allow unrestricted battery",
-                            onBatteryOptimization,
-                            Modifier.testTag("hands.always_on.battery"),
-                            ActionKind.PRIMARY,
-                        )
-                    } else if (state.batteryUnrestricted) {
-                        ProtocolStatus("Background battery", "Unrestricted", StatusTone.ACTIVE)
-                    }
-                }
-
-                HandsSection("Work screen") {
-                    ChoiceRow("Auto (adaptive)", state.target == "auto", { onTarget("auto") }, detail = "Uses virtual display when locked; phone screen when unlocked.")
-                    ChoiceRow("Separate agent screen", state.target == "agent", { onTarget("agent") }, detail = "Work in another display while you use your phone. Requires Shizuku and Android 14+.")
-                    ChoiceRow("Phone screen", state.target == "primary", { onTarget("primary") }, detail = "The agent operates the screen you are using.")
-                    if (state.target in setOf("agent", "auto")) {
-                        Text(
-                            if (state.displayId > 0) "Agent display ${state.displayId} · floating preview"
-                            else if (state.target == "auto") "Virtual display auto-launches on demand when locked"
-                            else "No agent display open",
-                            style = CompanionType.Caption,
-                        )
-                        if (state.target == "agent") {
-                            ActionButton(
-                                if (state.displayId > 0) "Stop agent screen" else "Open agent screen",
-                                if (state.displayId > 0) onDisarm else onStartScreen,
-                                Modifier.testTag("hands.agent.open"),
-                                enabled = state.serving,
-                            )
-                        }
-                    }
-                }
-
-                HandsSection("Control engine") {
-                    ChoiceRow("Hybrid", state.backend == "hybrid", { onBackend("hybrid") }, detail = "Accessibility on the phone screen; Shizuku for the separate screen and when Accessibility is unavailable.")
-                    ChoiceRow("Shizuku", state.backend == "shizuku", { onBackend("shizuku") }, detail = "Use the privileged Android backend for every screen action.")
-                    ChoiceRow("Accessibility", state.backend == "accessibility", { onBackend("accessibility") }, detail = "Operate the phone screen through Android Accessibility.")
-                    Text(engine.message, style = CompanionType.Caption, modifier = Modifier.testTag("hands.shizuku.status"))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ActionButton(if (engine.permissionGranted) "Connect Shizuku" else "Allow Shizuku", onShizuku, enabled = engine.running)
-                        ActionButton(if (engine.installed) "Open Shizuku" else "Get Shizuku", onOpenShizuku)
-                        ActionButton("Floating screen permission", onOverlay)
-                        ActionButton("Notifications", onNotifications)
-                    }
-                    AccessibilitySwitch(permissions.firstOrNull { it.id == "accessibility" }?.granted == true, onAccessibilityToggle)
-                }
-
-                HandsSection("Protected apps", divider = false) {
-                    Text(
-                        "Use exact package names or prefix.* rules. These apps cannot be opened, read or controlled. Saving changes ends the current session.",
-                        style = CompanionType.Caption,
-                    )
-                    OutlinedTextField(
-                        value = protectDraft,
-                        onValueChange = { protectDraft = it },
-                        label = { Text("Package names · one per line") },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
-                        minLines = 2,
-                    )
-                    ActionButton(
-                        "Save protected apps",
-                        { onProtect(protectDraft.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()) },
-                    )
-                }
-            } else if (tab == 1) {
-                HandsSection("Connect an agent") {
-                    Text(
-                        "Any authorized agent or app can use Hands. Your model and conversations stay in the agent you choose.",
-                        style = CompanionType.Body,
-                    )
-                    Text(
-                        "Use the encrypted HTTP API directly or the optional MCP bridge over LAN or Tailscale. Companion can connect locally.",
-                        style = CompanionType.Caption,
-                    )
-                }
-
-                HandsSection("LAN / Tailscale") {
-                    ProtocolStatus("Remote access", if (remote.enabled) "On · encrypted" else "Off",
-                        if (remote.enabled) StatusTone.ACTIVE else StatusTone.NEUTRAL)
-                    Text(remote.message, style = CompanionType.Caption)
-                    if (remote.enabled) {
-                        if (remote.endpoints.isEmpty()) {
-                            Text("No network address available. Connect Wi-Fi or Tailscale.", style = CompanionType.Body)
-                        }
-                        remote.endpoints.forEach { endpoint ->
-                            SelectionContainer { Text(endpoint, style = CompanionType.Mono) }
-                        }
-                        Text("Phone fingerprint · SHA-256", style = CompanionType.Caption)
-                        SelectionContainer { Text(remote.fingerprint.chunked(8).joinToString(" "), style = CompanionType.MonoSmall) }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ActionButton("Pair remote agent", onPair, Modifier.testTag("hands.remote.pair"), ActionKind.PRIMARY)
-                            ActionButton("Copy fingerprint", onCopyFingerprint)
-                            ActionButton("Turn remote access off", { onRemote(false) }, kind = ActionKind.DANGER)
-                        }
-                    } else {
-                        Text(
-                            if (remote.autoStart)
-                                "LAN / Tailscale encrypted access starts automatically when the service is running. Start the service on the Control tab."
-                            else
-                                "Turn this on to accept paired agents at this phone's network addresses. Pairing needs your approval and control requires the service to be running.",
-                            style = CompanionType.Body,
-                        )
-                        ActionButton(
-                            if (remote.starting) "Starting encrypted access…" else "Enable LAN / Tailscale",
-                            { onRemote(true) },
-                            Modifier.testTag("hands.remote.enable"),
-                            ActionKind.PRIMARY,
-                            enabled = state.serving && !remote.starting,
-                        )
-                        if (!state.serving) Text("Start the service on the Control tab first.", style = CompanionType.Caption)
-                    }
-                }
-
-                HandsSection("Local connection") {
-                    KeyValueRow("Phone endpoint", "127.0.0.1:8765")
-                    Text("Create a token for a client using an ADB or SSH tunnel. Companion connects from its Device tab.", style = CompanionType.Caption)
-                    ActionButton("Create local token", onCreateToken, Modifier.testTag("hands.token.create"), ActionKind.PRIMARY)
-                }
-
-                HandsSection("Approved clients · ${clients.size}", divider = false) {
-                    if (clients.isEmpty()) Text("No clients connected yet.", style = CompanionType.Body)
-                    clients.forEach { client ->
-                        FlowRow(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                client.label,
-                                style = CompanionType.Body,
-                                modifier = Modifier.weight(1f).widthIn(min = 120.dp).padding(vertical = 12.dp),
-                            )
-                            ActionButton(
-                                "Revoke",
-                                { onRevokeClient(client.id) },
-                                Modifier.semantics { contentDescription = "Revoke access for ${client.label}" },
-                                ActionKind.DANGER,
-                            )
-                        }
-                    }
-                    ActionButton("Revoke all clients", onRevoke, kind = ActionKind.DANGER, enabled = clients.isNotEmpty())
-                }
-            } else if (tab == 2) {
-                HandsSection("Mobile permissions", divider = false) {
-                    Text(
-                        "Grant only the access you want agents to use. SMS, files and other direct data APIs still need an armed session. Notification sharing has its own approval in Alerts.",
-                        style = CompanionType.Body,
-                    )
-                    permissions.forEachIndexed { index, access ->
-                        if (index > 0) HorizontalDivider(color = CompanionColor.Line)
-                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ProtocolStatus(access.title, if (access.granted) "Allowed" else "Off",
-                                if (access.granted) StatusTone.ACTIVE else StatusTone.NEUTRAL, titled = true)
-                            Text(access.summary, style = CompanionType.Caption)
-                            if (access.id == "secure_settings") {
-                                if (!access.granted) {
-                                    Text("Run this once from a connected computer with Android debugging enabled:", style = CompanionType.Caption)
-                                    SelectionContainer {
-                                        Text(SECURE_SETTINGS_GRANT_COMMAND, style = CompanionType.MonoSmall,
-                                            modifier = Modifier.testTag("hands.secure_settings.command"))
-                                    }
-                                    ActionButton("Copy command", onCopySecureGrant,
-                                        Modifier.testTag("hands.secure_settings.copy"), ActionKind.PRIMARY)
-                                }
-                                ActionButton("Refresh status", onRefreshPermissions,
-                                    Modifier.testTag("hands.secure_settings.refresh"))
-                            } else if (access.id == "accessibility") {
-                                AccessibilitySwitch(access.granted, onAccessibilityToggle)
-                            } else {
-                                ActionButton(
-                                    if (access.granted) "Manage" else "Allow",
-                                    { onPermission(access.id) },
-                                    Modifier.testTag("hands.permission.${access.id}"),
-                                    if (access.granted) ActionKind.GHOST else ActionKind.PRIMARY,
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        "Android can restrict SMS and call-log grants for some installers. If a request is blocked, use this app's Android permission settings.",
-                        style = CompanionType.Caption,
-                    )
-                    ActionButton("Android app settings", { onPermission("app_settings") })
-                }
-            } else {
-                HandsSection("Notifications", divider = false) {
-                    ProtocolStatus("Sharing", if (notificationSharing.enabled) { if (notificationSharing.paused) "Paused" else "On" } else "Off",
-                        when {
-                            !notificationSharing.enabled -> StatusTone.NEUTRAL
-                            notificationSharing.paused -> StatusTone.WARNING
-                            else -> StatusTone.ACTIVE
-                        })
-                    Text(notificationSharing.message, style = CompanionType.Body)
-                    Text(
-                        "Choose one approved client, specific apps and a content limit. Only that client receives the passive inbox. Sharing never wakes an agent or injects messages into a conversation.",
-                        style = CompanionType.Caption,
-                    )
-                    val appCount = notificationSharing.packages.size
-                    val appSummary = if ("*" in notificationSharing.packages) "All notifications" else "$appCount ${if (appCount == 1) "app" else "apps"}"
-                    Text(
-                        "$appSummary · ${notificationSharing.content} · ${notificationSharing.queued} queued",
-                        style = CompanionType.MonoSmall,
-                    )
-                    ActionButton(
-                        "Choose notification sharing",
-                        onNotificationSharing,
-                        Modifier.testTag("hands.notifications.configure"),
-                        ActionKind.PRIMARY,
-                        enabled = state.serving,
-                    )
-                    if (!state.serving) Text("Start the service on Control first.", style = CompanionType.Caption)
-                    if (notificationSharing.enabled) ActionButton("Stop sharing", onStopSharing, kind = ActionKind.DANGER)
-                    ActionButton("Notification access", { onPermission("notifications") })
-                }
+            when (tab) {
+                0 -> ControlTab(state, engine, permissions, privacyActive, onStart, onStopService, onDisarm, onBackend,
+                    onTarget, onShizuku, onOpenShizuku, onOverlay, onNotifications, onStartScreen, onProtect,
+                    onPrivateEntry, onAccessibilityToggle, onAlwaysOn, onBatteryOptimization)
+                1 -> ClientsTab(state, clients, remote, onRemote, onPair, onCopyFingerprint, onCreateToken, onRevokeClient, onRevoke)
+                2 -> AccessTab(permissions, onPermission, onRefreshPermissions, onCopySecureGrant, onAccessibilityToggle)
+                else -> AlertsTab(state, notificationSharing, permissions, onNotificationSharing, onStopSharing, onPermission)
             }
         }
     }
 }
 
-/** Secure live pairing dialog: share instructions with an agent, then approve its request here. */
-@Composable
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ControlTab(
+    state: HandsState,
+    engine: ShizukuStatus,
+    permissions: List<HandsPermission>,
+    privacyActive: Boolean,
+    onStart: () -> Unit,
+    onStopService: () -> Unit,
+    onDisarm: () -> Unit,
+    onBackend: (String) -> Unit,
+    onTarget: (String) -> Unit,
+    onShizuku: () -> Unit,
+    onOpenShizuku: () -> Unit,
+    onOverlay: () -> Unit,
+    onNotifications: () -> Unit,
+    onStartScreen: () -> Unit,
+    onProtect: (Set<String>) -> Unit,
+    onPrivateEntry: () -> Unit,
+    onAccessibilityToggle: (Boolean) -> Unit,
+    onAlwaysOn: (Boolean) -> Unit,
+    onBatteryOptimization: () -> Unit,
+) {
+    var protectDraft by remember(state.protectedPackages) { mutableStateOf(state.protectedPackages.joinToString("\n")) }
+    fun granted(id: String) = permissions.firstOrNull { it.id == id }?.granted == true
+
+    GroupedSection("Session") {
+        Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The header chip already says Off / Ready; this line only adds who or why.
+            when {
+                privacyActive -> Text("Remote access is paused until you finish private entry.", style = CompanionType.BodyEmphasis)
+                state.armed -> Text("${state.client} is in control.", style = CompanionType.BodyEmphasis,
+                    modifier = Modifier.testTag("hands.controller"))
+            }
+            sessionNotice(state)?.let { Text(it, style = CompanionType.Secondary, modifier = Modifier.testTag("hands.message")) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (privacyActive) ActionButton("Finish private entry", onPrivateEntry, kind = ActionKind.PRIMARY)
+                if (!state.serving) ActionButton("Start service", onStart, Modifier.testTag("hands.start"), ActionKind.PRIMARY)
+                if (state.armed) ActionButton("Stop control", onDisarm, Modifier.testTag("hands.disarm"), ActionKind.DANGER)
+                if (state.serving) ActionButton("Stop service", onStopService, Modifier.testTag("hands.stop.service"), ActionKind.SECONDARY)
+            }
+        }
+        PreferenceToggle(
+            "Always on",
+            state.alwaysOn,
+            { onAlwaysOn(!state.alwaysOn) },
+            Modifier.testTag("hands.always_on.toggle"),
+            summary = "Start automatically after a restart or update.",
+        )
+        if (!state.batteryUnrestricted && (state.alwaysOn || state.serving)) {
+            Box(Modifier.padding(top = 12.dp)) {
+                NoticeRow("Battery saver may stop Hands in the background.", "Allow", onBatteryOptimization,
+                    Modifier.testTag("hands.always_on.battery"))
+            }
+        }
+    }
+
+    GroupedSection("Agent screen") {
+        ChoiceRow("Automatic", state.target == "auto", { onTarget("auto") },
+            detail = "A separate screen while locked, your screen while unlocked.")
+        ChoiceRow("Separate screen", state.target == "agent", { onTarget("agent") },
+            detail = "Agents work on a hidden screen while you use your phone. Needs Shizuku and Android 14.")
+        ChoiceRow("This screen", state.target == "primary", { onTarget("primary") },
+            detail = "Agents use the screen you see.")
+        if (state.target in setOf("agent", "auto")) {
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    when {
+                        state.displayId > 0 -> "Agent screen ${state.displayId} is open"
+                        state.target == "auto" -> "Opens automatically when the phone is locked"
+                        else -> "No agent screen open"
+                    },
+                    style = CompanionType.Meta,
+                )
+                if (state.target == "agent") {
+                    ActionButton(
+                        if (state.displayId > 0) "Close agent screen" else "Open agent screen",
+                        if (state.displayId > 0) onDisarm else onStartScreen,
+                        Modifier.testTag("hands.agent.open"),
+                        if (state.displayId > 0) ActionKind.DANGER else ActionKind.SECONDARY,
+                        enabled = state.serving,
+                    )
+                }
+            }
+        }
+    }
+
+    GroupedSection("Control method") {
+        ChoiceRow("Automatic", state.backend == "hybrid", { onBackend("hybrid") },
+            detail = "Uses Accessibility on your screen and Shizuku for the separate screen.")
+        ChoiceRow("Shizuku", state.backend == "shizuku", { onBackend("shizuku") },
+            detail = "Uses Shizuku for every action.")
+        ChoiceRow("Accessibility", state.backend == "accessibility", { onBackend("accessibility") },
+            detail = "Uses Android Accessibility on your screen.")
+        Spacer(Modifier.height(8.dp))
+        HorizontalDivider(color = CompanionColor.Line)
+        PreferenceRow("Shizuku", summary = engine.message.takeUnless { it == ShizukuStatus().message },
+            value = shizukuValue(engine),
+            onClick = if (engine.running) onShizuku else onOpenShizuku,
+            modifier = Modifier.testTag("hands.shizuku.status"))
+        PreferenceRow("Floating preview", value = if (granted("overlay")) "Allowed" else "Allow", onClick = onOverlay)
+        PreferenceRow("Notifications", value = if (granted("service_notifications")) "Allowed" else "Allow", onClick = onNotifications)
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Accessibility", style = CompanionType.RowTitle, modifier = Modifier.weight(1f))
+            AccessibilitySwitch(granted("accessibility"), onAccessibilityToggle)
+        }
+    }
+
+    GroupedSection("Protected apps") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Hands never opens, reads or controls these apps.", style = CompanionType.Secondary)
+            OutlinedTextField(
+                value = protectDraft,
+                onValueChange = { protectDraft = it },
+                label = { Text("Package names, one per line") },
+                textStyle = CompanionType.Mono,
+                shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.medium),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = CompanionColor.Ink, unfocusedBorderColor = CompanionColor.LineStrong,
+                    focusedLabelColor = CompanionColor.Text, unfocusedLabelColor = CompanionColor.TextDim,
+                    cursorColor = CompanionColor.Text,
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+                minLines = 2,
+            )
+            Text("Saving ends the current session. Use exact names or a prefix.* rule.", style = CompanionType.Meta)
+            ActionButton("Save", { onProtect(protectDraft.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()) })
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClientsTab(
+    state: HandsState,
+    clients: List<ClientTokens.Client>,
+    remote: RemoteAccessState,
+    onRemote: (Boolean) -> Unit,
+    onPair: () -> Unit,
+    onCopyFingerprint: () -> Unit,
+    onCreateToken: () -> Unit,
+    onRevokeClient: (String) -> Unit,
+    onRevoke: () -> Unit,
+) {
+    var explaining by remember { mutableStateOf(false) }
+    var confirmRemoveAll by remember { mutableStateOf(false) }
+
+    GroupedSection("Connect an agent") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Let an agent on another computer use this phone. You approve every new agent.", style = CompanionType.Body)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionButton("Pair an agent", onPair, Modifier.testTag("hands.remote.pair"), ActionKind.PRIMARY,
+                    enabled = remote.enabled)
+                ActionButton("How agents connect", { explaining = true }, kind = ActionKind.TERTIARY)
+            }
+            if (!remote.enabled) Text("Turn on remote access below to pair an agent.", style = CompanionType.Meta)
+        }
+    }
+
+    GroupedSection("Remote access") {
+        PreferenceToggle(
+            "Remote access",
+            remote.enabled,
+            { onRemote(!remote.enabled) },
+            Modifier.testTag("hands.remote.enable"),
+            summary = when {
+                remote.starting -> "Starting…"
+                else -> "Accept paired agents over Wi-Fi or Tailscale. Encrypted."
+            },
+            enabled = remote.enabled || (state.serving && !remote.starting),
+        )
+        // Only failures add a sentence; "on" and "off" are already said by the switch.
+        val failure = remote.message.takeIf { !remote.enabled && !remote.starting && it != RemoteAccessState().message }
+        failure?.let { Text(it, style = CompanionType.Secondary.copy(color = CompanionColor.Danger), modifier = Modifier.padding(top = 8.dp)) }
+        if (!state.serving && !remote.enabled) {
+            Text("Start the service on the Control tab first.", style = CompanionType.Meta, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (remote.enabled) {
+            Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Addresses", style = CompanionType.Meta)
+                if (remote.endpoints.isEmpty()) Text("No network address yet. Connect to Wi-Fi or Tailscale.", style = CompanionType.Secondary)
+                remote.endpoints.forEach { CopyableValue(it, "Copy address") }
+                Spacer(Modifier.height(8.dp))
+                Text("Phone fingerprint", style = CompanionType.Meta)
+                CopyableValue(remote.fingerprint.chunked(4).joinToString(" "), "Copy fingerprint",
+                    style = CompanionType.MonoSmall, onCopy = onCopyFingerprint)
+            }
+        }
+    }
+
+    GroupedSection("Local connection") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Local address", style = CompanionType.RowTitle, modifier = Modifier.padding(end = 16.dp))
+                Text("127.0.0.1:8765", style = CompanionType.Mono)
+            }
+            Text("For a computer connected by USB or SSH.", style = CompanionType.Meta)
+            ActionButton("Create local token", onCreateToken, Modifier.testTag("hands.token.create"), ActionKind.SECONDARY)
+        }
+    }
+
+    GroupedSection("Approved agents") {
+        if (clients.isEmpty()) Text("No agents yet.", style = CompanionType.Secondary, modifier = Modifier.padding(vertical = 4.dp))
+        clients.forEachIndexed { index, client ->
+            if (index > 0) HorizontalDivider(Modifier.padding(start = 52.dp), color = CompanionColor.Line)
+            FlowRow(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(Modifier.weight(1f).widthIn(min = 160.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    IdentityAvatar(client.id, client.label)
+                    Column(Modifier.weight(1f)) {
+                        Text(client.label, style = CompanionType.RowTitle)
+                        Text(agentEnding(client.id), style = CompanionType.Meta)
+                    }
+                }
+                // One loud control per list: rows are tonal, Remove all is the danger action.
+                ActionButton("Remove", { onRevokeClient(client.id) },
+                    Modifier.semantics { contentDescription = "Remove access for ${client.label}" }, ActionKind.SECONDARY)
+            }
+        }
+        if (clients.isNotEmpty()) {
+            Box(Modifier.padding(top = 8.dp)) {
+                ActionButton("Remove all", { confirmRemoveAll = true }, Modifier.testTag("hands.clients.remove_all"), ActionKind.DANGER)
+            }
+        }
+    }
+
+    if (explaining) {
+        AlertDialog(
+            onDismissRequest = { explaining = false },
+            shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.large),
+            containerColor = CompanionColor.SurfaceElevated,
+            title = { Text("How agents connect", style = CompanionType.TitleSmall) },
+            text = {
+                Text("Any agent or app you approve can use Hands. Your model and conversations stay in the agent you choose. " +
+                    "Agents connect over an encrypted connection on Wi-Fi or Tailscale, directly or through the optional Hands tool bridge. " +
+                    "Companion on this phone connects locally.", style = CompanionType.Body)
+            },
+            confirmButton = { ActionButton("Done", { explaining = false }, kind = ActionKind.TERTIARY) },
+        )
+    }
+    if (confirmRemoveAll) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoveAll = false },
+            shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.large),
+            containerColor = CompanionColor.SurfaceElevated,
+            title = { Text("Remove all agents?", style = CompanionType.TitleSmall) },
+            text = { Text("Every paired agent loses access to this phone and any control stops. You can pair them again later.", style = CompanionType.Body) },
+            confirmButton = {
+                ActionButton("Remove all", { confirmRemoveAll = false; onRevoke() }, Modifier.testTag("hands.clients.remove_all.confirm"),
+                    ActionKind.DANGER_CONFIRM)
+            },
+            dismissButton = { ActionButton("Cancel", { confirmRemoveAll = false }, kind = ActionKind.TERTIARY) },
+        )
+    }
+}
+
+@Composable
+private fun AccessTab(
+    permissions: List<HandsPermission>,
+    onPermission: (String) -> Unit,
+    onRefreshPermissions: () -> Unit,
+    onCopySecureGrant: () -> Unit,
+    onAccessibilityToggle: (Boolean) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Choose what agents can use. Each one still needs you to start control.", style = CompanionType.Secondary)
+        Column(Modifier.fillMaxWidth()) {
+            permissions.forEachIndexed { index, access ->
+                if (index > 0) RowDivider()
+                PermissionRow(permissionSymbol(access.id), access.title, access.summary) {
+                    when {
+                        access.id == "accessibility" -> AccessibilitySwitch(access.granted, onAccessibilityToggle)
+                        access.id == "secure_settings" -> if (access.granted) AllowedState()
+                        access.granted -> AllowedState(Modifier.testTag("hands.permission.${access.id}")) { onPermission(access.id) }
+                        else -> ActionButton("Allow", { onPermission(access.id) }, Modifier.testTag("hands.permission.${access.id}"),
+                            ActionKind.SECONDARY)
+                    }
+                }
+                if (access.id == "secure_settings") {
+                    Column(Modifier.fillMaxWidth().padding(start = 36.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!access.granted) {
+                            Text("Run this once from a computer with USB debugging on:", style = CompanionType.Meta)
+                            InsetWell {
+                                SelectionContainer {
+                                    Text(SECURE_SETTINGS_GRANT_COMMAND, style = CompanionType.MonoSmall,
+                                        modifier = Modifier.testTag("hands.secure_settings.command"))
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!access.granted) ActionButton("Copy command", onCopySecureGrant,
+                                Modifier.testTag("hands.secure_settings.copy"), ActionKind.SECONDARY)
+                            ActionButton("Check again", onRefreshPermissions,
+                                Modifier.testTag("hands.secure_settings.refresh"), ActionKind.TERTIARY)
+                        }
+                    }
+                }
+            }
+            RowDivider(inset = false)
+        }
+        // Text actions carry 8dp of their own padding; pull the label back onto the text edge.
+        ActionButton("Android app settings", { onPermission("app_settings") }, Modifier.offset(x = (-8).dp), ActionKind.TERTIARY)
+        Text("Some installers block SMS and call history. If a request is blocked, allow it in Android app settings.",
+            style = CompanionType.Meta)
+    }
+}
+
+@Composable
+private fun AlertsTab(
+    state: HandsState,
+    sharing: HandsNotificationState,
+    permissions: List<HandsPermission>,
+    onNotificationSharing: () -> Unit,
+    onStopSharing: () -> Unit,
+    onPermission: (String) -> Unit,
+) {
+    val access = permissions.firstOrNull { it.id == "notifications" }?.granted == true
+    GroupedSection("Notifications") {
+        PreferenceRow(
+            "Notification sharing",
+            summary = sharingSummary(sharing),
+            onClick = onNotificationSharing,
+            enabled = state.serving,
+            modifier = Modifier.testTag("hands.notifications.configure"),
+        )
+        Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Only the agent you choose receives them. Sharing never wakes an agent or adds messages to a chat.",
+                style = CompanionType.Secondary)
+            if (!state.serving) Text("Start the service on the Control tab first.", style = CompanionType.Meta)
+            if (!sharing.enabled) ActionButton("Set up sharing", onNotificationSharing, Modifier.testTag("hands.notifications.setup"),
+                ActionKind.SECONDARY, enabled = state.serving)
+            else ActionButton("Stop sharing", onStopSharing, Modifier.testTag("hands.notifications.stop"), ActionKind.DANGER)
+        }
+    }
+    GroupedSection("Android access") {
+        PreferenceRow("Notification access", value = if (access) "Allowed" else "Allow", onClick = { onPermission("notifications") })
+    }
+}
+
+private fun expiry(seconds: Long): String = "%d:%02d".format(seconds.coerceAtLeast(0) / 60, seconds.coerceAtLeast(0) % 60)
+
+/** Secure live pairing dialog: give the code to an agent, then approve its request here. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 fun RemotePairingPanel(
     pairing: PairingState,
     remote: RemoteAccessState,
@@ -737,143 +892,55 @@ fun RemotePairingPanel(
         buildAgentPairingInstruction(pairing.code, remote.endpoints, remote.fingerprint)
     }
 
-    ModalSurface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = 500.dp)
-            .heightIn(max = maxHeight),
-    ) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+    ModalSurface(Modifier.fillMaxWidth().widthIn(max = 500.dp).heightIn(max = maxHeight)) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             SheetHeading("Pair an agent", onClose)
-
             pairing.pending?.let { pending ->
-                StatusChip("Connection request · waiting for you", StatusTone.WARNING)
-
-                InsetWell {
-                    Text(
-                        "Allow ${pending.clientName} to connect?",
-                        style = CompanionType.TitleSmall.copy(color = CompanionColor.Text),
-                    )
-                    Text(
-                        "Request from ${pending.peerAddress}",
-                        style = CompanionType.MonoSmall.copy(color = CompanionColor.TextDim),
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Allow ${pending.clientName} to connect?", style = CompanionType.TitleSmall)
+                    Text("From ${pending.peerAddress}", style = CompanionType.Meta)
                 }
-
-                Text(
-                    "This agent receives its own revocable credential and can request control while the service is running.",
-                    style = CompanionType.Body.copy(color = CompanionColor.TextDim),
-                )
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ActionButton(
-                        "Approve agent",
-                        onApprove,
-                        Modifier.testTag("hands.pair.approve"),
-                        ActionKind.PRIMARY,
-                    )
-                    ActionButton("Deny", onDeny, kind = ActionKind.DANGER)
+                Text("It gets its own key that you can remove at any time.", style = CompanionType.Secondary)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Allow", onApprove, Modifier.testTag("hands.pair.approve"), ActionKind.PRIMARY)
+                    ActionButton("Deny", onDeny, Modifier.testTag("hands.pair.deny"), ActionKind.DANGER)
                 }
             } ?: run {
-                Text(
-                    "Share these instructions with your agent or enter this code in your agent's pairing setup, then approve its request here.",
-                    style = CompanionType.Body.copy(color = CompanionColor.TextDim),
-                )
-
+                Text("Give this code to your agent, then approve its request here.", style = CompanionType.Secondary)
                 InsetWell {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = pairing.code,
-                                style = CompanionType.Mono.copy(
-                                    fontSize = 32.sp,
-                                    lineHeight = 40.sp,
-                                    letterSpacing = 2.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                modifier = Modifier.testTag("hands.pair.code"),
-                            )
-                            Text(
-                                "Expires in ${pairing.expiresInSeconds} seconds · one use",
-                                style = CompanionType.Caption.copy(color = CompanionColor.TextMute),
-                            )
-                        }
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        // The code stays on one line: it grows with text size only up to 1.3x.
+                        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                        val codeStyle = CompanionType.CodeDisplay.let { if (fontScale <= 1.3f) it else it.copy(
+                            fontSize = it.fontSize * (1.3f / fontScale), lineHeight = it.lineHeight * (1.3f / fontScale)) }
+                        Text(pairing.code.chunked(4).joinToString(" "), style = codeStyle, maxLines = 1,
+                            modifier = Modifier.testTag("hands.pair.code"))
+                        Text("Expires in ${expiry(pairing.expiresInSeconds)} · single use", style = CompanionType.Meta)
                     }
                 }
-
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ActionButton(
-                        "Share to agent",
-                        onClick = {
-                            if (onShare != null) onShare(instruction)
-                            else {
-                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, instruction)
-                                }
-                                context.startActivity(Intent.createChooser(sendIntent, "Share pairing instructions"))
-                            }
-                        },
-                        modifier = Modifier.testTag("hands.pair.share"),
-                        kind = ActionKind.PRIMARY,
-                    )
-                    ActionButton(
-                        "Copy instruction",
-                        onClick = {
-                            if (onCopyPrompt != null) onCopyPrompt(instruction)
-                            else {
-                                val clip = ClipData.newPlainText("Hands pairing instructions", instruction)
-                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-                            }
-                        },
-                        modifier = Modifier.testTag("hands.pair.copy_prompt"),
-                        kind = ActionKind.GHOST,
-                    )
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Share with agent", {
+                        if (onShare != null) onShare(instruction)
+                        else context.startActivity(Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, instruction) },
+                            "Share pairing instructions"))
+                    }, Modifier.testTag("hands.pair.share"), ActionKind.PRIMARY)
+                    ActionButton("Copy", {
+                        if (onCopyPrompt != null) onCopyPrompt(instruction)
+                        else context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Hands pairing instructions", instruction))
+                    }, Modifier.testTag("hands.pair.copy_prompt"), ActionKind.SECONDARY)
                 }
-
-                InsetWell {
-                    Text(
-                        "Connection addresses",
-                        style = CompanionType.Caption.copy(color = CompanionColor.TextMute, fontWeight = FontWeight.SemiBold),
-                    )
-                    remote.endpoints.forEach { endpoint ->
-                        SelectionContainer {
-                            Text(endpoint, style = CompanionType.MonoSmall.copy(color = CompanionColor.Text))
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Check this phone's fingerprint before sending the code",
-                        style = CompanionType.Caption.copy(color = CompanionColor.TextMute, fontWeight = FontWeight.SemiBold),
-                    )
-                    SelectionContainer {
-                        Text(
-                            remote.fingerprint.chunked(8).joinToString(" "),
-                            style = CompanionType.MonoSmall.copy(color = CompanionColor.TextDim),
-                        )
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Addresses", style = CompanionType.Meta)
+                    remote.endpoints.forEach { CopyableValue(it, "Copy address", style = CompanionType.MonoSmall) }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Check this phone's fingerprint before sending the code", style = CompanionType.Meta)
+                    CopyableValue(remote.fingerprint.chunked(4).joinToString(" "), "Copy fingerprint", style = CompanionType.MonoSmall)
                 }
             }
-            if (pairing.message.isNotEmpty()) {
-                Text(pairing.message, style = CompanionType.Caption.copy(color = CompanionColor.TextMute))
-            }
+            Text("Pairing closes when this sheet closes.", style = CompanionType.Meta)
         }
     }
 }
