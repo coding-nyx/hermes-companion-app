@@ -118,13 +118,16 @@ class StudioLayoutRenderTest {
                     participants = listOf(RoomParticipant("Coder", "C")), showComposerOptionsInRoom = true)
             }
         } }
+        // Idle: one line. The editing tools and model chips belong to the active composer.
+        rule.onNodeWithTag("chat.tools").assertDoesNotExist()
+        rule.onNodeWithTag("chat.draft").assertHeightIsAtLeast(48.dp)
         listOf("attach", "model.chip", "reasoning.chip", "voice", "send").forEach { suffix ->
+            if (rule.onAllNodesWithTag("chat.$suffix").fetchSemanticsNodes().isEmpty()) rule.onNodeWithTag("chat.draft").performClick()
             rule.onNodeWithTag("chat.$suffix").assertIsDisplayed().assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp).performClick()
         }
         assertEquals(listOf("attach", "model", "reasoning", "dictate", "send"), actions)
-        rule.onNodeWithTag("chat.tools").assertDoesNotExist()
-        rule.onNodeWithTag("chat.draft").assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("chat.draft").performClick()
         capture("chat-controls-${if (dark) "dark" else "light"}-fs${(scale * 100).toInt()}")
         assertWrappingText()
     }

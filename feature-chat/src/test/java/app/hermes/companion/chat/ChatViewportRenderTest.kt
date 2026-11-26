@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
@@ -84,6 +86,43 @@ class ChatViewportRenderTest {
         val row = rule.onAllNodesWithTag("chat.assistant").fetchSemanticsNodes().last().boundsInRoot
         val list = rule.onNodeWithTag("chat.list").fetchSemanticsNode().boundsInRoot
         assertTrue("The complete final row remains inside the smaller viewport", row.bottom <= list.bottom)
+    }
+
+    /**
+     * A new message and a viewport change in the same frame both scroll to the end; the loser is
+     * cancelled. Following must survive that, so a later resize still lands on the tail.
+     */
+    @Test fun followingSurvivesACompetingScrollToEnd() {
+        val height = mutableStateOf(640.dp)
+        var transcript by mutableStateOf(messages)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompanionTheme {
+                Box(Modifier.size(360.dp, height.value)) {
+                    ChatScreen(messages = transcript, draft = "", streaming = false, error = null, approval = null,
+                        onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, threadId = "viewport-test")
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(600)
+        val next = ChatMessage(id = "answer-30", role = MessageRole.ASSISTANT, text = "Answer 30: the newest reply.")
+        // Open the keyboard: the viewport shrinks and the follow scroll starts on the next frame.
+        rule.runOnIdle { height.value = 520.dp }
+        rule.mainClock.advanceTimeByFrame()
+        // A competing scroll to the end (an accessibility scroll to the newest row) cancels it mid-flight.
+        rule.onNodeWithTag("chat.list").performScrollToIndex(messages.lastIndex)
+        rule.runOnIdle { transcript = transcript + next }
+        rule.mainClock.advanceTimeBy(600)
+        // The keyboard closes and reopens: following must still be alive.
+        rule.runOnIdle { height.value = 640.dp }
+        rule.mainClock.advanceTimeBy(600)
+        rule.runOnIdle { height.value = 420.dp }
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithText(next.text).assertIsDisplayed()
+        rule.onNodeWithTag("chat.end").assertDoesNotExist()
+        val row = rule.onAllNodesWithTag("chat.assistant").fetchSemanticsNodes().last().boundsInRoot
+        val list = rule.onNodeWithTag("chat.list").fetchSemanticsNode().boundsInRoot
+        assertTrue("The newest row stays inside the viewport after the second resize", row.bottom <= list.bottom)
     }
 
     @Test fun shrinkingTheViewportKeepsFollowingTheTail() = verifyTailFollowingAfterResize()

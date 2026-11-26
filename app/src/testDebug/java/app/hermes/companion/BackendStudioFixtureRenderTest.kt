@@ -69,6 +69,8 @@ class BackendStudioFixtureRenderTest {
         rule.onNodeWithText("Sample review · no command will run").assertIsDisplayed()
         rule.onNodeWithText("Run the approval check.").assertIsDisplayed()
         val workspace = rule.onNodeWithTag("backend.workspace").fetchSemanticsNode().boundsInRoot
+        // The model chips and attach belong to the active composer; the idle composer is one line.
+        rule.onNodeWithTag("chat.draft").performClick()
         listOf("chat.attach", "chat.model.chip", "chat.reasoning.chip", "chat.send").forEach { tag ->
             val control = rule.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
                 .fetchSemanticsNode().boundsInRoot
@@ -93,7 +95,8 @@ class BackendStudioFixtureRenderTest {
         val send = rule.onNodeWithTag("chat.send").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
             .fetchSemanticsNode().boundsInRoot
         val bottomGap = workspace.bottom - send.bottom
-        val controlPadding = 4 * rule.activity.resources.displayMetrics.density
+        // The floating composer: 4 dp inside its card plus the card's 8 dp bottom margin.
+        val controlPadding = 12 * rule.activity.resources.displayMetrics.density
         assertEquals("IME and navigation insets must use their maximum, once", keyboardBottom + controlPadding, bottomGap, 1f)
         capture("chat-ime-${theme(dark)}-fs${(scale * 100).toInt()}")
         rule.onNodeWithText("Deny").performClick()
@@ -131,7 +134,7 @@ class BackendStudioFixtureRenderTest {
     private fun voice(dark: Boolean, scale: Float = 1f) {
         mount(dark, scale)
         rule.onNodeWithTag("nav.voice").performClick()
-        rule.onNodeWithText("Voice · Coder").assertIsDisplayed()
+        rule.onNodeWithTag("voice.controls.title").assertTextEquals("Coder")
         rule.onNodeWithText("Listening").assertIsDisplayed()
         listOf("voice.controls.mute", "voice.stage.speaker", "voice.controls.stop").forEach {
             rule.onNodeWithTag(it).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
@@ -140,7 +143,8 @@ class BackendStudioFixtureRenderTest {
         rule.onNodeWithTag("voice.controls.mute").performClick()
         assertTrue(rule.onAllNodesWithText("Mic muted", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         rule.onNodeWithTag("voice.stage.speaker").performClick()
-        rule.onNodeWithText("Speaker off").assertIsDisplayed()
+        rule.onNodeWithTag("voice.stage.speaker")
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Off"))
         capture("voice-muted-${theme(dark)}-fs${(scale * 100).toInt()}")
         rule.onNodeWithTag("voice.controls.stop").performClick()
         rule.onNodeWithTag("voice.controls").assertDoesNotExist()

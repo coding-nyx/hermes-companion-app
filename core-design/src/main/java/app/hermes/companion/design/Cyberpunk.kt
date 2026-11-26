@@ -64,6 +64,24 @@ internal fun rememberCompanionMotion(decorativeAllowed: Boolean): Boolean {
     return enabled
 }
 
+/**
+ * Whether the system allows animation at all (Android's remove-animations setting), observed live.
+ * For functional motion such as a microphone level, which must not wait for the decorative opt-in.
+ */
+@Composable
+fun rememberSystemMotion(): Boolean {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(CompanionAppearance.systemMotionEnabled(context)) }
+    DisposableEffect(context) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { enabled = CompanionAppearance.systemMotionEnabled(context) }
+        }
+        context.contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+    }
+    return enabled
+}
+
 /** A chromatic terminal signature, never applied to reading text or editable content.
  * Its optional one-shot displacement settles in 160 ms, without flashes or repeated loops. */
 @Composable
