@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -142,9 +143,9 @@ class ThreadsScreenRenderTest {
 
     @Test fun telegramFilterIsVisibleAndCanBeClearedFromEmptyResults() {
         rule.setContent { CompanionTheme { ThreadsScreen(sessions = rows.filter { it.source.isBlank() }, nowMs = now) } }
-        rule.onNodeWithTag("threads.filter.menu").performClick()
+        rule.onNodeWithTag("threads.sort.menu").performClick()
         rule.onNodeWithTag("threads.filter.telegram").performClick()
-        rule.onNodeWithTag("threads.filter.menu").assertTextContains("Telegram only ▾")
+        rule.onNodeWithTag("threads.sort.menu").assertTextContains("Telegram only", substring = true)
         rule.onNodeWithTag("threads.nomatch").assertIsDisplayed()
         rule.onNodeWithTag("fetch.retry").performClick()
         rule.onNodeWithTag("threads.count").assertTextEquals("2")
@@ -171,12 +172,12 @@ class ThreadsScreenRenderTest {
         val cron = (1..5).map { rows.first().copy(id = "cron-$it", title = "mogsme-checkin $it", source = "cron") }
         rule.setContent { CompanionTheme { ThreadsScreen(sessions = listOf(rows.first()) + cron, nowMs = now) } }
         rule.onNodeWithTag("threads.row.cron-1").assertDoesNotExist()
-        rule.onNodeWithTag("threads.filter.menu").assertTextContains("Your conversations ▾")
+        rule.onNodeWithTag("threads.sort.menu").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "All sources, Scheduled runs hidden"))
         rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.scheduled.hidden"))
         rule.onNodeWithText("5 scheduled runs hidden").assertExists()
         rule.onNodeWithText("Show").performClick()
         rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.row.cron-1"))
-        rule.onNodeWithTag("threads.filter.menu").assertTextContains("All conversations ▾")
+        rule.onNodeWithTag("threads.sort.menu").assertTextContains("scheduled", substring = true)
     }
 
     @Test fun onlyScheduledRunsStillOfferANewChat() {
@@ -188,7 +189,7 @@ class ThreadsScreenRenderTest {
 
     @Test fun unreadConversationHasTextStatusNotOnlyAColorStripe() {
         rule.setContent { CompanionTheme { ThreadsScreen(sessions = listOf(rows.first().copy(unread = true)), nowMs = now) } }
-        rule.onNodeWithTag("threads.unread.old", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("1 new")
+        rule.onNodeWithTag("threads.unread.old", useUnmergedTree = true).assertIsDisplayed().assertTextEquals("1")
         capture("chat-list-unread-state")
     }
 
@@ -196,7 +197,7 @@ class ThreadsScreenRenderTest {
         val session = rows.first().copy(preview = "Ready to review the compact roster.", unread = true, unreadCount = 2)
         rule.setContent { CompanionTheme { ThreadsScreen(sessions = listOf(session), nowMs = now) } }
         rule.onNodeWithTag("threads.meta.old", useUnmergedTree = true).assertTextEquals(session.preview)
-        rule.onNodeWithTag("threads.unread.old", useUnmergedTree = true).assertTextEquals("2 new")
+        rule.onNodeWithTag("threads.unread.old", useUnmergedTree = true).assertTextEquals("2")
     }
 
     @Test fun refreshFailureKeepsConversationsAndOffersRetry() {
@@ -356,18 +357,18 @@ class ThreadsScreenRenderTest {
         rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.row.arch"))
         // With no preview, the archived state joins the meta line rather than adding a row.
         rule.onNodeWithTag("threads.meta.arch", useUnmergedTree = true).assertTextContains("Archived", substring = true)
-        rule.onNodeWithTag("threads.filter.menu").performClick()
+        rule.onNodeWithTag("threads.sort.menu").performClick()
         rule.onNodeWithTag("threads.filter.telegram").performClick()
         assertEquals(listOf("old", "arch"), tagsWithPrefix("threads.row."))
         rule.onNodeWithTag("threads.count").assertTextEquals("2/4")
-        rule.onNodeWithTag("threads.filter.menu").performClick()
+        rule.onNodeWithTag("threads.sort.menu").performClick()
         rule.onNodeWithTag("threads.filter.telegram").performClick()
         rule.onNodeWithTag("threads.count").assertTextEquals("4")
         listOf("fresh", "busy", "old", "arch").forEach { id ->
             rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.row.$id"))
             rule.onNodeWithTag("threads.row.$id").assertIsDisplayed()
         }
-        rule.onNodeWithTag("threads.filter.menu").performClick()
+        rule.onNodeWithTag("threads.sort.menu").performClick()
         rule.onNodeWithTag("threads.filter.archived").performClick()
         assertEquals(false, archived)
     }
