@@ -47,6 +47,8 @@ fun ProfileBottomSheet(
     hostName: String = "",
     switching: Boolean = false,
     switchingLabel: String = "Switching profile…",
+    /** Where profiles are created; offered when the host reports none. */
+    onOpenDashboard: (() -> Unit)? = null,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
 ) {
     ModalBottomSheet(
@@ -105,8 +107,9 @@ fun ProfileBottomSheet(
                 modifier = Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm))
             if (switching) Text(switchingLabel, style = CompanionType.Caption,
                 modifier = Modifier.padding(horizontal = CompanionSpace.Lg).testTag("nav.profile.switching"))
-            if (profiles.isEmpty()) Text("This host has not reported any profiles.", style = CompanionType.Caption,
-                modifier = Modifier.padding(CompanionSpace.Lg).testTag("nav.profile.empty"))
+            if (profiles.isEmpty()) app.hermes.companion.design.EmptyState("smart_toy", "No profiles yet",
+                "Profiles are created in the Hermes dashboard.", if (onOpenDashboard != null) "Open Hermes dashboard" else null,
+                onOpenDashboard?.let { open -> { onDismiss(); open() } }, Modifier.testTag("nav.profile.empty"))
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),

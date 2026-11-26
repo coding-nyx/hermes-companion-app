@@ -43,6 +43,8 @@ class ConnectChromeRenderTest {
     @Test fun nativeLargeDark() = check(backend = false, dark = true, scale = 1.5f)
     @Test @Config(qualifiers = "w360dp-h720dp-notnight-xhdpi")
     fun doubleTextKeepsAuthenticationReachable() = check(backend = false, dark = false, scale = 2f)
+    @Test @Config(qualifiers = "w360dp-h720dp-notnight-xhdpi")
+    fun backendDoubleTextKeepsTitleBeforePicker() = check(backend = true, dark = false, scale = 2f)
 
     private fun check(backend: Boolean, dark: Boolean, scale: Float) {
         org.robolectric.RuntimeEnvironment.setFontScale(scale)
@@ -60,11 +62,10 @@ class ConnectChromeRenderTest {
         val helper = if (backend) "backend.setup.helper" else "connect.helper"
         rule.onNodeWithTag(cta).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag(sample).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        if (scale <= 1.5f) {
-            val headline = rule.onNodeWithText("Connect to your Hermes").fetchSemanticsNode().boundsInRoot
-            val runtime = rule.onNodeWithTag(if (backend) "backend.kind.HERMES" else "connect.runtime.Hermes").fetchSemanticsNode().boundsInRoot
-            assertTrue("Studio headline stays above the pinned runtime picker", headline.bottom <= runtime.top)
-        }
+        // Same order at every scale: wordmark, title, subtitle, picker, fields.
+        val headline = rule.onNodeWithText("Connect to your Hermes").fetchSemanticsNode().boundsInRoot
+        val runtime = rule.onNodeWithTag(if (backend) "backend.kind.HERMES" else "connect.runtime.Hermes").fetchSemanticsNode().boundsInRoot
+        assertTrue("Headline stays above the runtime picker at ${scale}x", headline.bottom <= runtime.top)
         val header = rule.onNodeWithTag("$prefix.header").fetchSemanticsNode().boundsInRoot
         val footer = rule.onNodeWithTag("$prefix.actions").fetchSemanticsNode().boundsInRoot
         capture("${if (backend) "backend" else "native"}-${if (dark) "dark" else "light"}-fs${(scale * 100).toInt()}-top")

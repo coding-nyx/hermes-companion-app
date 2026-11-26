@@ -37,15 +37,16 @@ internal fun ProfileChoice(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
     ) {
-        ProfileGlyph(code = profile.glyph, selected = selected)
+        app.hermes.companion.design.IdentityAvatar(profile.id, profile.displayName)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(profile.displayName, style = CompanionType.RowTitle,
                 color = CompanionColor.Text)
-            Text(buildList {
-                add(profile.id)
+            // Model and history only; internal ids and zero counts are noise here.
+            val detail = buildList {
                 if (profile.model.isNotBlank()) add(profile.model.substringAfterLast("/"))
-                add("${profile.sessionCount} conversations")
-            }.joinToString(" · "), style = CompanionType.Caption)
+                if (profile.sessionCount > 0) add(if (profile.sessionCount == 1) "1 chat" else "${profile.sessionCount} chats")
+            }.joinToString(" · ")
+            if (detail.isNotBlank()) Text(detail, style = CompanionType.Caption)
             if (selected) Text(if (switching) "Switching…" else "Current agent", style = CompanionType.Caption, color = CompanionColor.Text)
         }
         if (selected) ControlIcon(ControlGlyph.CHECK, color = CompanionColor.Text)

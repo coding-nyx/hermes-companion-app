@@ -43,6 +43,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     var notices by remember { mutableStateOf(false) }
     var profiles by remember(state.connection?.owner) { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var chatMenu by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
     var searchVisible by remember(state.section) { mutableStateOf(false) }
     var demoMicMuted by remember { mutableStateOf(false) }
@@ -70,6 +71,8 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         } else coordinator.section("Voice")
     }
     val profileBots = state.bots.filterNot { it.group }
+    val selectedBot = state.bots.find { it.id == state.selectedBotId && !it.group } ?: profileBots.firstOrNull()
+    val newMenuAvailable = state.capabilities.createBot || state.capabilities.nativeGroups || (state.capabilities.threadActions && selectedBot != null)
     val headerThread = state.thread
     val back: () -> Unit = { if (!state.sample) onCancelDictation(); coordinator.back() }
     BackHandler(enabled=state.thread!=null, onBack = back)
@@ -78,27 +81,34 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding()
         .then(if (state.thread == null) Modifier.imePadding() else Modifier).testTag("backend.workspace")) {
         PageToolbar(state.thread?.title ?: when(state.section) {"Bots"->"Bots";"Chats"->"Chats";else->state.section},
-            if(headerThread != null) (if(state.sample) {
-                val bot = state.bots.find { it.id == headerThread.botId }
-                if (headerThread.group) bot?.members.orEmpty().mapNotNull { id -> state.bots.find { it.id == id }?.name }.joinToString(" · ")
-                else bot?.description.orEmpty()
-            } else connectionLabel(connection)) else "",
-            titleSuffix = if (state.thread == null) when(state.section) { "Bots" -> state.bots.size.toString(); "Chats" -> state.threads.size.toString(); else -> "" } else "",
-            leading=if(state.thread==null) null else ({ IconButton(onClick=back,modifier=Modifier.size(48.dp).testTag("backend.chat.back").semantics {contentDescription="Back to bots"}) {ControlIcon(ControlGlyph.BACK)} }),
+            // 1:1 chats need no subtitle: the avatar and name say who. Rooms say how many bots take part.
+            headerThread?.takeIf { it.group }?.let { room ->
+                val members = state.bots.find { it.id == room.botId }?.members.orEmpty().size
+                if (members == 1) "1 bot" else if (members > 1) "$members bots" else ""
+            }.orEmpty(),
+            compactTitle = state.thread != null,
+            context = if (state.thread == null && state.section in setOf("Bots", "Chats", "Device")) ({
+                HeaderContext(workspaceStatus(state), connectionLabel(connection),
+                    if (state.section == "Device") null else (selectedBot?.name ?: "Agent"),
+                    onHost = { coordinator.section("Connections") }, onAgent = { profiles = true },
+                    agentEnabled = !state.connecting)
+            }) else null,
+            leading=if(headerThread==null) null else ({
+                IconButton(onClick=back,modifier=Modifier.size(48.dp).testTag("backend.chat.back").semantics {contentDescription="Back to bots"}) {ControlIcon(ControlGlyph.BACK)}
+                // The avatar is the bot's: its tint and initial, even when the chat has its own title.
+                IdentityAvatar(headerThread.botId.ifBlank { headerThread.id },
+                    state.bots.find { it.id == headerThread.botId }?.name ?: headerThread.title,Modifier.padding(end=10.dp),size=28.dp,group=headerThread.group)
+            }),
             actions={
                 if (state.thread == null && state.section in setOf("Bots", "Chats")) {
                     IconButton(onClick = { searchVisible = !searchVisible }, modifier = Modifier.size(48.dp)
                         .testTag("backend.search.toggle").semantics { contentDescription = "Search ${state.section.lowercase()}" }) { MaterialSymbol("search", CompanionColor.Text) }
-                    IconButton(onClick = { profiles = true }, enabled = !state.connecting && profileBots.isNotEmpty(),
-                        modifier = Modifier.size(48.dp).testTag("context.agent").semantics { contentDescription = "Switch workspace or agent" }) { MaterialSymbol(if (state.section == "Chats") "tune" else "groups", CompanionColor.Text) }
                 }
-                if (state.thread != null) ProfileSwitchAction({ profiles = true }, !state.connecting && profileBots.isNotEmpty())
-                if(state.thread!=null && state.busy && state.capabilities.interrupt) IconButton(onClick=coordinator::interrupt,
-                    modifier=Modifier.size(48.dp).testTag("backend.chat.stop").semantics {contentDescription="Stop agent turn"}) {ControlIcon(ControlGlyph.CLOSE,CompanionColor.Warn)}
-                val chatBot=state.bots.find { it.id==state.selectedBotId && !it.group } ?: profileBots.firstOrNull()
+                if (state.thread != null) ProfileSwitchAction({ profiles = true }, !state.connecting)
+                val chatBot=selectedBot
                 val canStartChat=state.capabilities.threadActions && chatBot!=null
                 if(state.thread==null && state.section in setOf("Bots","Chats") && (state.capabilities.createBot || state.capabilities.nativeGroups || canStartChat)) Box {
-                    IconButton(onClick={options=true},modifier=Modifier.size(48.dp).testTag("backend.new").semantics {contentDescription="New conversation"}) { if (state.section == "Chats") MaterialSymbol("edit", CompanionColor.Text) else ControlIcon(ControlGlyph.PLUS) }
+                    IconButton(onClick={options=true},modifier=Modifier.size(48.dp).testTag("backend.new").semantics {contentDescription="New conversation"}) { MaterialSymbol("add", CompanionColor.Text) }
                     DropdownMenu(options,{options=false},containerColor=CompanionColor.VoidElevated) {
                         if(canStartChat && chatBot!=null) DropdownMenuItem(text={Text(if(profileBots.size>1) "New chat with ${chatBot.name}" else "New chat")},
                             onClick={options=false;changeConversation { coordinator.newThread(chatBot) }},modifier=Modifier.testTag("backend.new.chat"))
@@ -109,30 +119,18 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 }
                 if (state.thread == null && state.section == "Device") IconButton(onClick = { sampleInfo = if (state.sample) "Hands owns mobile permissions and phone control. The sample workspace never controls this phone." else "Hands owns mobile permissions and phone control. Open full Hermes controls to manage this connection." },
                     modifier = Modifier.size(48.dp).semantics { contentDescription = "Device help" }) { MaterialSymbol("help", CompanionColor.Text) }
-                if (state.thread != null || state.section !in setOf("Bots", "Chats", "Device")) IconButton(onClick={coordinator.section("Connections")},modifier=Modifier.size(48.dp).testTag("backend.connections").semantics {contentDescription="Connections"}) {ControlIcon(ControlGlyph.SETTINGS)}
+                // In a chat the header keeps two icons: agent switch and More, which holds the rest.
+                if (state.thread != null) Box {
+                    IconButton(onClick={ chatMenu=true },modifier=Modifier.size(48.dp).testTag("backend.chat.more").semantics {contentDescription="Chat options"}) {
+                        MaterialSymbol("more_horiz",CompanionColor.Text) }
+                    DropdownMenu(chatMenu,{ chatMenu=false },containerColor=CompanionColor.VoidElevated) {
+                        if(state.busy && state.capabilities.interrupt) DropdownMenuItem(text={Text("Stop agent turn")},
+                            onClick={ chatMenu=false; coordinator.interrupt() },modifier=Modifier.testTag("backend.chat.stop"))
+                        DropdownMenuItem(text={Text("Connections")},onClick={ chatMenu=false; coordinator.section("Connections") },
+                            modifier=Modifier.testTag("backend.connections"))
+                    }
+                } else if (state.section !in setOf("Bots", "Chats", "Device")) IconButton(onClick={coordinator.section("Connections")},modifier=Modifier.size(48.dp).testTag("backend.connections").semantics {contentDescription="Connections"}) {ControlIcon(ControlGlyph.SETTINGS)}
             })
-        if (state.thread == null) {
-            Box(Modifier.testTag("backend.sample.banner")) {
-                Row(Modifier.fillMaxWidth().heightIn(min = if (state.section == "Device" && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f) 36.dp else 48.dp)
-                    .then(if (state.section in setOf("Bots", "Chats")) Modifier.testTag("backend.connections")
-                        .clickable(role = Role.Button) { coordinator.section("Connections") }
-                        .semantics { contentDescription = "Connections, ${connectionLabel(connection)}" } else Modifier)
-                    .padding(horizontal = CompanionSpace.Page, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // An icon, not a status dot: this row switches connections and does not report health.
-                    MaterialSymbol("computer", CompanionColor.TextDim, size = 16.dp)
-                    Text(if (state.sample) when (state.section) {
-                        "Bots" -> "Sample workspace · no requests reach your hosts"
-                        "Chats" -> "Sample workspace · Recent activity"
-                        "Device" -> "This phone · Sample workspace"
-                        else -> "Sample workspace · local only"
-                    } else connectionLabel(connection), style = CompanionType.Meta,
-                        modifier = Modifier.weight(1f).testTag("toolbar.signature"))
-                    if (state.section in setOf("Bots", "Chats")) MaterialSymbol("chevron_right", size = 16.dp)
-                }
-            }
-            if (state.section == "Device") HorizontalDivider(color = CompanionColor.Line)
-        }
         if (!state.sample) {
             companionState.voiceNotice?.let { notice ->
                 StatusStrip(notice, tone = CompanionColor.Signal, actionLabel = "Dismiss", onAction = onDismissVoiceNotice,
@@ -154,8 +152,10 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
             ChatScreen(loading=state.loadingHistory,sendAvailable=state.capabilities.chat && !state.loadingHistory && !state.uncertain,messages=state.messages,draft=state.draft,streaming=state.busy,error=state.error,approval=state.approval,
                 approvalBusy=state.approvalBusy,onRetryMessage=coordinator::retryMessage,onRetryHistory=coordinator::checkHistory,onDraftChange={ value -> if (!state.sample) onCancelDictation(); coordinator.draft(value) },onSend=coordinator::send,onInterrupt=coordinator::interrupt,onApproval=coordinator::approve,
                 threadId="${connection.owner}:${thread.id}",assistantName=state.bots.find { it.id==thread.botId }?.name ?: thread.title,
-                profiles=state.bots.map {ProfileRef(it.id,it.name,it.name.take(3).uppercase())}+state.bots.flatMap { it.memberLabels.map { (id,name)->ProfileRef(id,name,name.take(3).uppercase()) } },
-                participants=if(thread.group) state.bots.find {it.id==thread.botId}?.members.orEmpty().map {RoomParticipant(it,it.take(3).uppercase())} else emptyList(),
+                // Mentions show the full name as stored ("@coder"), never a clipped code.
+                profiles=state.bots.map {ProfileRef(it.id,it.name,it.name)}+state.bots.flatMap { it.memberLabels.map { (id,name)->ProfileRef(id,name,name) } },
+                participants=if(thread.group) state.bots.find {it.id==thread.botId}?.let { room -> room.members.map { id ->
+                    RoomParticipant(id,room.memberLabels[id] ?: state.bots.find { it.id==id }?.name ?: id) } }.orEmpty() else emptyList(),
                 attachmentsAvailable=state.sample,modelsAvailable=state.sample,voiceAvailable=liveVoice && !thread.group,
                 onToggleAttach={ sampleInfo = "Attachments are a sample control here. Connect a host to attach files." },
                 onOpenModelPicker={ sampleInfo = "Model · Default. Connect a host to choose from its available models." },
@@ -177,6 +177,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 when(state.section) {
                     "Bots" -> BackendRoster(state,{ bot -> changeConversation { coordinator.open(bot) } },coordinator::refresh,searchVisible=searchVisible)
                     "Chats" -> BackendThreadRoster(state,{ thread -> changeConversation { coordinator.openThread(thread) } },searchVisible=searchVisible,
+                        onNewChat=if(newMenuAvailable) ({ options=true }) else null,
                         actions=if(state.capabilities.threadActions) ThreadRosterActions(coordinator::renameThread,coordinator::pinThread,coordinator::deleteThread) else null)
                     "Connections" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Text("Connected to ${connection.name}",style=CompanionType.Title)
@@ -218,7 +219,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         }
     }
     if (profiles) app.hermes.companion.profiles.ProfileBottomSheet(
-        profiles = profileBots.map { ProfileRef(it.id, it.name, it.name.take(3).uppercase(), model = it.model) },
+        profiles = profileBots.map { ProfileRef(it.id, it.name, it.name, model = it.model) },
         activeProfileId = state.thread?.takeUnless { it.group }?.botId ?: state.selectedBotId,
         onSelect = { id ->
             if (!state.busy && !state.loadingHistory && id != state.thread?.botId)
@@ -228,6 +229,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         onOpenAll = { profiles = false; coordinator.section("Bots") }, onDismiss = { profiles = false },
         hostName = connection.name, switching = state.busy || state.loadingHistory,
         switchingLabel = if (state.busy) "Finish or stop the current turn before switching." else "Loading conversation…",
+        onOpenDashboard = if (connection.runtime == AgentRuntime.HERMES && !state.sample) ({ changeConversation { onHermesTools(connection.endpoint) } }) else null,
     )
     if (pendingVoiceChange != null) {
         AlertDialog(onDismissRequest = { pendingVoiceChange = null }, containerColor = CompanionColor.VoidElevated,
@@ -287,3 +289,14 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
 internal fun connectionLabel(connection: app.companion.backend.AgentConnection): String =
     if (connection.name.equals(connection.runtime.label, ignoreCase = true)) connection.name
     else "${connection.name} · ${connection.runtime.label}"
+
+/**
+ * Header status. Sample data is never "Connected". Offline means the host could not be reached on
+ * connect or refresh, even while cached bots are shown; a failed action never changes the status.
+ */
+internal fun workspaceStatus(state: BackendWorkspaceState): ConnectionStatus = when {
+    state.sample -> ConnectionStatus.SAMPLE
+    state.connecting -> ConnectionStatus.CONNECTING
+    state.unreachable -> ConnectionStatus.OFFLINE
+    else -> ConnectionStatus.CONNECTED
+}

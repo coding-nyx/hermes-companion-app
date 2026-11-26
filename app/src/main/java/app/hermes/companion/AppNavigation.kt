@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -239,14 +240,16 @@ private fun RailDestination(state: CompanionState, destination: NavigationDestin
 }
 
 internal data class MoreDestination(val tab: MainTab, val label: String, val description: String)
-/** Everyday destinations first; host setup sits with Appearance and Settings below. */
+/**
+ * Tools first; host setup sits with Appearance and Settings below. Profiles are not listed: the
+ * Bots tab and the header agent chip pick them, and the agent sheet links to every profile.
+ */
 internal val moreDestinations = listOf(
-    MoreDestination(MainTab.PROFILES, "Agent profiles", "Choose your Hermes assistant"),
     MoreDestination(MainTab.REMINDERS, "Schedules", "Scheduled jobs and reminders"),
-    MoreDestination(MainTab.CONSOLE, "Coding agents", "Agent terminals and coding sessions"),
+    MoreDestination(MainTab.CONSOLE, "Coding sessions", "Terminals and coding agents"),
     MoreDestination(MainTab.REVIEW, "Code review", "Changes, files and commits"),
 )
-internal val hostsDestination = MoreDestination(MainTab.GATEWAY, "Hosts", "Connection status, alerts and saved hosts")
+internal val hostsDestination = MoreDestination(MainTab.GATEWAY, "Hermes hosts", "Paired computers and alerts")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -257,24 +260,32 @@ internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit
         shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.large).copy(
             bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
         scrimColor = LocalCompanionTokens.current.colors.scrim) {
-        Box(modifier) { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp)
+        Box(modifier) { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(bottom = 24.dp).testTag("navigation.more")) {
-            app.hermes.companion.design.SheetHeading("More", onDismiss, modifier = Modifier.padding(horizontal = 16.dp))
+            app.hermes.companion.design.SheetHeading("More", onDismiss, modifier = Modifier.padding(horizontal = CompanionSpace.Page))
             @Composable fun DestinationRow(item: MoreDestination) {
                 val selected = state.tab == item.tab && state.openSessionId == null && !state.inRoom
                 MoreRow(item.label, item.description, "nav.${item.tab.name.lowercase()}", selected) { onDismiss(); onTab(item.tab) }
             }
+            MoreGroup("Tools")
             moreDestinations.forEach { DestinationRow(it) }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = CompanionColor.Line)
+            MoreGroup("Connections")
             DestinationRow(hostsDestination)
-            // Distinct from Hosts: this opens the multi-runtime workspace (Hermes, OpenClaw, Codync).
-            Box(connectionsModifier.clickable(role = Role.Button) { onDismiss(); onConnections() }) {
-                MoreRow("Agent apps", "Hermes, OpenClaw and Codync connections", "nav.connections", false) { onDismiss(); onConnections() }
+            // Distinct from Hermes hosts: this opens the multi-runtime workspace (OpenClaw, Codync).
+            Box(connectionsModifier) {
+                MoreRow("Other agent apps", "Connect OpenClaw or Codync", "nav.connections", false) { onDismiss(); onConnections() }
             }
+            MoreGroup("App")
             MoreRow("Appearance", "System, light or dark", "nav.appearance", false) { onDismiss(); onAppearance() }
-            MoreRow("Settings", "App preferences and speech", "nav.settings", false) { onDismiss(); onSettings() }
+            MoreRow("Settings", "Preferences, speech and lock", "nav.settings", false) { onDismiss(); onSettings() }
         } }
     }
+}
+
+@Composable
+private fun MoreGroup(title: String) {
+    Text(title, style = CompanionType.Meta, color = CompanionColor.TextDim,
+        modifier = Modifier.fillMaxWidth().semantics { heading() }.padding(start = CompanionSpace.Page, end = CompanionSpace.Page, top = 16.dp, bottom = 4.dp))
 }
 
 @Composable
@@ -282,15 +293,14 @@ private fun MoreRow(label: String, description: String, tag: String, selected: B
     val icon = when (tag) {
         "nav.appearance" -> "palette"
         "nav.gateway" -> "computer"
-        "nav.connections" -> "smart_toy"
-        "nav.review" -> "description"
+        "nav.connections" -> "hub"
+        "nav.review" -> "difference"
         "nav.reminders" -> "schedule"
         "nav.console" -> "terminal"
-        "nav.profiles" -> "groups"
         else -> "settings"
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)
-        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag)
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = CompanionSpace.Page, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         MaterialSymbol(icon, CompanionColor.TextDim)
         Column(Modifier.weight(1f)) {

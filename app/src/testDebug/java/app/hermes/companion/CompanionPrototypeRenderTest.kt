@@ -99,6 +99,7 @@ class CompanionPrototypeRenderTest {
         compose.onNodeWithTag("backend.editor.create").assertIsEnabled();capture("$name-bot-form")
         compose.onNodeWithTag("backend.editor.create").performClick()
         compose.waitUntil(5000) {c.state.value.thread?.title=="Helper"}
+        compose.onNodeWithTag("backend.chat.more").performClick()
         compose.onNodeWithTag("backend.connections").performClick()
         compose.onNodeWithText("Connected to Sample workspace").assertIsDisplayed();capture("$name-connections")
     }

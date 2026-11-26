@@ -284,7 +284,8 @@ class StudioVoiceRenderTest {
     @Test fun liveDeviceKeepsPhoneControlUnavailable() {
         mount()
         rule.onNodeWithTag("nav.device").performClick()
-        rule.onNodeWithText("Your phone’s ARM switch, permissions and protected-app rules remain in control.").assertIsDisplayed()
+        rule.onNodeWithText("Phone control is set up in Hermes").assertIsDisplayed()
+        rule.onNodeWithText("You can stop control at any time from Hands.").assertIsDisplayed()
         rule.onNodeWithText("Open Hermes controls").assertIsDisplayed()
         rule.onNodeWithTag("device.arm").assertDoesNotExist()
         assertFalse(coordinator.state.value.capabilities.device)

@@ -81,6 +81,8 @@ data class CompanionState(
     val rooms: List<RoomRef> = emptyList(),
     val companionAvailability: CompanionAvailability = CompanionAvailability.UNKNOWN,
     val relayHealth: CompanionHealth? = null,
+    /** The relay health check is in flight (drives the "Checking" spinner, nothing else). */
+    val relayHealthLoading: Boolean = false,
     val connectionModeBusy: Boolean = false,
     val connectionModeError: String? = null,
     val roomsLoading: Boolean = false,

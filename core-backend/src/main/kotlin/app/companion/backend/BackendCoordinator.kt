@@ -15,7 +15,9 @@ data class BackendWorkspaceState(val visible: Boolean=false,val runtime: AgentRu
     val thread: AgentThread?=null,val threads: List<AgentThread> = emptyList(),val messages: List<ChatMessage> = emptyList(),val draft: String="",val busy: Boolean=false,
     val approval: ApprovalPrompt?=null,val approvalBusy: Boolean=false,val error: String?=null,val sample: Boolean=false,
     val loadingHistory: Boolean=false,val uncertain: Boolean=false,val creationUncertain: Boolean=false,val section: String="Bots",
-    val selectedBotId: String?=null) {
+    val selectedBotId: String?=null,
+    /** The host could not be reached on connect or refresh. Action errors (rename, create, …) never set it. */
+    val unreachable: Boolean=false) {
     override fun toString() = "BackendWorkspaceState(runtime=$runtime, connecting=$connecting, visible=$visible)"
 }
 
@@ -56,8 +58,8 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
             val api=backend ?: return; val epoch=connectionEpoch; val bots=state.value.bots
             scope.launch { try {
                 val threads=bots.flatMap { api.threads(it) }
-                if(epoch==connectionEpoch) mutable.update { it.copy(threads=threads.distinctBy { t->t.id }) }
-            } catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch) mutable.update { it.copy(error=e.message) } } }
+                if(epoch==connectionEpoch) mutable.update { it.copy(threads=threads.distinctBy { t->t.id },unreachable=false) }
+            } catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch) mutable.update { it.copy(error=e.message,unreachable=true) } } }
         }
     }
     fun draft(value: String) {
@@ -84,7 +86,7 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
     }
     private fun connectBackend(next: AgentBackend,sample: Boolean) {
         retire(); backend=next; val epoch=connectionEpoch
-        mutable.update { it.copy(visible=true,connecting=true,error=null,connection=null,bots=emptyList(),thread=null,selectedBotId=null,messages=emptyList(),draft="",sample=sample,busy=false,approval=null) }
+        mutable.update { it.copy(visible=true,connecting=true,error=null,connection=null,bots=emptyList(),thread=null,selectedBotId=null,messages=emptyList(),draft="",sample=sample,busy=false,approval=null,unreachable=false) }
         work=scope.launch {
             try {
                 val hello=next.connect(); val bots=next.bots()
@@ -94,7 +96,7 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
                 mutable.update { it.copy(connecting=false,connection=connection,connections=store.connections(),capabilities=hello.capabilities,
                     bots=bots,token="",password="",endpoint=if(connection.runtime==AgentRuntime.CODYNC) "" else connection.endpoint,section="Bots") }
             } catch(e: CancellationException) { throw e }
-            catch(e: Exception) { if(epoch==connectionEpoch) mutable.update { it.copy(connecting=false,error=e.message ?: "Could not connect.") } }
+            catch(e: Exception) { if(epoch==connectionEpoch) mutable.update { it.copy(connecting=false,error=e.message ?: "Could not connect.",unreachable=true) } }
         }
     }
     fun open(bot: AgentBot) {
@@ -143,8 +145,8 @@ class BackendCoordinator(private val scope: CoroutineScope,private val store: Ba
     fun back() { selectionEpoch++; work?.cancel(); mutable.update { it.copy(thread=null,busy=false,approval=null,error=null,loadingHistory=false,section="Bots") }; refresh() }
     fun refresh() {
         val api=backend ?: return; val epoch=connectionEpoch
-        scope.launch { try { val bots=api.bots(); if(epoch==connectionEpoch) mutable.update { it.copy(bots=bots,error=null,creationUncertain=false) } }
-            catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch) mutable.update { it.copy(error=e.message) } } }
+        scope.launch { try { val bots=api.bots(); if(epoch==connectionEpoch) mutable.update { it.copy(bots=bots,error=null,creationUncertain=false,unreachable=false) } }
+            catch(e: CancellationException) { throw e } catch(e: Exception) { if(epoch==connectionEpoch) mutable.update { it.copy(error=e.message,unreachable=true) } } }
     }
     fun send() {
         val st=state.value; val thread=st.thread ?: return; val connection=st.connection ?: return; val api=backend ?: return

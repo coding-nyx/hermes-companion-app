@@ -36,13 +36,31 @@ class BackendRosterRenderTest {
         BackendWorkspaceState(sample = true, connection = backend.connection, bots = bots,
             threads = bots.flatMap { backend.threads(it) })
     }
-    @Test fun sortOnlyChangesLocalPresentationAndDoesNotRefreshTheHost() {
+    @Test fun filteringIsLocalAndDoesNotRefreshTheHost() {
         var refreshes = 0
         val state = sample()
         rule.setContent { CompanionTheme { BackendRoster(state, {}, { refreshes++ }) } }
-        rule.onNodeWithTag("backend.sort").performClick()
+        rule.onNodeWithTag("backend.sort").assertDoesNotExist()
+        rule.onNodeWithTag("backend.filter.bots").performClick()
+        rule.onNodeWithTag("backend.filter.all").performClick()
         assertEquals(0, refreshes)
         rule.onNodeWithTag("backend.bot.sample-team").assertIsDisplayed()
+    }
+    @Test fun emptyHostOffersRefreshAndNoFilterRow() {
+        var refreshes = 0
+        val state = sample().copy(bots = emptyList(), threads = emptyList())
+        rule.setContent { CompanionTheme { BackendRoster(state, {}, { refreshes++ }) } }
+        rule.onNodeWithTag("backend.filter.all").assertDoesNotExist()
+        rule.onNodeWithText("No bots on this host").assertIsDisplayed()
+        rule.onNodeWithTag("empty.action").performClick()
+        assertEquals(1, refreshes)
+    }
+    @Test fun structuredPreviewsCollapseToOneLine() {
+        val state = sample().let { it.copy(bots = it.bots.map { bot -> if (bot.id == "hermes:coder")
+            bot.copy(preview = "Personal · mail.me.nyx@gmail.com · 0 unread None. Side · raju911200") else bot }) }
+        rule.setContent { CompanionTheme { BackendRoster(state, {}, {}) } }
+        rule.onNodeWithText("Personal…", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("mail.me.nyx@gmail.com", substring = true, useUnmergedTree = true).assertDoesNotExist()
     }
     @Test fun botsLight() = bots(false, 1f)
     @Test fun botsDark() = bots(true, 1f)
@@ -57,9 +75,10 @@ class BackendRosterRenderTest {
                 BackendRoster(state,{opened=it},{})
             }
         } }
-        rule.onNodeWithText("All 6").assertIsDisplayed()
-        rule.onNodeWithText("Bots 5").assertIsDisplayed()
-        rule.onNodeWithText("Groups 1").assertIsDisplayed()
+        // Filters name the subset; counts never appear on them.
+        rule.onNodeWithTag("backend.filter.all").assertTextEquals("All")
+        rule.onNodeWithTag("backend.filter.bots").assertTextEquals("Bots")
+        rule.onNodeWithTag("backend.filter.groups").assertTextEquals("Groups")
         rule.onNodeWithTag("backend.search").assertDoesNotExist()
         rule.onNodeWithText("10:12",useUnmergedTree=true).assertIsDisplayed()
         rule.onNodeWithTag("backend.bot.hermes:coder").assertHeightIsAtLeast(48.dp).performClick()
@@ -81,12 +100,12 @@ class BackendRosterRenderTest {
         rule.setContent { CompanionTheme(mode=if(dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
             CompositionLocalProvider(LocalDensity provides Density(2f,scale)) { BackendThreadRoster(state,{opened=it}) }
         } }
-        rule.onNodeWithText("All 6").assertIsDisplayed()
-        rule.onNodeWithText("Unread 2").assertIsDisplayed()
-        rule.onNodeWithText("Rooms 1").assertIsDisplayed()
+        rule.onNodeWithTag("backend.thread.filter.all").assertTextEquals("All")
+        rule.onNodeWithTag("backend.thread.filter.unread").assertTextEquals("Unread 2")
+        rule.onNodeWithTag("backend.thread.filter.rooms").assertTextEquals("Rooms")
         rule.onNodeWithText("Pinned").assertIsDisplayed()
-        rule.onNodeWithText("2 new",useUnmergedTree=true).assertIsDisplayed()
-        rule.onNodeWithText("1 new",useUnmergedTree=true).assertIsDisplayed()
+        rule.onNodeWithTag("backend.thread.sample-team").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,"Unread, 2 new"))
+        rule.onAllNodes(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,"Unread, 1 new")).assertCountEquals(1)
         capture("chats-${if(dark) "dark" else "light"}-fs${(scale*100).toInt()}")
         rule.onNodeWithTag("backend.thread.filter.unread").performClick()
         rule.onNodeWithTag("backend.thread.openclaw:research").assertDoesNotExist()

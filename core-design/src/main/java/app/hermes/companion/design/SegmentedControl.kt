@@ -56,6 +56,9 @@ fun SegmentedControl(
     /** Semantics role of each option; tabs pass [Role.Tab]. */
     role: Role = Role.RadioButton,
     stackAtLargeText: Boolean = true,
+    enabled: Boolean = true,
+    /** Stable per-option test tags; defaults to `segmented.<index>`. */
+    optionTags: List<String>? = null,
 ) {
     val palette = LocalCompanionTokens.current.colors
     val track = RoundedCornerShape(12.dp)
@@ -81,11 +84,11 @@ fun SegmentedControl(
         .heightIn(min = 48.dp)
         .clip(segment)
         .then(if (on) Modifier.background(palette.surface).border(1.dp, palette.border, segment) else Modifier)
-        .selectable(selected = on, role = role, onClick = { onSelect(index) })
+        .selectable(selected = on, enabled = enabled, role = role, onClick = { onSelect(index) })
         .then(if (tabs) Modifier.semantics {
             collectionItemInfo = if (stacked) CollectionItemInfo(index, 1, 0, 1) else CollectionItemInfo(0, 1, index, 1)
         } else Modifier)
-        .testTag("segmented.$index")
+        .testTag(optionTags?.getOrNull(index) ?: "segmented.$index")
 
     if (stacked) {
         Column(base, verticalArrangement = Arrangement.spacedBy(2.dp)) {

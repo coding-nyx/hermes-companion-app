@@ -87,8 +87,9 @@ class NavigationDeviceTest {
         compose.onNodeWithTag("nav.more").performClick()
         compose.onNodeWithText("Code review").assertIsDisplayed()
         compose.onNodeWithText("Schedules").assertIsDisplayed()
-        compose.onNodeWithText("Hosts").assertIsDisplayed()
-        compose.onNodeWithText("Agent profiles").assertIsDisplayed()
+        compose.onNodeWithText("Hermes hosts").assertIsDisplayed()
+        // Profiles are picked from Bots and the agent chip; More no longer lists them.
+        compose.onNodeWithText("Agent profiles").assertDoesNotExist()
         screenshot(i, "navigation-device-more.png")
         compose.onNodeWithTag("nav.review").performClick()
         compose.waitUntil(5_000) { screen.tab == MainTab.REVIEW }
@@ -99,7 +100,7 @@ class NavigationDeviceTest {
         compose.onNodeWithTag("nav.console").performClick()
         compose.onNodeWithTag("agents.screen").assertIsDisplayed()
         screenshot(i, "agents.png")
-        listOf("profiles" to "profiles.list", "gateway" to "gateway.surface", "reminders" to "reminders.screen").forEach { (route, surface) ->
+        listOf("gateway" to "gateway.surface", "reminders" to "reminders.screen").forEach { (route, surface) ->
             compose.onNodeWithTag("nav.more").performClick()
             compose.onNodeWithTag("nav.$route").performClick()
             compose.onNodeWithTag(surface).assertIsDisplayed()
