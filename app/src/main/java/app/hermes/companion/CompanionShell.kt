@@ -319,6 +319,8 @@ fun CompanionShell(
     ) {
         var showProfileSheet by rememberSaveable { mutableStateOf(false) }
         var showHostSheet by rememberSaveable { mutableStateOf(false) }
+        // Chats search is revealed from the header, the same way Bots does it.
+        var threadSearch by rememberSaveable { mutableStateOf(false) }
         var showModelSheet by rememberSaveable { mutableStateOf(false) }
         var showAppearance by rememberSaveable { mutableStateOf(false) }
         var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
@@ -370,9 +372,11 @@ fun CompanionShell(
             onCloseChat = onCloseChat,
             onOpenSettings = { showSettingsSheet = true },
             onSessionActions = { showSessionSheet = true },
-            onNewRoom = { changeConversation(onNewRoom) }, onRefreshConversations = onRetrySessions,
+            onNewRoom = { changeConversation(onNewRoom) },
             onNewChat = { changeConversation(onNewThread) },
             onHost = { showHostSheet = true }, onAgent = { showProfileSheet = true },
+            searchOpen = threadSearch, onSearch = { threadSearch = !threadSearch },
+            onNewSession = { onAgentToggleNew(true) },
         )
         }
         if (showHostSheet) HostSwitchSheet(state,
@@ -624,6 +628,7 @@ fun CompanionShell(
                     })
                 MainTab.THREADS -> ThreadsScreen(
                     showToolbar = false,
+                    searchVisible = threadSearch,
                     sessions = state.visibleSessions,
                     displayTitle = state::chatTitle,
                     loading = state.sessionsLoading,
@@ -1011,12 +1016,15 @@ private fun PairLinkStrip(
 private fun Header(
     state: CompanionState, inChat: Boolean, onCloseChat: () -> Unit,
     onOpenSettings: () -> Unit = {}, onSessionActions: () -> Unit = {},
-    onNewRoom: () -> Unit = {}, onRefreshConversations: () -> Unit = {}, onNewChat: () -> Unit = {},
+    onNewRoom: () -> Unit = {}, onNewChat: () -> Unit = {},
     onHost: () -> Unit = {}, onAgent: () -> Unit = {},
     onBackendConnections: () -> Unit = {},
     compact: Boolean = false,
+    searchOpen: Boolean = false, onSearch: () -> Unit = {},
+    onNewSession: () -> Unit = {},
 ) {
     var options by remember { mutableStateOf(false) }
+    var newMenu by remember { mutableStateOf(false) }
     LaunchedEffect(inChat, state.tab) { options = false }
     val title = when {
         inChat -> state.openRoom?.title ?: state.openSession?.let(state::chatTitle) ?: "Chat"
@@ -1024,7 +1032,7 @@ private fun Header(
         state.tab == MainTab.CONSOLE -> state.openAgent?.let { it.title.ifBlank { it.id } } ?: "Coding sessions"
         state.tab == MainTab.REVIEW -> "Code review"
         state.tab == MainTab.REMINDERS -> "Schedules"
-        state.tab == MainTab.PROFILES -> "Agent profiles"
+        state.tab == MainTab.PROFILES -> "Profiles"
         state.tab == MainTab.GATEWAY -> "Hermes hosts"
         else -> "Device"
     }
@@ -1069,27 +1077,46 @@ private fun Header(
             chatAvatar()
         }), actions = {
             if (inChat) ProfileSwitchAction(onAgent, state.origin != null && !state.loading)
-            if (!inChat && state.tab == MainTab.THREADS) androidx.compose.material3.IconButton(onClick = onNewChat,
-                enabled = !state.loading && !state.creatingThread && state.activeProfileId != null,
-                modifier = Modifier.testTag("threads.new").semantics { contentDescription = "New chat" }) {
-                app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.PLUS)
+            if (!inChat && state.tab == MainTab.THREADS) {
+                androidx.compose.material3.IconButton(onClick = onSearch, modifier = Modifier.size(48.dp).testTag("threads.search.toggle")
+                    .semantics { contentDescription = if (searchOpen) "Close search" else "Search conversations" }) {
+                    app.hermes.companion.design.StudioSymbol("search", color = CompanionColor.Text)
+                }
+                val canCreate = !state.loading && !state.creatingThread && state.activeProfileId != null
+                val roomsAvailable = state.companionAvailability == app.hermes.companion.model.CompanionAvailability.AVAILABLE
+                // "+" starts a chat; when agent rooms exist it offers both, so New agent room needs no page menu.
+                Box {
+                    androidx.compose.material3.IconButton(onClick = { if (roomsAvailable) newMenu = true else onNewChat() },
+                        enabled = canCreate || roomsAvailable,
+                        modifier = Modifier.testTag("threads.new").semantics { contentDescription = if (roomsAvailable) "New chat or room" else "New chat" }) {
+                        app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.PLUS)
+                    }
+                    androidx.compose.material3.DropdownMenu(newMenu, { newMenu = false }, containerColor = CompanionColor.VoidElevated) {
+                        DropdownMenuItem(text = { Text("New chat") }, onClick = { newMenu = false; onNewChat() }, enabled = canCreate,
+                            modifier = Modifier.testTag("threads.new.chat"))
+                        DropdownMenuItem(text = { Text("New agent room") }, onClick = { newMenu = false; onNewRoom() },
+                            modifier = Modifier.testTag("threads.newroom"))
+                    }
+                }
             }
-            Box {
-                androidx.compose.material3.IconButton(onClick = { options = true }, modifier = Modifier.testTag("header.options").semantics { contentDescription = "Page options" }) {
+            if (!inChat && state.tab == MainTab.CONSOLE && state.openAgent == null)
+                androidx.compose.material3.IconButton(onClick = onNewSession,
+                    modifier = Modifier.testTag("agents.new").semantics { contentDescription = "New session" }) {
+                    app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.PLUS)
+                }
+            // Main pages carry no page menu: refresh is a pull, and hosts, connections and settings live
+            // in the header chips and More. Only an open chat keeps its menu.
+            if (inChat) Box {
+                androidx.compose.material3.IconButton(onClick = { options = true }, modifier = Modifier.testTag("header.options").semantics { contentDescription = "Chat options" }) {
                     app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.MORE)
                 }
                 androidx.compose.material3.DropdownMenu(options, { options = false }, containerColor = CompanionColor.VoidElevated) {
-                    if (inChat && !state.inRoom && app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId))
+                    if (!state.inRoom && app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId))
                         DropdownMenuItem(text = { Text("Chat details") }, onClick = { options = false; onSessionActions() }, modifier = Modifier.testTag("header.session.menu"))
                     androidx.compose.material3.DropdownMenuItem(text = { Text("Connections") }, onClick = { options = false; onBackendConnections() }, modifier = Modifier.testTag("header.connections"))
                     DropdownMenuItem(text = { Text("New chat") }, onClick = { options = false; onNewChat() },
                         enabled = !state.loading && !state.creatingThread && state.activeProfileId != null, modifier = Modifier.testTag("header.newchat"))
-                    if (state.tab == MainTab.THREADS && !inChat) {
-                        if (state.companionAvailability == app.hermes.companion.model.CompanionAvailability.AVAILABLE)
-                            androidx.compose.material3.DropdownMenuItem(text = { Text("New agent room") }, onClick = { options = false; onNewRoom() }, modifier = Modifier.testTag("threads.newroom"))
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("Refresh conversations") }, onClick = { options = false; onRefreshConversations() }, modifier = Modifier.testTag("threads.refresh"))
-                    }
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Switch host") }, onClick = { options = false; onHost() }, modifier = Modifier.testTag(if (inChat) "context.host" else "header.host"))
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Switch host") }, onClick = { options = false; onHost() }, modifier = Modifier.testTag("context.host"))
                     androidx.compose.material3.DropdownMenuItem(text = { Text("Settings") }, onClick = { options = false; onOpenSettings() }, modifier = Modifier.testTag("header.settings"))
                 }
             }

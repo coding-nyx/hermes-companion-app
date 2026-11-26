@@ -132,9 +132,11 @@ class CompanionPrototypeRenderTest {
         compose.setContent { CompanionTheme {
             CompanionShell(CompanionState(origin="https://fixture.invalid",hostName="Lab",tab=MainTab.BOTS),
                 onOriginChange={},onConnect={},onSelectProfile={},onTab={},onOpenSession={},onNewThread={},onCloseChat={},
-                onDraftChange={},onSend={},onInterrupt={},onApproval={},onBackendConnections={opened=true})
+                onDraftChange={},onSend={},onInterrupt={},onApproval={},onBackendConnections={opened=true},imeVisible=false)
         } }
-        compose.onNodeWithTag("bots.options").performClick();compose.onNodeWithTag("bots.connections").performClick();assertTrue(opened)
+        // Bots has no page menu any more; Connections lives in More ("Other agent apps").
+        compose.onNodeWithTag("bots.options").assertDoesNotExist()
+        compose.onNodeWithTag("nav.more").performClick();compose.onNodeWithTag("nav.connections").performClick();assertTrue(opened)
     }
     @Test fun darkBotFormAndConnections()=botForm("dark")
     @Test @Config(qualifiers="w360dp-h720dp-notnight-xhdpi") fun lightBotFormAndConnections()=botForm("light")

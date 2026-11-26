@@ -3,7 +3,12 @@ package app.hermes.companion.threads
 import androidx.compose.ui.test.onNodeWithContentDescription
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeDown
+import app.hermes.companion.domain.ThreadTime
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -42,6 +47,7 @@ class ThreadsScreenRenderTest {
         rule.onNodeWithText("Research bot").assertIsDisplayed()
         rule.onNodeWithTag("threads.row.canonical").performClick()
         assertEquals(canonical, opened)
+        openSearch()
         rule.onNodeWithTag("threads.filter").performTextInput("Research bot")
         rule.onNodeWithTag("threads.row.canonical").assertIsDisplayed()
     }
@@ -82,13 +88,16 @@ class ThreadsScreenRenderTest {
             onNew = { chats++ }, onNewRoom = { rooms++ }) } }
         rule.onNodeWithTag("threads.newroom").assertDoesNotExist()
         val action = rule.onNodeWithTag("threads.new").fetchSemanticsNode().boundsInRoot
-        val filter = rule.onNodeWithTag("threads.filter").fetchSemanticsNode().boundsInRoot
-        assertTrue("New chat belongs in the top toolbar", action.bottom <= filter.top)
-        rule.onNodeWithTag("threads.options").performClick()
+        val chips = rule.onNodeWithTag("threads.sort").fetchSemanticsNode().boundsInRoot
+        assertTrue("New chat belongs in the top toolbar", action.bottom <= chips.top)
+        // With rooms available, "+" offers both; nothing is created until one is chosen.
+        rule.onNodeWithTag("threads.new").performClick()
+        assertEquals(0, rooms); assertEquals(0, chats)
         rule.onNodeWithText("New agent room").assertIsDisplayed().performClick()
         assertEquals(1, rooms); assertEquals(0, chats)
         rule.onNodeWithTag("threads.newroom").assertDoesNotExist()
         rule.onNodeWithTag("threads.new").performClick()
+        rule.onNodeWithTag("threads.new.chat").performClick()
         assertEquals(1, chats); assertEquals(1, rooms)
         capture("chat-list-primary-action")
     }
@@ -134,10 +143,11 @@ class ThreadsScreenRenderTest {
     @Test fun emptySearchOffersOneTapRecoveryWithoutCreatingAChat() {
         var created = 0
         rule.setContent { CompanionTheme { ThreadsScreen(sessions = rows, onNew = { created++ }, nowMs = now) } }
+        openSearch()
         rule.onNodeWithTag("threads.filter").performTextInput("no matching phrase")
         rule.onNodeWithTag("threads.nomatch").assertIsDisplayed()
         rule.onNodeWithContentDescription("Clear search").performClick()
-        rule.onNodeWithTag("threads.count").assertTextEquals("3")
+        assertEquals(3, tagsWithPrefix("threads.row.").size)
         assertEquals(0, created)
     }
 
@@ -148,7 +158,7 @@ class ThreadsScreenRenderTest {
         rule.onNodeWithTag("threads.sort.menu").assertTextContains("Telegram only", substring = true)
         rule.onNodeWithTag("threads.nomatch").assertIsDisplayed()
         rule.onNodeWithTag("fetch.retry").performClick()
-        rule.onNodeWithTag("threads.count").assertTextEquals("2")
+        assertEquals(2, tagsWithPrefix("threads.row.").size)
     }
 
     @Test fun conversationActionsAreDiscoverableAndNeverDeleteOnOpen() {
@@ -160,7 +170,8 @@ class ThreadsScreenRenderTest {
             ThreadsScreen(sessions = listOf(session), onOpen = { opened++ },
                 onDeleteRequest = { requested = it }, onConfirmDelete = { confirmed++ }, nowMs = now)
         } }
-        rule.onNodeWithTag("threads.actions.${session.id}").performClick()
+        // Long-press opens the actions; it neither opens the chat nor deletes it.
+        longPress("threads.row.${session.id}")
         assertEquals(0, opened)
         assertEquals(null, requested)
         rule.onNodeWithTag("threads.delete.request.${session.id}").performClick()
@@ -217,7 +228,9 @@ class ThreadsScreenRenderTest {
             }
         }
         rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.row.old"))
-        rule.onNodeWithTag("threads.actions.old").assertIsDisplayed()
+        // Actions stay reachable at 2x: the row keeps its labelled long-press action.
+        rule.onNodeWithTag("threads.row.old").assertIsDisplayed()
+            .assert(SemanticsMatcher("long-press labelled Chat actions") { it.config.getOrNull(SemanticsActions.OnLongClick)?.label == "Chat actions" })
         rule.onNodeWithTag("threads.new").assertIsDisplayed()
         capture("chat-list-large-text")
     }
@@ -246,6 +259,7 @@ class ThreadsScreenRenderTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
+    private val minute = 60_000L
     private val hour = 3_600_000L
     private val day = 24 * hour
     private val now = 1_788_868_800_000L // 2026-09-08T12:00Z
@@ -268,6 +282,18 @@ class ThreadsScreenRenderTest {
         row("busy", "old thread, active now", created = now - day - hour, updated = now - 60_000L, count = 40),
     )
 
+    /** Search is revealed from the toolbar's search icon, as on Bots. */
+    private fun openSearch() = rule.onNodeWithTag("threads.search.toggle").performClick()
+
+    /** Row actions are a long-press, announced as "Chat actions". */
+    private fun longPress(tag: String) = rule.onNodeWithTag(tag).performTouchInput { longClick() }
+
+    /** Pull-to-refresh offers the same action to TalkBack as a custom "Refresh" action. */
+    private fun accessibilityRefresh(tag: String) {
+        val action = rule.onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Refresh" }
+        rule.runOnIdle { action.action() }
+    }
+
     private fun tagsWithPrefix(prefix: String): List<String> =
         rule.onAllNodes(
             SemanticsMatcher("tag startsWith $prefix") { node ->
@@ -285,10 +311,11 @@ class ThreadsScreenRenderTest {
         }
         assertEquals(listOf("fresh", "busy", "old"), tagsWithPrefix("threads.row."))
         assertEquals(listOf("Today", "Yesterday", "This week"), tagsWithPrefix("threads.group."))
-        rule.onNodeWithTag("threads.time.fresh", useUnmergedTree = true).assertTextEquals("1h")
-        rule.onNodeWithTag("threads.time.busy", useUnmergedTree = true).assertTextEquals("1d")
+        // Today shows the clock time, earlier this week the weekday: never "1h" or an ISO date.
+        rule.onNodeWithTag("threads.time.fresh", useUnmergedTree = true).assertTextEquals(ThreadTime.relative(now - hour, now))
+        rule.onNodeWithTag("threads.time.busy", useUnmergedTree = true).assertTextEquals(ThreadTime.relative(now - day, now))
         rule.onNodeWithTag("threads.meta.old", useUnmergedTree = true).assertTextEquals("3 msgs · telegram")
-        rule.onNodeWithTag("threads.count").assertTextEquals("3")
+        assertEquals(3, tagsWithPrefix("threads.row.").size)
         rule.onNodeWithTag("threads.sort.menu").performClick()
         rule.onNodeWithTag("threads.sort.created").assertIsDisplayed()
     }
@@ -300,7 +327,7 @@ class ThreadsScreenRenderTest {
             CompanionTheme { ThreadsScreen(sessions = sorted, sort = ThreadSort.ACTIVE, nowMs = now) }
         }
         assertEquals(listOf("busy", "fresh", "old"), tagsWithPrefix("threads.row."))
-        rule.onNodeWithTag("threads.time.busy", useUnmergedTree = true).assertTextEquals("1m")
+        rule.onNodeWithTag("threads.time.busy", useUnmergedTree = true).assertTextEquals(ThreadTime.relative(now - minute, now))
         assertEquals(listOf("Today", "This week"), tagsWithPrefix("threads.group."))
     }
 
@@ -333,9 +360,9 @@ class ThreadsScreenRenderTest {
         rule.setContent {
             CompanionTheme { ThreadsScreen(sessions = SessionLists.sort(rows), nowMs = now) }
         }
+        openSearch()
         rule.onNodeWithTag("threads.filter").performTextInput("gateway")
         assertEquals(listOf("fresh"), tagsWithPrefix("threads.row."))
-        rule.onNodeWithTag("threads.count").assertTextEquals("1/3")
         rule.onNodeWithTag("threads.filter").performTextInput(" zzz")
         rule.onNodeWithTag("threads.nomatch").assertIsDisplayed()
     }
@@ -360,10 +387,8 @@ class ThreadsScreenRenderTest {
         rule.onNodeWithTag("threads.sort.menu").performClick()
         rule.onNodeWithTag("threads.filter.telegram").performClick()
         assertEquals(listOf("old", "arch"), tagsWithPrefix("threads.row."))
-        rule.onNodeWithTag("threads.count").assertTextEquals("2/4")
         rule.onNodeWithTag("threads.sort.menu").performClick()
         rule.onNodeWithTag("threads.filter.telegram").performClick()
-        rule.onNodeWithTag("threads.count").assertTextEquals("4")
         listOf("fresh", "busy", "old", "arch").forEach { id ->
             rule.onNodeWithTag("threads.rail").performScrollToNode(hasTestTag("threads.row.$id"))
             rule.onNodeWithTag("threads.row.$id").assertIsDisplayed()
@@ -380,8 +405,12 @@ class ThreadsScreenRenderTest {
             CompanionTheme { ThreadsScreen(sessions = emptyList(), onRefresh = { refreshed++ }, activeProfileId = "coder", nowMs = now) }
         }
         rule.onNodeWithTag("threads.empty").assertIsDisplayed()
-        rule.onNodeWithTag("threads.refresh").performClick()
+        // No Refresh button: the empty list is pulled (or TalkBack's "Refresh" action is used).
+        rule.onNodeWithTag("threads.refresh").performTouchInput { swipeDown() }
+        rule.waitForIdle()
         assertEquals(1, refreshed)
+        accessibilityRefresh("threads.refresh")
+        assertEquals(2, refreshed)
     }
 
     @Test fun emptyListStillOffersArchivedChats() {

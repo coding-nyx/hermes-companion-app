@@ -121,12 +121,12 @@ class CyberpunkShellRenderTest {
         rule.onNodeWithTag("gateway.open.permissions").assertIsDisplayed()
         capture("gateway-dark")
     }
-    @Test fun startingNewChatIsAvailableOutsideChatList() {
-        var created = 0
-        mount(state(MainTab.DEVICE), onNew = { created++ })
-        rule.onNodeWithTag("header.options").performClick()
-        rule.onNodeWithTag("header.newchat").assertIsDisplayed().performClick()
-        assertEquals(1, created)
+    @Test fun mainPagesHaveNoPageMenu() {
+        // Device carries no page ⋯: New chat is the Chats "+", hosts the host chip, settings live in More.
+        mount(state(MainTab.DEVICE))
+        rule.onNodeWithTag("header.options").assertDoesNotExist()
+        rule.onNodeWithTag("context.host").assertIsDisplayed()
+        rule.onNodeWithTag("nav.more").assertIsDisplayed()
         capture("device-dark")
     }
     @Test fun inspectingAgentChooserDoesNotEndVoiceOrChangeProfile() {
