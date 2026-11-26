@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,7 +32,7 @@ import app.hermes.companion.design.ProfileGlyph
 import app.hermes.companion.model.ProfileRef
 
 /**
- * Every agent on the host as a row: glyph, name, `id · model · sessions`, ACTIVE badge.
+ * Every agent on the host as a flat row: avatar, name, model and chats, a check on the current one.
  * Tapping a row switches; explicit loading text communicates a pending switch without blinking.
  */
 @Composable
@@ -53,22 +53,6 @@ fun ProfilesScreen(
             .background(CompanionColor.Void)
             .testTag("profiles.list"),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = CompanionSpace.Page, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Available agents",
-                style = CompanionType.Meta,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(text = profiles.size.toString(), style = CompanionType.Caption, modifier = Modifier.testTag("profiles.count"))
-        }
-        Hairline()
         if (switching) {
             FetchRow(label = "Switching profile…", modifier = Modifier.testTag("profiles.switching"))
         }
@@ -85,15 +69,14 @@ fun ProfilesScreen(
             )
             return
         }
-        LazyColumn(Modifier.weight(1f),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = CompanionSpace.Page, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
             item {
-                Text("Choose an agent profile for this host. Coding agent terminals are separate in More.", style = CompanionType.Caption)
+                Text("Each agent keeps its own chats.", style = CompanionType.Secondary, color = CompanionColor.TextDim,
+                    modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = 12.dp))
             }
-            items(profiles, key = { it.id }) { profile ->
+            itemsIndexed(profiles, key = { _, it -> it.id }) { index, profile ->
                 ProfileChoice(profile = profile, selected = profile.id == activeId,
-                    enabled = !switching, switching = switching,
+                    enabled = !switching, switching = switching, divider = index > 0,
                     onSelect = { onSelect(profile.id) },
                     modifier = Modifier.testTag("profiles.row.${profile.id}"))
             }

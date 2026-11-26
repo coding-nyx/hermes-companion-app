@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
@@ -86,7 +87,7 @@ fun ProfileBottomSheet(
                     .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
                 verticalArrangement = Arrangement.spacedBy(CompanionSpace.Xs),
             ) {
-                app.hermes.companion.design.SheetHeading("Agent profiles", onDismiss,
+                app.hermes.companion.design.SheetHeading("Profiles", onDismiss,
                     closeModifier = Modifier.testTag("nav.profile.sheet.close"))
                 ActionText(
                     text = "All profiles",
@@ -112,12 +113,11 @@ fun ProfileBottomSheet(
                 onOpenDashboard?.let { open -> { onDismiss(); open() } }, Modifier.testTag("nav.profile.empty"))
             LazyColumn(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
-                verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = CompanionSpace.Sm),
             ) {
-                items(profiles, key = { it.id }) { profile ->
+                itemsIndexed(profiles, key = { _, it -> it.id }) { index, profile ->
                     ProfileChoice(profile = profile, selected = profile.id == activeProfileId,
-                        enabled = !switching, switching = switching,
+                        enabled = !switching, switching = switching, divider = index > 0,
                         onSelect = { onSelect(profile.id); onDismiss() },
                         modifier = Modifier.testTag("nav.profile.sheet.${profile.id}"))
                 }
