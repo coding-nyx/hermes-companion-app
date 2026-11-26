@@ -51,7 +51,7 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
                 Text(setupHeadline(state.runtime), style = CompanionType.Display, modifier = Modifier.semantics { heading() })
                 Text("Chat with your agents from this phone.", style = CompanionType.Body, color = CompanionColor.TextDim)
             }
-            if (state.runtime != AgentRuntime.CODYNC) SetupField("Connection name (optional)", state.name,
+            if (state.runtime != AgentRuntime.CODYNC) SetupField("Name (optional)", state.name,
                 coordinator::name, "backend.name")
             SetupField(when (state.runtime) {
                 AgentRuntime.HERMES -> "Hermes address"
@@ -66,11 +66,8 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
                 AgentRuntime.HERMES -> {
                     Text(app.hermes.companion.connect.ConnectHelperText, style = CompanionType.Meta,
                         modifier = Modifier.testTag("backend.setup.helper"))
-                    TextButton(onClick = { signIn = !signIn }, contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("backend.sign_in")) {
-                        Text(if (signIn) "Hide password sign-in" else "Sign in with a password",
-                            style = CompanionType.Body.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
-                    }
+                    ActionButton(if (signIn) "Hide password sign-in" else "Sign in with a password", { signIn = !signIn },
+                        kind = ActionKind.TERTIARY, modifier = Modifier.testTag("backend.sign_in"))
                     if (signIn) {
                         SetupField("Username", state.username, coordinator::username, "backend.username")
                         SetupField("Password", state.password, coordinator::password, "backend.password", password = true)
@@ -79,9 +76,7 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
                 AgentRuntime.OPENCLAW -> {
                     if (signIn) SetupField("Gateway password", state.password, coordinator::password, "backend.password", password = true)
                     else SetupField("Gateway token", state.token, coordinator::token, "backend.token", password = true)
-                    TextButton(onClick = { signIn = !signIn }, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(if (signIn) "Use a gateway token" else "Use a gateway password", style = CompanionType.Body)
-                    }
+                    ActionButton(if (signIn) "Use a gateway token" else "Use a gateway password", { signIn = !signIn }, kind = ActionKind.TERTIARY)
                     Text("If OpenClaw asks, approve Companion there. This phone is remembered securely for next time.", style = CompanionType.Meta,
                         modifier = Modifier.testTag("backend.setup.helper"))
                 }
@@ -90,68 +85,38 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
             }
             state.error?.let { StatusStrip(it, modifier = Modifier.testTag("backend.error")) }
             if (state.connections.isNotEmpty()) {
-                Text("Saved connections", style = CompanionType.Label)
+                Text("Saved connections", style = CompanionType.Label, modifier = Modifier.semantics { heading() })
                 SavedConnectionRows(state, coordinator)
             }
         }
         Column(Modifier.fillMaxWidth().background(CompanionColor.Void).testTag("backend.setup.actions")) {
             Hairline()
             Column(Modifier.padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton(if (state.connecting) "Connecting…" else "Connect", coordinator::connect,
-                    kind = ActionKind.PRIMARY, enabled = !state.connecting, modifier = Modifier.fillMaxWidth().testTag("backend.connect"))
-                OutlinedButton(onClick = coordinator::sample, enabled = !state.connecting,
-                    shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, CompanionColor.Line),
-                    contentPadding = PaddingValues(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("backend.sample")) {
-                    Text("Try the sample workspace", style = CompanionType.Button)
-                }
+                // Stays filled while connecting: a busy spinner, never a hollow box.
+                ActionButton("Connect", coordinator::connect, kind = ActionKind.PRIMARY, busy = state.connecting,
+                    busyLabel = "Connecting…", modifier = Modifier.fillMaxWidth().testTag("backend.connect"))
+                ActionButton("Try the sample workspace", coordinator::sample, kind = ActionKind.TERTIARY, enabled = !state.connecting,
+                    modifier = Modifier.fillMaxWidth().testTag("backend.sample"))
             }
         }
     }
 }
 
+/** The label lives inside the field, so the form never repeats it above an identical placeholder. */
 @Composable
 private fun SetupField(label: String, value: String, onChange: (String) -> Unit, tag: String,
     placeholder: String? = null, password: Boolean = false) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = CompanionType.Meta, color = CompanionColor.Text)
-        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag).semantics { contentDescription = label }) {
-            HairlineField(value, onChange, placeholder = placeholder, placeholderTextStyle = if (placeholder == "https://") CompanionType.Mono else null,
-                visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
-        }
+    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag).semantics { contentDescription = label }) {
+        HairlineField(value, onChange, label = label, placeholder = placeholder,
+            visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
     }
 }
 
 @Composable
 private fun RuntimePicker(selected: AgentRuntime, enabled: Boolean, onSelect: (AgentRuntime) -> Unit) {
-    val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    val shape = LocalCompanionTokens.current.shapes.shape(10.dp)
-    val group = Modifier.fillMaxWidth().clip(shape).border(1.dp, CompanionColor.Line, shape)
-    if (stacked) Column(group) {
-        AgentRuntime.entries.forEachIndexed { index, runtime ->
-            if (index > 0) Hairline()
-            RuntimeSegment(runtime, runtime == selected, enabled, { onSelect(runtime) }, Modifier.fillMaxWidth())
-        }
-    } else Row(group) {
-        AgentRuntime.entries.forEachIndexed { index, runtime ->
-            if (index > 0) Box(Modifier.width(1.dp).height(48.dp).background(CompanionColor.Line))
-            RuntimeSegment(runtime, runtime == selected, enabled, { onSelect(runtime) }, Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun RuntimeSegment(runtime: AgentRuntime, selected: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    Row(modifier.heightIn(min = 48.dp).background(if (selected) CompanionColor.VoidSurface else CompanionColor.VoidElevated)
-        .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
-        .semantics { this.selected = selected }.testTag("backend.kind.${runtime.name}")
-        .padding(horizontal = 12.dp, vertical = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) 8.dp else 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        RadioButton(selected = selected, onClick = null, modifier = Modifier.size(16.dp),
-            colors = RadioButtonDefaults.colors(selectedColor = CompanionColor.Accent, unselectedColor = CompanionColor.TextMute))
-        Text(runtime.label, style = CompanionType.Label, color = if (selected) CompanionColor.Text else CompanionColor.TextDim)
-    }
+    val runtimes = AgentRuntime.entries
+    SegmentedControl(runtimes.map { it.label }, runtimes.indexOf(selected), { onSelect(runtimes[it]) },
+        enabled = enabled, optionTags = runtimes.map { "backend.kind.${it.name}" })
 }
 
 @Composable

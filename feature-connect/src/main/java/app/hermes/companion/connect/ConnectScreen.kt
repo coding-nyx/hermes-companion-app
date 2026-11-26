@@ -71,7 +71,7 @@ import app.hermes.companion.domain.WakePolicy
 import app.hermes.companion.model.GatewayChoice
 
 /** One sentence that says what the address is and where to find it. */
-const val ConnectHelperText = "The address of your Hermes dashboard, like https://hermes.local:9119. You can find it on the computer that runs Hermes."
+const val ConnectHelperText = "Find this address on the computer that runs Hermes, for example https://hermes.local:9119."
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -154,11 +154,8 @@ fun ConnectScreen(
                     Text(hint, style = CompanionType.Caption, color = CompanionColor.Warn,
                         modifier = Modifier.testTag("connect.loopback"))
                 }
-                TextButton(onClick = { showSignIn = !showSignIn }, contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("connect.sign_in")) {
-                    Text(if (showSignIn) "Hide password sign-in" else "Sign in with a password",
-                        style = CompanionType.Body.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
-                }
+                ActionButton(if (showSignIn) "Hide password sign-in" else "Sign in with a password", { showSignIn = !showSignIn },
+                    kind = ActionKind.TERTIARY, modifier = Modifier.testTag("connect.sign_in"))
                 if (showSignIn) {
                     ConnectField(value = username, onValueChange = onUsernameChange, label = "Username",
                         keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next,
@@ -192,13 +189,8 @@ fun ConnectScreen(
                     ActionButton("Connect", onConnect,
                         kind = ActionKind.PRIMARY,
                         modifier = Modifier.fillMaxWidth().testTag("connect.go"))
-                    OutlinedButton(onClick = onExploreSample,
-                        shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small),
-                        colors = ButtonDefaults.outlinedButtonColors(containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, CompanionColor.Line),
-                        contentPadding = PaddingValues(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("connect.sample")) {
-                        Text("Try the sample workspace", style = CompanionType.Button)
-                    }
+                    ActionButton("Try the sample workspace", onExploreSample, kind = ActionKind.TERTIARY,
+                        modifier = Modifier.fillMaxWidth().testTag("connect.sample"))
                 }
             }
         }
@@ -213,46 +205,20 @@ private fun ConnectField(
     visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
     onDone: () -> Unit = {},
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = CompanionType.Meta, color = CompanionColor.Text)
-        Box(modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            HairlineField(value = value, onValueChange = onValueChange, placeholder = placeholder,
-                placeholderTextStyle = null,
-                keyboardType = keyboardType, imeAction = imeAction, visualTransformation = visualTransformation,
-                onDone = onDone, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
-        }
+    // The label sits inside the field instead of repeating above it.
+    Box(modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        HairlineField(value = value, onValueChange = onValueChange, placeholder = placeholder, label = label,
+            placeholderTextStyle = null,
+            keyboardType = keyboardType, imeAction = imeAction, visualTransformation = visualTransformation,
+            onDone = onDone, modifier = Modifier.fillMaxWidth().semantics { contentDescription = label })
     }
 }
 
 @Composable
 private fun HostRuntimePicker(onOtherRuntime: () -> Unit) {
-    val stacked = LocalDensity.current.fontScale >= 1.3f
-    val shape = LocalCompanionTokens.current.shapes.shape(10.dp)
-    val group = Modifier.fillMaxWidth().clip(shape).border(1.dp, CompanionColor.Line, shape)
-    if (stacked) Column(group) {
-        listOf("Hermes", "OpenClaw", "Codync").forEachIndexed { index, name ->
-            if (index > 0) Hairline()
-            HostRuntimeSegment(name, index == 0, if (index == 0) ({}) else onOtherRuntime, Modifier.fillMaxWidth())
-        }
-    } else Row(group) {
-        listOf("Hermes", "OpenClaw", "Codync").forEachIndexed { index, name ->
-            if (index > 0) Box(Modifier.width(1.dp).height(48.dp).background(CompanionColor.Line))
-            HostRuntimeSegment(name, index == 0, if (index == 0) ({}) else onOtherRuntime, Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun HostRuntimeSegment(name: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    Row(modifier.heightIn(min = 48.dp).background(if (selected) CompanionColor.VoidSurface else CompanionColor.VoidElevated)
-        .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-        .then(if (name == "OpenClaw") Modifier.testTag("connect.backends") else Modifier.testTag("connect.runtime.$name"))
-        .padding(horizontal = 8.dp, vertical = if (LocalDensity.current.fontScale >= 1.3f) 8.dp else 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        RadioButton(selected = selected, onClick = null, modifier = Modifier.size(16.dp),
-            colors = RadioButtonDefaults.colors(selectedColor = CompanionColor.Accent, unselectedColor = CompanionColor.TextMute))
-        Text(name, style = CompanionType.Label, color = if (selected) CompanionColor.Text else CompanionColor.TextDim, maxLines = 1, softWrap = false)
-    }
+    // This form only connects Hermes; the other segments open the multi-runtime setup.
+    SegmentedControl(listOf("Hermes", "OpenClaw", "Codync"), 0, { if (it != 0) onOtherRuntime() },
+        optionTags = listOf("connect.runtime.Hermes", "connect.backends", "connect.runtime.Codync"))
 }
 
 @Composable
