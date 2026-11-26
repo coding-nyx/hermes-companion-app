@@ -144,7 +144,7 @@ private fun SampleDeviceButton(label: String, icon: String?, primary: Boolean, t
 
 @Composable
 internal fun BackendUnavailableSurface(state: BackendWorkspaceState, connection: AgentConnection, onHermesTools: (String) -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().background(CompanionColor.Void).verticalScroll(rememberScrollState())) {
         if (connection.runtime == AgentRuntime.HERMES) {
             EmptyState("pan_tool", "Phone control is set up in Hermes",
                 "Open the full Hermes controls to pair Hands and choose what your agents can do on this phone.",

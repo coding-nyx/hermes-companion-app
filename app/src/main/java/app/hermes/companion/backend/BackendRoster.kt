@@ -37,7 +37,7 @@ fun BackendRoster(state: BackendWorkspaceState,onOpen:(AgentBot)->Unit,onRefresh
     val hasGroups=state.bots.any { it.group }
     LaunchedEffect(hasGroups) { if(!hasGroups) filter="All" }
     val listState=rememberLazyListState()
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(CompanionColor.Void)) {
         if(searchVisible) SearchField(search,{search=it},"Search bots and group chats",Modifier.padding(horizontal=CompanionSpace.Page,vertical=4.dp).testTag("backend.search"))
         // Filters only earn a row when there is something to tell apart.
         if(hasGroups) RosterFilters(listOf("All" to null,"Bots" to null,"Groups" to null),filter,{filter=it},"backend.filter")
@@ -83,7 +83,7 @@ fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,
     }.sortedByDescending { it.pinned }
     val listState=rememberLazyListState()
     val pinnedAny=visible.any { it.pinned }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(CompanionColor.Void)) {
         if(searchVisible) SearchField(search,{search=it},"Search chats",Modifier.padding(horizontal=CompanionSpace.Page,vertical=4.dp).testTag("backend.thread.search"))
         if(state.threads.isNotEmpty()) RosterFilters(filters,filter,{filter=it},"backend.thread.filter")
         TopScrollEdge(listState.canScrollBackward)
