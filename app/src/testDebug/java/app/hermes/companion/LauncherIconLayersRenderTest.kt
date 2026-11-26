@@ -19,9 +19,7 @@ class LauncherIconLayersRenderTest {
     @Test fun writeLayers() {
         val context = RuntimeEnvironment.getApplication()
         mapOf("background" to R.drawable.ic_launcher_background, "foreground" to R.drawable.ic_launcher_foreground,
-            "monochrome" to R.drawable.ic_launcher_monochrome,
-            "r2-background" to R.drawable.r2_proposal_companion_background, "r2-foreground" to R.drawable.r2_proposal_companion_foreground,
-            "r2-monochrome" to R.drawable.r2_proposal_companion_monochrome).forEach { (name, id) ->
+            "monochrome" to R.drawable.ic_launcher_monochrome).forEach { (name, id) ->
             val bitmap = Bitmap.createBitmap(432, 432, Bitmap.Config.ARGB_8888)
             ContextCompat.getDrawable(context, id)!!.apply { setBounds(0, 0, 432, 432) }.draw(Canvas(bitmap))
             File("build/reports/launcher-icon/companion-$name.png").apply { parentFile?.mkdirs() }
