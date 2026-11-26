@@ -160,12 +160,12 @@ class HandsHostService : Service(), AgentScreenHost {
         val stopSharing = PendingIntent.getService(this, 3, Intent(this, HandsHostService::class.java).setAction("hands.STOP_NOTIFICATIONS"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val st = runtime.state.value
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_hands)
-            .setContentTitle(if (st.consent) "HANDS · ${if (st.target == "agent") "AGENT SCREEN" else "PHONE SCREEN"}" else "Hands · control off")
+            .setContentTitle(if (st.consent) "Hands · ${if (st.target == "agent") "agent screen" else "phone screen"}" else "Hands · control off")
             .setContentText(if (st.armed) st.client else if (st.consent) "Waiting for a controller · tap Stop to revoke"
                 else if (runtime.notifications.state.value.enabled) "Notification sharing on · tap Stop sharing to pause"
                 else if (runtime.remoteAccess.value.enabled) "Local and network API running · ready for a controller" else "Local API running · ready for a controller")
-            .setOngoing(true).setContentIntent(open).addAction(0, "STOP CONTROL", stop)
-            .also { if (runtime.notifications.state.value.enabled) it.addAction(0, "STOP SHARING", stopSharing) }.build()
+            .setOngoing(true).setContentIntent(open).addAction(0, "Stop control", stop)
+            .also { if (runtime.notifications.state.value.enabled) it.addAction(0, "Stop sharing", stopSharing) }.build()
     }
 
     override fun start(width: Int, height: Int, density: Int): Int {
@@ -245,7 +245,7 @@ class HandsHostService : Service(), AgentScreenHost {
                 .coerceAtMost((metrics.widthPixels - (16 * scale).toInt()).coerceAtLeast(1))
             val root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.rgb(7, 8, 10))
+                setBackgroundColor(Color.rgb(17, 17, 16))
                 setPadding(2, 2, 2, 2)
                 contentDescription = "Independent agent screen"
             }
@@ -259,8 +259,8 @@ class HandsHostService : Service(), AgentScreenHost {
                 y = (100 * scale).toInt().coerceAtMost((metrics.heightPixels - previewHeight - controlsHeight).coerceAtLeast(0))
             }
             val title = TextView(this).apply {
-                text = "AGENT SCREEN · DRAG"
-                setTextColor(Color.rgb(0, 229, 195)); textSize = 11f; typeface = Typeface.MONOSPACE
+                text = "Agent screen · drag"
+                setTextColor(Color.rgb(237, 237, 235)); textSize = 12f; typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER; minHeight = (48 * scale).toInt()
             }
             var initialY = 0; var downY = 0f; var initialX = 0; var downX = 0f
@@ -280,7 +280,7 @@ class HandsHostService : Service(), AgentScreenHost {
             val buttons = LinearLayout(this)
             fun button(label: String, onClick: (Button) -> Unit) = Button(this).apply {
                 text = label; textSize = 11f; isAllCaps = false
-                setTextColor(Color.rgb(0, 229, 195)); setBackgroundColor(Color.rgb(20, 24, 30))
+                setTextColor(Color.rgb(237, 237, 235)); setBackgroundColor(Color.rgb(35, 34, 32))
                 minWidth = (48 * scale).toInt(); minimumHeight = (48 * scale).toInt()
                 setPadding(2, 0, 2, 0); setOnClickListener { onClick(this) }
             }
@@ -290,7 +290,7 @@ class HandsHostService : Service(), AgentScreenHost {
                 layout.width = if (screen.collapsed) minOf((112 * scale).toInt(), shellWidth) else shellWidth
                 layout.height = if (screen.collapsed) controlsHeight else WindowManager.LayoutParams.WRAP_CONTENT
                 texture.alpha = if (screen.collapsed) 0f else 1f
-                title.text = if (screen.collapsed) "AGENT" else "AGENT SCREEN · DRAG"
+                title.text = if (screen.collapsed) "Agent" else "Agent screen · drag"
                 toggle.text = if (screen.collapsed) "Show" else "Hide"
                 runCatching { manager.updateViewLayout(root, layout) }
             }, LinearLayout.LayoutParams(0, (48 * scale).toInt(), 1f))
