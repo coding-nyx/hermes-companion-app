@@ -2,6 +2,8 @@ package app.hermes.companion.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,15 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,7 +39,8 @@ import androidx.compose.ui.unit.dp
 /**
  * A choice among a few peers (Connect runtime, Hands tabs): a tonal track with the selected
  * segment raised. No radio dots. At 1.3x text and above it becomes a vertical list with a
- * trailing check, so long labels never wrap mid-word.
+ * trailing check, so long labels never wrap mid-word; navigation passes [stackAtLargeText] false
+ * to stay one row that scrolls sideways and keeps the selected segment in view.
  */
 @Composable
 fun SegmentedControl(
@@ -38,11 +50,13 @@ fun SegmentedControl(
     modifier: Modifier = Modifier,
     /** Semantics role of each option; tabs pass [Role.Tab]. */
     role: Role = Role.RadioButton,
+    stackAtLargeText: Boolean = true,
 ) {
     val palette = LocalCompanionTokens.current.colors
     val track = RoundedCornerShape(12.dp)
     val segment = RoundedCornerShape(9.dp)
-    val stacked = LocalDensity.current.fontScale >= 1.3f
+    val large = LocalDensity.current.fontScale >= 1.3f
+    val stacked = large && stackAtLargeText
     val base = modifier.fillMaxWidth().clip(track).background(palette.surfaceMuted).padding(4.dp)
         .selectableGroup().testTag("segmented")
     @Composable
@@ -67,6 +81,27 @@ fun SegmentedControl(
                     verticalAlignment = Alignment.CenterVertically) {
                     Label(text, on, Modifier.weight(1f))
                     if (on) MaterialSymbol("check", palette.textPrimary, size = 20.dp)
+                }
+            }
+        }
+    } else if (large) {
+        // One sideways-scrolling row: segments size to their labels instead of sharing the width.
+        // The selected segment is centred once measured, so its neighbours show on both sides.
+        val scroll = rememberScrollState()
+        var viewport by remember { mutableIntStateOf(0) }
+        val spans = remember(options.size) { mutableStateMapOf<Int, IntRange>() }
+        val span = spans[selected]
+        LaunchedEffect(selected, viewport, span) {
+            if (span == null || viewport == 0) return@LaunchedEffect
+            scroll.animateScrollTo(((span.first + span.last) / 2 - viewport / 2).coerceIn(0, scroll.maxValue))
+        }
+        Row(base.onSizeChanged { viewport = it.width }.horizontalScroll(scroll)) {
+            options.forEachIndexed { index, text ->
+                val on = index == selected
+                Box(Modifier.onGloballyPositioned { val x = it.positionInParent().x.toInt(); spans[index] = x..(x + it.size.width) }
+                    .option(index, on).padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center) {
+                    Label(text, on, Modifier)
                 }
             }
         }
