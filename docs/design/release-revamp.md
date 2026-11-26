@@ -35,14 +35,14 @@ New immutable data class `IdentityTint(container: Color, content: Color)`, plus 
 
 | # | Name | Light container / content | Dark container / content |
 | --- | --- | --- | --- |
-| 0 | Sage | `#E3EBDF` / `#4A6741` | `#1F2A1C` / `#A9C49F` |
-| 1 | Slate | `#E1E7EF` / `#3F5675` | `#1C2430` / `#A3B6D1` |
-| 2 | Plum | `#ECE1EA` / `#6B4562` | `#2B1E28` / `#CDA6C3` |
-| 3 | Ochre | `#F1E8D2` / `#7A5D1E` | `#2E2614` / `#D9C08A` |
-| 4 | Lagoon | `#DDEAE8` / `#36625D` | `#182927` / `#99C6C0` |
-| 5 | Rosewood | `#EEDFDC` / `#7D4740` | `#2E1D1B` / `#DDAAA4` |
-| 6 | Iris | `#E6E3F0` / `#4F4878` | `#221F30` / `#B5ADDC` |
-| 7 | Stone | `#E9E6E1` / `#57534E` | `#262422` / `#C9C3BC` |
+| 0 | Sage | `#E3EBDF` / `#4A6741` | `#2C3B27` / `#A9C49F` |
+| 1 | Slate | `#E1E7EF` / `#3F5675` | `#27344A` / `#A3B6D1` |
+| 2 | Plum | `#ECE1EA` / `#6B4562` | `#3D2938` / `#CDA6C3` |
+| 3 | Ochre | `#F1E8D2` / `#7A5D1E` | `#3F331B` / `#D9C08A` |
+| 4 | Lagoon | `#DDEAE8` / `#36625D` | `#213B37` / `#99C6C0` |
+| 5 | Rosewood | `#EEDFDC` / `#7D4740` | `#412825` / `#DDAAA4` |
+| 6 | Iris | `#E6E3F0` / `#4F4878` | `#302B48` / `#B5ADDC` |
+| 7 | Stone | `#E9E6E1` / `#57534E` | `#33302D` / `#C9C3BC` |
 
 Every content/container pair is ≥ 4.5:1. No tint is orange, so none competes with the accent.
 
@@ -680,3 +680,9 @@ Every WP: render each touched screen in **light, dark and 1.5× text** (and 2.0�
 - [ ] No emoji; no truncated identifiers.
 - [ ] Side by side with Companion's More sheet, a reviewer can't tell the two apps use different systems.
 - [ ] Launcher (WP-H0 / WP-H): the Hands and Companion icons read as a pair on a Pixel launcher and the S22. The monochrome themed icon works.
+
+## 10. Follow-ups (out of scope for this release)
+
+- Plugin mention regex (`hermes-plugin/rooms.py:111`): a 32-character host name or a trailing period ("@coder@hub-11.") fails to match, and the turn falls back to all participants. Fix in the plugin and deploy to lab and raj together.
+- Hands "Close agent screen" ends all control (`onDisarm`). It predates the revamp; the label should say so, or the action should only close the screen.
+- Hands per-address Allow buttons in Access and the battery Allow carry no context in their spoken name.

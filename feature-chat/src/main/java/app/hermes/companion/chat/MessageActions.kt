@@ -66,6 +66,9 @@ internal fun MessageActionsSheet(
     onSelectText: () -> Unit,
     onEdit: (() -> Unit)?,
     onRegenerate: (() -> Unit)?,
+    /** Finished replies only; null hides the row. [readingAloud] turns it into Stop. */
+    onReadAloud: (() -> Unit)? = null,
+    readingAloud: Boolean = false,
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -92,6 +95,9 @@ internal fun MessageActionsSheet(
                     runCatching { context.startActivity(chooser) }
                     onDismiss()
                 }
+            }
+            onReadAloud?.let {
+                MessageActionRow(if (readingAloud) "Stop reading aloud" else "Read aloud", "chat.actions.read") { it(); onDismiss() }
             }
             onEdit?.let { MessageActionRow("Edit and resend", "chat.actions.edit", it) }
             onRegenerate?.let { MessageActionRow("Regenerate", "chat.actions.regenerate", it) }

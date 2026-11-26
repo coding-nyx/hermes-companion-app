@@ -79,14 +79,14 @@ sets:
       on-danger: '#1F0A07'
       elevated-shadow-dp: 0
       identity:
-        - {name: sage, container: '#1F2A1C', content: '#A9C49F'}
-        - {name: slate, container: '#1C2430', content: '#A3B6D1'}
-        - {name: plum, container: '#2B1E28', content: '#CDA6C3'}
-        - {name: ochre, container: '#2E2614', content: '#D9C08A'}
-        - {name: lagoon, container: '#182927', content: '#99C6C0'}
-        - {name: rosewood, container: '#2E1D1B', content: '#DDAAA4'}
-        - {name: iris, container: '#221F30', content: '#B5ADDC'}
-        - {name: stone, container: '#262422', content: '#C9C3BC'}
+        - {name: sage, container: '#2C3B27', content: '#A9C49F'}
+        - {name: slate, container: '#27344A', content: '#A3B6D1'}
+        - {name: plum, container: '#3D2938', content: '#CDA6C3'}
+        - {name: ochre, container: '#3F331B', content: '#D9C08A'}
+        - {name: lagoon, container: '#213B37', content: '#99C6C0'}
+        - {name: rosewood, container: '#412825', content: '#DDAAA4'}
+        - {name: iris, container: '#302B48', content: '#B5ADDC'}
+        - {name: stone, container: '#33302D', content: '#C9C3BC'}
     shapes: {family: rounded, extra-small-dp: 6, small-dp: 8, medium-dp: 10, large-dp: 14, extra-large-dp: 14, pill-dp: 999}
     loading-indicator: standard
     brand-signature: none

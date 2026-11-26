@@ -33,6 +33,9 @@ import app.hermes.companion.model.MessageRole
 import app.hermes.companion.model.MessageDelivery
 import app.hermes.companion.model.RoomRef
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.semantics.getOrNull
 import app.hermes.companion.model.RoomParticipant
 import androidx.compose.ui.test.onAllNodesWithText
 import java.io.File
@@ -154,7 +157,7 @@ class ChatScreenRenderTest {
 
     @Test fun failedInputOffersRetryAndDoesNotPretendItWasSent() {
         mount(listOf(user.copy(delivery = MessageDelivery.FAILED)), streaming = false)
-        rule.onNodeWithText("Failed").assertIsDisplayed()
+        rule.onNodeWithText("Not sent").assertIsDisplayed()
         rule.onNodeWithText("Retry").assertIsDisplayed()
     }
 
@@ -164,20 +167,26 @@ class ChatScreenRenderTest {
         rule.onNodeWithText("Check").assertIsDisplayed()
     }
 
-    private fun verifyDeliveryState(state: MessageDelivery, label: String) {
+    private fun verifyDeliveryState(state: MessageDelivery, label: String?) {
         mount(listOf(user.copy(id = state.name, delivery = state, text = "Delivery ${state.name.lowercase()}")), false)
-        rule.onNodeWithTag("chat.delivery.${state.name.lowercase()}").assertIsDisplayed()
-        rule.onNodeWithText(label).assertIsDisplayed()
+        if (label == null) {
+            // A sent turn is the normal case: the bubble alone says it, with no extra line.
+            rule.onNodeWithTag("chat.delivery.${state.name.lowercase()}").assertDoesNotExist()
+            rule.onAllNodesWithText("Sent").assertCountEquals(0)
+        } else {
+            rule.onNodeWithTag("chat.delivery.${state.name.lowercase()}").assertIsDisplayed()
+            rule.onNodeWithText(label).assertIsDisplayed()
+        }
         if (state in listOf(MessageDelivery.UNCERTAIN, MessageDelivery.FAILED)) {
             rule.onNodeWithTag("chat.retry.${state.name}").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         }
         snap("studio-delivery-${state.name.lowercase()}")
     }
-    @Test fun sentHasIconAndText() = verifyDeliveryState(MessageDelivery.SENT, "Sent")
+    @Test fun sentShowsNoDeliveryLine() = verifyDeliveryState(MessageDelivery.SENT, null)
     @Test fun sendingHasSpinnerAndText() = verifyDeliveryState(MessageDelivery.SENDING, "Sending…")
-    @Test fun queuedExplainsReconnectDelivery() = verifyDeliveryState(MessageDelivery.QUEUED, "Queued · sends when the host reconnects")
+    @Test fun queuedExplainsReconnectDelivery() = verifyDeliveryState(MessageDelivery.QUEUED, "Waiting to send · host offline")
     @Test fun uncertainHasExplicitCheckTarget() = verifyDeliveryState(MessageDelivery.UNCERTAIN, "Checking delivery")
-    @Test fun failedHasExplicitRetryTarget() = verifyDeliveryState(MessageDelivery.FAILED, "Failed")
+    @Test fun failedHasExplicitRetryTarget() = verifyDeliveryState(MessageDelivery.FAILED, "Not sent")
 
     private fun verifyStudioLargeText(scale: Float) {
         org.robolectric.RuntimeEnvironment.setFontScale(scale)
@@ -196,6 +205,7 @@ class ChatScreenRenderTest {
     @Test fun aDraftDuringGenerationSteersTheActiveTurn() {
         mount(listOf(user, agentLive), streaming = true, draft = "use the other directory")
         rule.onNodeWithContentDescription("Steer reply").assertIsDisplayed()
+        snap("composer-steer")
     }
 
     @Test fun sendingAndCreationShowTheirOwnComposerState() {
@@ -297,22 +307,27 @@ class ChatScreenRenderTest {
         snap("refined-editor-large-active")
     }
 
-    @Test fun inactiveComposerShowsTheStudioActionsAndEditingKeepsTheDraftAboveThem() {
+    @Test fun idleComposerIsOneLineAndEditingKeepsTheDraftAboveItsTools() {
         val actions = mutableListOf<String>()
         mount(emptyList(), streaming = false, onSend = { actions += "send" },
             onVoice = { actions += "voice" }, onAttach = { actions += "attach" })
-        rule.onNodeWithTag("chat.composer").assertHeightIsAtLeast(104.dp)
-        rule.onNodeWithTag("chat.attach").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        // Idle: one line inside the floating composer, with dictation and send beside the field.
+        rule.onNodeWithTag("chat.composer").assertHeightIsAtLeast(56.dp)
         rule.onNodeWithTag("chat.voice").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         rule.onNodeWithTag("chat.send").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("chat.attach").assertDoesNotExist()
         rule.onNodeWithTag("chat.slash").assertDoesNotExist()
+        rule.onNodeWithTag("chat.model.chip").assertDoesNotExist()
         val idleField = rule.onNodeWithTag("chat.draft").fetchSemanticsNode().boundsInRoot
         val idleSend = rule.onNodeWithTag("chat.send").fetchSemanticsNode().boundsInRoot
-        assertTrue(idleField.bottom <= idleSend.top)
+        assertTrue(idleField.right <= idleSend.left && idleField.width > idleSend.width * 4)
+        // Nothing typed yet: Send reads as unavailable instead of an orange button that does nothing.
+        rule.onNodeWithTag("chat.send").assertIsNotEnabled()
+        snap("14-idle-composer")
+        rule.onNodeWithTag("chat.draft").performClick(); rule.mainClock.advanceTimeBy(100)
         for (tag in listOf("chat.model.chip", "chat.reasoning.chip")) {
             rule.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         }
-        rule.onNodeWithTag("chat.draft").performClick(); rule.mainClock.advanceTimeBy(100)
         fun bounds(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
         val attach = bounds("chat.attach")
         val slash = bounds("chat.slash")
@@ -325,7 +340,6 @@ class ChatScreenRenderTest {
         assertTrue(draft.width > attach.width * 3)
         rule.onNodeWithTag("chat.attach").performClick()
         rule.onNodeWithTag("chat.voice").performClick()
-        // Nothing typed yet: Send reads as unavailable instead of an orange button that does nothing.
         rule.onNodeWithTag("chat.send").assertIsNotEnabled()
         assertTrue(actions == listOf("attach", "voice"))
         snap("14-vertical-composer-controls")
@@ -381,26 +395,32 @@ class ChatScreenRenderTest {
         val live = RoomRef(id = "r-1", title = "triage", participants = room, state = "running", turnsUsed = 3, budget = 12, speaking = "ops", hands = "coder")
         mount(emptyList(), streaming = true, participants = room, pendingSpeaker = "ops", roomRef = live)
         rule.onNodeWithTag("room.bar").assertIsDisplayed()
-        rule.onNodeWithText("R 3/12").assertIsDisplayed()
-        rule.onNodeWithTag("room.pause").assertIsDisplayed()
-        rule.onNodeWithTag("room.stop").assertIsDisplayed()
-        rule.onNodeWithTag("room.add").assertIsDisplayed()
-        rule.onAllNodesWithTag("room.floor").assertCountEquals(0)
+        rule.onNodeWithText("ops is replying…").assertIsDisplayed()
+        rule.onNodeWithTag("room.pause").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("room.members").assertHeightIsAtLeast(48.dp)
         snap("06-room-bar-live")
+        rule.onNodeWithTag("room.more").performClick(); rule.mainClock.advanceTimeBy(300)
+        rule.onNodeWithTag("room.stop").assertIsDisplayed()
+        rule.onNodeWithTag("room.add").assertIsDisplayed().performClick(); rule.mainClock.advanceTimeBy(300)
+        rule.onNodeWithTag("room.add.knight").assertIsDisplayed()
+        rule.onNodeWithTag("room.members").performClick(); rule.mainClock.advanceTimeBy(100)
+        rule.onNodeWithTag("room.participant.ops").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        snap("06-room-members")
     }
 
     @Test
     fun pausedRoomOffersContinueUnderTheTranscript() {
         val paused = RoomRef(id = "r-1", title = "triage", participants = room, state = "paused", pauseReason = "budget", turnsUsed = 12, budget = 12, summary = "TTL is the cause")
         mount(emptyList(), streaming = false, participants = room, roomRef = paused)
-        rule.onNodeWithText("Paused · budget").assertIsDisplayed()
+        rule.onNodeWithText("Paused · turn limit reached").assertIsDisplayed()
+        // One Continue, in the bar; the floor strip under the transcript is gone.
         rule.onNodeWithTag("room.continue").assertIsDisplayed()
+        rule.onAllNodesWithText("Continue").assertCountEquals(1)
+        rule.onAllNodesWithText("Continue +6").assertCountEquals(0)
+        snap("07-room-paused")
+        rule.onNodeWithTag("room.more").performClick(); rule.mainClock.advanceTimeBy(300)
         rule.onNodeWithTag("room.summarize").assertIsDisplayed()
         rule.onNodeWithTag("room.summary.toggle").assertIsDisplayed()
-        rule.onNodeWithTag("room.floor").assertIsDisplayed()
-        rule.onNodeWithText("paused · budget of 12 turns reached").assertIsDisplayed()
-        rule.onNodeWithTag("room.floor.continue").assertIsDisplayed()
-        snap("07-room-paused")
     }
 
     @Test
@@ -420,12 +440,70 @@ class ChatScreenRenderTest {
         rule.onNodeWithTag("chat.cursor").assertIsDisplayed()
         rule.onNodeWithTag("chat.mentions").assertIsDisplayed()
         rule.onNodeWithTag("chat.mention.OPS").assertIsDisplayed()
+        // Mentions show the full stored name, never the three-letter wire glyph.
+        rule.onNodeWithText("@ops").assertIsDisplayed()
+        rule.onAllNodesWithText("@OPS").assertCountEquals(0)
         // v2: the operator is never locked out of a room; SEND stays, STOP lives in the room bar.
         rule.onNodeWithContentDescription("Send message").assertIsDisplayed()
         rule.onAllNodesWithText("INTERRUPT ALL").assertCountEquals(0)
         rule.onAllNodesWithTag("chat.attach").assertCountEquals(0)
         rule.onAllNodesWithText("HERMES").assertCountEquals(0)
         snap("05-room-streaming")
+    }
+
+    @Test @Config(qualifiers = "w360dp-h720dp-night-xhdpi")
+    fun roomModeDark() = roomModeLabelsSpeakersAndOffersMentions()
+
+    @Test @Config(qualifiers = "w360dp-h720dp-night-xhdpi")
+    fun failedDeliveryDark() = verifyDeliveryState(MessageDelivery.FAILED, "Not sent")
+
+    @Test fun failedDeliveryAtLargeText() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        verifyDeliveryState(MessageDelivery.FAILED, "Not sent")
+    }
+
+    @Test fun scrolledTranscriptMarksItsTopEdge() {
+        val rows = (1..6).flatMap { n ->
+            listOf(ChatMessage(id = "q$n", role = MessageRole.USER, text = "Question $n about the gateway reconnect."),
+                ChatMessage(id = "r$n", role = MessageRole.ASSISTANT, text = "Answer $n: the ticket is single-use, so mint one per connect."))
+        }
+        mount(rows, streaming = false)
+        rule.onNodeWithTag("scroll.edge").assertExists()
+        rule.onAllNodesWithTag("chat.reply.actions").assertCountEquals(1)
+        snap("chat-scrolled")
+    }
+
+    @Test fun mentionsAndSpeakersUseProfileNamesNeverGlyphs() {
+        val named = listOf(app.hermes.companion.model.ProfileRef("coder", "coder", "COD"), app.hermes.companion.model.ProfileRef("ops", "ops", "OPS"))
+        val rows = listOf(ChatMessage(id = "pn-1", role = MessageRole.ASSISTANT, text = "On it.", speaker = "coder"))
+        rule.mainClock.autoAdvance = false
+        rule.setContent { CompanionTheme { Box(Modifier.size(360.dp, 720.dp)) {
+            ChatScreen(rows, "", false, null, null, {}, {}, {}, {}, threadId = "s1",
+                participants = listOf(RoomParticipant("coder", "COD"), RoomParticipant("ops", "OPS")), profiles = named)
+        } } }
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithText("@coder").assertIsDisplayed()
+        rule.onNodeWithText("@ops").assertIsDisplayed()
+        rule.onNodeWithTag("chat.speaker.pn-1").assertTextEquals("coder")
+        listOf("@COD", "@OPS", "COD", "OPS").forEach { rule.onAllNodesWithText(it).assertCountEquals(0) }
+    }
+
+    @Test fun oneProfileOnTwoHostsIsToldApartByHost() {
+        val twin = listOf(RoomParticipant("coder", "COD"), RoomParticipant("coder", "COD", host = "lab"), RoomParticipant("ops", "OPS"))
+        val live = RoomRef(id = "r-2", title = "twins", participants = twin, state = "paused", pauseReason = "operator")
+        mount(emptyList(), streaming = false, participants = twin, roomRef = live)
+        // Unique names stay bare; a shared name gets its host.
+        rule.onNodeWithText("@coder").assertIsDisplayed()
+        rule.onNodeWithText("@coder · lab").assertIsDisplayed()
+        rule.onNodeWithText("@ops").assertIsDisplayed()
+        rule.onAllNodesWithText("@ops · ", substring = true).assertCountEquals(0)
+        rule.onNodeWithTag("room.members").performClick(); rule.mainClock.advanceTimeBy(100)
+        rule.onNodeWithText("coder · lab").assertIsDisplayed()
+        rule.onNodeWithTag("room.participant.coder@lab").assertHasClickAction()
+            .assert(androidx.compose.ui.test.SemanticsMatcher("mention label") {
+                it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Mention coder · lab"
+            })
+        snap("06-room-twins")
     }
 
     @Test
@@ -476,7 +554,11 @@ class ChatScreenRenderTest {
             }
             val out = bmp ?: error("decor view not laid out")
             val dir = File("build/reports/chat-render").apply { mkdirs() }
-            File(dir, "$name.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val config = rule.activity.resources.configuration
+            val night = config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val file = name + (if (night && "dark" !in name) "-dark" else "") +
+                (if (config.fontScale != 1f && "fs" !in name) "-fs${(config.fontScale * 100).toInt()}" else "")
+            File(dir, "$file.png").outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
             if (name == "01-idle") {
                 val dark = rule.activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
                 val goldenName = "conversation-${if (dark) "dark" else "light"}"
@@ -502,7 +584,9 @@ class ChatScreenRenderTest {
         rule.onNodeWithTag("chat.user").assertIsDisplayed()
         rule.onNodeWithTag("chat.assistant").assertIsDisplayed()
         rule.onNodeWithTag("chat.tool").assertIsDisplayed()
-        rule.onNodeWithText("You").assertIsDisplayed()
+        // The operator's bubble needs no label; the bot's run opens with its name.
+        rule.onAllNodesWithText("You").assertCountEquals(0)
+        rule.onNodeWithContentDescription("You").assertExists()
         rule.onNodeWithText("Research").assertIsDisplayed()
         rule.onAllNodesWithTag("chat.cursor").assertCountEquals(0)
         rule.onAllNodesWithTag("chat.pending").assertCountEquals(0)

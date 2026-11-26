@@ -563,6 +563,7 @@ fun CompanionShell(
                         onSessionControls()
                     }
                 },
+                reasoningLabel = reasoningChipLabel(state),
                 onOpenReasoningPicker = {
                     if (app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId)) {
                         composerSection = app.hermes.companion.settings.ComposerSettingsSection.REASONING

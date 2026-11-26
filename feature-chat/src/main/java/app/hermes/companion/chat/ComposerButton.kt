@@ -2,11 +2,11 @@ package app.hermes.companion.chat
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,11 +28,13 @@ import app.hermes.companion.design.LocalCompanionTokens
 import app.hermes.companion.design.BrandSignature
 import app.hermes.companion.design.StudioSymbol
 import app.hermes.companion.design.CompanionColor
-import app.hermes.companion.design.CompanionSpace
 
 internal enum class ComposerIcon { MICROPHONE, SEND, STEER, STOP, SETTINGS, REASONING, SPEAKER, COPY, ADD, COMMANDS, CODE, LIST, EXPAND, REGENERATE, MORE }
 
-/** Fixed touch targets keep the message field wide and independent of action labels. */
+/**
+ * Fixed 48 dp targets keep the message field wide. A filled action draws a 40 dp circle inside
+ * the target; an unfilled one is a plain icon. Composer buttons never carry an outline.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ComposerButton(
@@ -41,25 +43,25 @@ internal fun ComposerButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
-    foreground: Color = CompanionColor.Signal,
+    foreground: Color = CompanionColor.TextDim,
     background: Color = Color.Transparent,
-    border: Color = CompanionColor.LineStrong,
+    /** Fill while disabled; transparent buttons stay transparent so they read as plain icons. */
+    disabledBackground: Color = if (background == Color.Transparent) Color.Transparent else CompanionColor.VoidSurface,
     content: @Composable (Color) -> Unit,
 ) {
     val tint = if (enabled) foreground else CompanionColor.TextMute
-    val shape = LocalCompanionTokens.current.shapes.shape(8.dp)
+    val fill = if (enabled) background else disabledBackground
     Box(
         Modifier.size(48.dp)
             .testTag(tag)
-            .clip(shape)
-            .background(if (enabled) background else CompanionColor.VoidElevated)
-            .border(1.dp, if (enabled) border else CompanionColor.LineStrong, shape)
-
+            .clip(CircleShape)
             .combinedClickable(enabled = enabled, role = Role.Button, onClick = onClick, onLongClick = onLongClick,
                 onLongClickLabel = if (onLongClick != null) "Start voice conversation" else null)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { content(tint) }
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) { content(tint) }
+    }
 }
 
 @Composable

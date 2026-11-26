@@ -23,7 +23,7 @@ See the [complete generic HTTP API](../docs/protocol/hands-http-api.md) for clie
    certificate's SHA256 fingerprint with the value displayed locally on the
    phone. Verify that pin during TLS setup **before sending HTTP headers or
    credentials**.
-2. While **Pair remote agent** is open, send `POST /v1/pair` with
+2. While **Pair an agent** is open, send `POST /v1/pair` with
    `{code,client_name}`. The code is eight ASCII digits and the client label is
    1–80 characters. The operator approves that named client on the phone.
 3. Keep the returned token private and send it in
@@ -45,8 +45,8 @@ not require ADB or a gateway. Both devices must already be reachable on
 the same LAN or Tailscale network. Plain HTTP is rejected for every remote
 address, including Tailscale addresses.
 
-1. Open Hands and use **Start service**. In **LAN / Tailscale**, enable the
-   remote connection and use **Pair remote agent**. Copy the HTTPS endpoint and
+1. Open Hands and use **Start service**. On **Clients**, turn on **Remote access**
+   and use **Pair an agent**. Copy the HTTPS endpoint and
    SHA256 certificate fingerprint displayed on the phone. They are separate
    fields; no pairing URI or QR parser is required.
 2. Prepare a private directory outside source repositories. Its parent must be
@@ -136,8 +136,8 @@ adb shell pm grant app.hermes.hands android.permission.WRITE_SECURE_SETTINGS
 2. Use **Start service**, then **Local connection → Create local token** and copy the token to a private
    file on the host. Keep this file outside the source repository and restrict it to its owner
    (`chmod 600 /absolute/path/to/hands-token`). **Create local token** adds a new
-   client credential; existing credentials remain valid. Revoke a named client
-   individually to remove only its access. **Revoke all clients** explicitly
+   client credential; existing credentials remain valid. Remove a named agent
+   individually (**Remove**) to remove only its access. **Remove all** explicitly
    invalidates every client, including Companion, so reconnect any clients you
    want to keep afterward.
 3. Forward a host loopback port to the phone's loopback API. With one connected
