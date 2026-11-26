@@ -111,7 +111,7 @@ class BackendStudioFixtureRenderTest {
         rule.onNodeWithText("Galaxy S22").assertIsDisplayed()
         rule.onNodeWithText("Paired · default").assertIsDisplayed()
         rule.onNodeWithText("Ready").assertIsDisplayed()
-        if (scale == 1f) rule.onNodeWithTag("backend.sample.banner").assertHeightIsEqualTo(36.dp)
+        rule.onNodeWithContentDescription("Connection: Sample").assertIsDisplayed()
         capture("device-${theme(dark)}-fs${(scale * 100).toInt()}-top")
         listOf("device.arm", "device.hands.open", "device.stream.start", "device.awake", "device.biometric").forEach {
             rule.onNodeWithTag(it).performScrollTo().assertHeightIsAtLeast(48.dp)
@@ -151,13 +151,13 @@ class BackendStudioFixtureRenderTest {
     private fun more(dark: Boolean) {
         mount(dark)
         rule.onNodeWithTag("nav.more").performClick()
-        listOf("Appearance", "Agent apps", "Hosts", "Code review", "Schedules", "Coding agents", "Agent profiles", "Settings")
+        listOf("Appearance", "Other agent apps", "Hermes hosts", "Code review", "Schedules", "Coding sessions", "Settings", "Tools", "Connections", "App")
             .forEach { rule.onNodeWithText(it).assertExists() }
         rule.onNodeWithContentDescription("Close").assertExists()
         rule.onNodeWithTag("backend.more.connections").assertExists()
         capture("more-${theme(dark)}")
         rule.onNodeWithTag("nav.review").performClick()
-        rule.onNodeWithText("No changes waiting for review.").assertIsDisplayed()
+        rule.onNodeWithText("Nothing to review").assertIsDisplayed()
     }
 
     private fun theme(dark: Boolean) = if (dark) "dark" else "light"

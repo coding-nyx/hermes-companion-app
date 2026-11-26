@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.companion.backend.AgentConnection
 import app.companion.backend.AgentRuntime
@@ -143,27 +144,29 @@ private fun SampleDeviceButton(label: String, icon: String?, primary: Boolean, t
 
 @Composable
 internal fun BackendUnavailableSurface(state: BackendWorkspaceState, connection: AgentConnection, onHermesTools: (String) -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(if (connection.runtime == AgentRuntime.HERMES) "Use Hermes’s existing Device controls for this connection. Studio does not enable phone control." else
-            "${connection.runtime.label} ${if (state.section == "Voice") "voice" else "phone control"} is not enabled by this prototype adapter. Chat access does not arm the phone.", style = CompanionType.Body)
-        if (connection.runtime == AgentRuntime.HERMES) ActionButton("Open Hermes controls", { onHermesTools(connection.endpoint) }, modifier = Modifier.fillMaxWidth())
-        Text("Your phone’s ARM switch, permissions and protected-app rules remain in control.", style = CompanionType.Caption)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        if (connection.runtime == AgentRuntime.HERMES) {
+            EmptyState("pan_tool", "Phone control is set up in Hermes",
+                "Open the full Hermes controls to pair Hands and choose what your agents can do on this phone.",
+                "Open Hermes controls", { onHermesTools(connection.endpoint) })
+            Text("You can stop control at any time from Hands.", style = CompanionType.Meta, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp))
+        } else EmptyState("pan_tool", if (state.section == "Voice") "Voice isn’t available" else "Phone control isn’t available",
+            "${connection.runtime.label} connections can chat, but can’t ${if (state.section == "Voice") "talk by voice" else "use this phone"}.", null, null)
     }
 }
 
 @Composable
 internal fun SampleWorkspaceEmptySurface(section: String, onConnections: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(when (section) {
-            "Gateways" -> "No gateways in this sample workspace."
-            "Code review" -> "No changes waiting for review."
-            "Schedules" -> "No scheduled jobs."
-            "Coding agents" -> "No coding sessions running."
-            "Agent profiles" -> "The sample bot roster includes Coder, Research, Reviewer, Designer and Ops."
-            "Settings" -> "Sample workspace settings are local to this preview. Appearance is available from More."
-            else -> "Nothing to show here yet."
-        }, style = CompanionType.Body)
-        Text("Connect your own host to use ${section.lowercase()}.", style = CompanionType.Secondary)
-        ActionButton("Connections", onConnections, modifier = Modifier.heightIn(min = 48.dp))
+    val (symbol, title) = when (section) {
+        "Hermes hosts" -> "computer" to "No hosts in the sample"
+        "Code review" -> "difference" to "Nothing to review"
+        "Schedules" -> "schedule" to "No scheduled jobs"
+        "Coding sessions" -> "terminal" to "No coding sessions"
+        "Settings" -> "settings" to "Settings stay on this phone"
+        else -> "help" to "Nothing here yet"
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        EmptyState(symbol, title, "Connect your own host to use ${section.lowercase()}.", "Connections", onConnections)
     }
 }

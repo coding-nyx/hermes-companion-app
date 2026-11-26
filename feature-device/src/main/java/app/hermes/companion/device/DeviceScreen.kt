@@ -121,7 +121,7 @@ fun DeviceScreen(
     onConnectionMode: (String) -> Unit = {},
     smsReadGranted: Boolean = false,
     smsPermissionCanRequest: Boolean = true,
-    smsPermissionMessage: String = "Allow SMS reading only if you want an armed agent to access your message history. This does not allow sending SMS.",
+    smsPermissionMessage: String = "Allow SMS reading only if you want an agent in control to read your message history. This does not allow sending SMS.",
     onRequestSmsPermission: () -> Unit = {},
     onOpenSmsSettings: () -> Unit = {},
     privateEntryActive: Boolean = false,
@@ -210,7 +210,7 @@ fun DeviceScreen(
                     Action("Open Hands", "device.hands.launch", onOpenHands)
                 }
                 if (externalHandsArmed) Action("Turn off control", "device.hands.disarm", onDisarm, ActionKind.DANGER)
-                if (externalHands) Action("Disconnect", "device.hands.disconnect", onDisconnectHands)
+                if (externalHands) Action("Disconnect", "device.hands.disconnect", onDisconnectHands, ActionKind.DANGER)
             }
         }
         ConnectionModePreference(relayHealth?.mode.orEmpty(), relayHealth?.connectionSettings == true,
@@ -239,7 +239,7 @@ fun DeviceScreen(
                     PreferenceRow("Send to", "${notifStreamOrigin ?: "Choose a Hermes host"}\n${notifStreamProfile ?: "Choose a profile"}",
                         value = "Change", onClick = { detail = "Notification destination" }, modifier = Modifier.testTag("device.stream.route"))
                     PreferenceRow("Delivery", notifStreamDelivery, modifier = Modifier.testTag("device.stream.delivery"))
-                    PreferenceRow("Approved in Hands", "${notifStreamApps.size} apps · $notifStreamContent · kept $notifStreamRetentionMinutes minutes",
+                    PreferenceRow("Approved in Hands", "${if (notifStreamApps.size == 1) "1 app" else "${notifStreamApps.size} apps"} · ${notifStreamContent.replace('_', ' ')} · kept $notifStreamRetentionMinutes minutes",
                         value = "Hands", onClick = onOpenHands, modifier = Modifier.testTag("device.stream.open"))
                     Text("Forwarded notifications wait in an inbox. They never wake an agent or add messages to a chat.", style = CompanionType.Caption)
                 }
@@ -321,26 +321,29 @@ fun DeviceScreen(
         }
     }
     if (confirmStream) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmStream = false },
+        containerColor = CompanionColor.VoidElevated, titleContentColor = CompanionColor.Text, textContentColor = CompanionColor.TextDim,
         title = { Text("Forward notifications from Hands?") },
         text = { Text("Host: ${notifStreamOrigin.orEmpty()}\nProfile: ${notifStreamProfile.orEmpty()}\nOnly notifications you approved for Companion in Hands are sent. This does not turn on phone control.") },
         confirmButton = { ActionButton("Start forwarding", { confirmStream = false; onToggleNotifStream() },
             Modifier.testTag("device.stream.confirm"), ActionKind.PRIMARY, enabled = routeReady) },
-        dismissButton = { ActionButton("Cancel", { confirmStream = false }) })
+        dismissButton = { ActionButton("Cancel", { confirmStream = false }, kind = ActionKind.TERTIARY) })
     if (confirmTranscriptStream) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmTranscriptStream = false },
+        containerColor = CompanionColor.VoidElevated, titleContentColor = CompanionColor.Text, textContentColor = CompanionColor.TextDim,
         title = { Text("Forward transcripts from Hands?") },
         text = { Text("Host: ${transcriptStreamOrigin.orEmpty()}\nProfile: ${transcriptStreamProfile.orEmpty()}\nOnly transcripts you approved for Companion in Hands are forwarded. Transcript viewing stays in Hands.") },
         confirmButton = { ActionButton("Start forwarding", { confirmTranscriptStream = false; onToggleTranscriptStream() },
             Modifier.testTag("device.transcripts.confirm"), ActionKind.PRIMARY, enabled = transcriptRouteReady) },
-        dismissButton = { ActionButton("Cancel", { confirmTranscriptStream = false }) })
+        dismissButton = { ActionButton("Cancel", { confirmTranscriptStream = false }, kind = ActionKind.TERTIARY) })
     if (confirmRevoke) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmRevoke = false },
+        containerColor = CompanionColor.VoidElevated, titleContentColor = CompanionColor.Text, textContentColor = CompanionColor.TextDim,
         title = { Text("Remove this phone's pairing?") },
         text = { Text("Hermes won't be able to reach Hands on this phone until you pair again.") },
-        confirmButton = { ActionButton("Remove pairing", { confirmRevoke = false; detail = null; onRevoke() }, Modifier.testTag("device.revoke.confirm"), ActionKind.DANGER) },
-        dismissButton = { ActionButton("Cancel", { confirmRevoke = false }) })
+        confirmButton = { ActionButton("Remove pairing", { confirmRevoke = false; detail = null; onRevoke() }, Modifier.testTag("device.revoke.confirm"), ActionKind.DANGER_CONFIRM) },
+        dismissButton = { ActionButton("Cancel", { confirmRevoke = false }, kind = ActionKind.TERTIARY) })
 }
 
 @Composable
-private fun Action(label: String, tag: String, onClick: () -> Unit, kind: ActionKind = ActionKind.GHOST) {
+private fun Action(label: String, tag: String, onClick: () -> Unit, kind: ActionKind = ActionKind.SECONDARY) {
     ActionButton(label, onClick, modifier = Modifier.testTag(tag), kind = kind)
 }
 
@@ -360,14 +363,14 @@ private fun PermissionAccessRow(label: String, purpose: String, granted: Boolean
         modifier = Modifier.testTag(tag).semantics { stateDescription = status })
 }
 
-/** "Uses Accessibility · Works on a background screen", or null when Hands has not said. */
+/** "Uses Accessibility · Works on a background screen", or null when Hands has not said. Unknown methods stay unnamed. */
 internal fun handsMethodLabel(backend: String, target: String): String? {
     val method = when (backend.lowercase()) {
-        "" -> null
+        "hybrid", "auto", "automatic" -> "Automatic control"
         "accessibility", "a11y" -> "Uses Accessibility"
         "shizuku" -> "Uses Shizuku"
         "root" -> "Uses root access"
-        else -> "Uses ${backend.replaceFirstChar { it.titlecase() }}"
+        else -> null
     }
     val screen = when (target.lowercase()) {
         "", "auto" -> null

@@ -128,9 +128,11 @@ class AppNavigationRenderTest {
             NavigationMoreSheet(CompanionState(tab = MainTab.GATEWAY, hostName = "Lab"),
                 { actions += it.name }, { actions += "settings" }, { actions += "dismiss" })
         } }
-        listOf("Code review", "Schedules", "Coding agents", "Agent profiles", "Settings").forEach {
+        listOf("Code review", "Schedules", "Coding sessions", "Hermes hosts", "Settings").forEach {
             compose.onNodeWithText(it).assertExists()
         }
+        // Profiles are picked from Bots and the agent chip; More no longer repeats them.
+        compose.onNodeWithText("Agent profiles").assertDoesNotExist()
         compose.onNodeWithTag("nav.review").performSemanticsAction(SemanticsActions.OnClick) { it() }
         assertEquals(listOf("dismiss", "REVIEW"), actions)
     }
