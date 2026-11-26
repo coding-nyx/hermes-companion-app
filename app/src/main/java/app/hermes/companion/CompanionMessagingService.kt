@@ -21,7 +21,7 @@ class CompanionMessagingService : FirebaseMessagingService() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("companion.tests", "Companion test results", NotificationManager.IMPORTANCE_LOW))
         if (manager.areNotificationsEnabled()) manager.notify(9821, NotificationCompat.Builder(this, "companion.tests")
-            .setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("Companion push test")
+            .setSmallIcon(app.hermes.companion.design.R.drawable.ic_stat_companion).setContentTitle("Companion push test")
             .setContentText("Cloud delivery received successfully.").setAutoCancel(true).build())
     }
 }

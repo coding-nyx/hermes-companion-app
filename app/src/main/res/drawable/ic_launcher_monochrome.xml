@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Companion themed icon. The same bubble with the eyes cut out (even-odd, eyes in bubble units). -->
+<!-- Companion themed icon. The same bubble with the rounded eyes cut out (even-odd), in the same units as the foreground. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <group android:scaleX="0.06" android:scaleY="0.06" android:translateX="25.2" android:translateY="84.54">
-        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
-            android:pathData="m240-240-92 92q-19 19-43.5 8.5T80-177v-623q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240Z M303-665h139v185h-139z M518-665h139v185h-139z" />
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="m240-240-92 92q-19 19-43.5 8.5T80-177v-623q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240Z M326.3-665h92.4a23.3 23.3 0 0 1 23.3 23.3v138.4a23.3 23.3 0 0 1 -23.3 23.3h-92.4a23.3 23.3 0 0 1 -23.3 -23.3v-138.4a23.3 23.3 0 0 1 23.3 -23.3Z M541.3-665h92.4a23.3 23.3 0 0 1 23.3 23.3v138.4a23.3 23.3 0 0 1 -23.3 23.3h-92.4a23.3 23.3 0 0 1 -23.3 -23.3v-138.4a23.3 23.3 0 0 1 23.3 -23.3Z" />
     </group>
 </vector>

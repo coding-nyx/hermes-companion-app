@@ -20,11 +20,14 @@ val symbolNames: List<String> = SymbolPaths.keys.toList()
 
 private val vectors = HashMap<String, ImageVector>()
 
+/** Directional symbols flip in right-to-left layouts. */
+internal val mirroredSymbols = setOf("arrow_back", "chevron_right", "send", "reply", "turn_right")
+
 /** Builds (once per name) the vector for an official SVG path on the 0 -960 960 960 viewport. */
 internal fun symbolVector(name: String): ImageVector = synchronized(vectors) {
     vectors.getOrPut(name) {
         val nodes = PathParser().parsePathString(SymbolPaths.getValue(name)).toNodes()
-        ImageVector.Builder(name, 24.dp, 24.dp, 960f, 960f)
+        ImageVector.Builder(name, 24.dp, 24.dp, 960f, 960f, autoMirror = name in mirroredSymbols)
             .addGroup(translationY = 960f)
             .addPath(nodes, pathFillType = PathFillType.NonZero, fill = SolidColor(Color.Black))
             .clearGroup()

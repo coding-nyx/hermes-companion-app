@@ -14,6 +14,10 @@ class SymbolPathsTest {
         }
     }
 
+    @Test fun directionalSymbolsMirrorInRtl() {
+        assertEquals(setOf("arrow_back", "chevron_right", "send", "reply", "turn_right"), symbolNames.filter { symbolVector(it).autoMirror }.toSet())
+    }
+
     @Test fun onlyTheThreeDeliberateFilledVariantsExist() {
         assertEquals(listOf("mic_filled", "error_filled", "check_circle_filled"), symbolNames.filter { it.endsWith("_filled") })
     }

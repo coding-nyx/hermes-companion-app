@@ -32,7 +32,7 @@ object WakeNotifier {
      * layer drawn in a 108dp viewport, so the glyph renders inset at 24dp — a purpose-drawn
      * notification asset is a design follow-up, not a code one.
      */
-    private val SMALL_ICON = R.drawable.ic_launcher_monochrome
+    private val SMALL_ICON = app.hermes.companion.design.R.drawable.ic_stat_companion
 
     /** Per-host set of live thread ids, so the group summary can count what is actually showing. */
     private val live = mutableMapOf<String, MutableSet<Int>>()

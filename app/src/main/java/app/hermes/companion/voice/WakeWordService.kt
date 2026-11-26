@@ -57,7 +57,7 @@ class WakeWordService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle("Listening for “Hermes”")
             .setContentText("Say “Hermes” to start talking")
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(app.hermes.companion.design.R.drawable.ic_stat_companion)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .build()
