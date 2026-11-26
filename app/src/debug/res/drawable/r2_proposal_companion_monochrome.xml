@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R2 proposal: Companion themed icon. The same bubble with the eyes cut out (even-odd, eyes in bubble units). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.065" android:scaleY="0.065" android:translateX="22.8" android:translateY="87.2">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+            android:pathData="m240-240-92 92q-19 19-43.5 8.5T80-177v-623q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240Z M303-665h139v185h-139z M518-665h139v185h-139z" />
+    </group>
+</vector>

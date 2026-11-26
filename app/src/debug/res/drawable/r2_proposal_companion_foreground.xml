@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- R2 proposal: Companion. A bold ink chat bubble (Material Symbols Rounded chat_bubble, FILL 1, Apache-2.0)
+     with two accent eyes: "a chat with your bot". Glyph spans x 28-80, y 30-81 of the 108 canvas (inside the 66 dp safe zone). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.065" android:scaleY="0.065" android:translateX="22.8" android:translateY="87.2">
+        <path android:fillColor="#161514" android:pathData="m240-240-92 92q-19 19-43.5 8.5T80-177v-623q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240Z" />
+    </group>
+    <path android:fillColor="#F59A52" android:pathData="M44,44h6a1.5,1.5 0 0,1 1.5,1.5v9a1.5,1.5 0 0,1 -1.5,1.5h-6a1.5,1.5 0 0,1 -1.5,-1.5v-9a1.5,1.5 0 0,1 1.5,-1.5z" />
+    <path android:fillColor="#F59A52" android:pathData="M58,44h6a1.5,1.5 0 0,1 1.5,1.5v9a1.5,1.5 0 0,1 -1.5,1.5h-6a1.5,1.5 0 0,1 -1.5,-1.5v-9a1.5,1.5 0 0,1 1.5,-1.5z" />
+</vector>
