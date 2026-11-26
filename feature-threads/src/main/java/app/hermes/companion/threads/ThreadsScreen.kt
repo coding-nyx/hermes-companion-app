@@ -44,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -266,7 +268,7 @@ fun ThreadsScreen(
                     } else Text("No matching conversations",
                         style = CompanionType.Caption, modifier = Modifier.padding(24.dp).testTag("threads.nomatch"))
                 }
-                rail.forEach { item ->
+                rail.forEachIndexed { index, item ->
                     when (item) {
                         is RailItem.Group -> item(key = "group:${item.label}") {
                             GroupHeader(item.label)
@@ -278,6 +280,8 @@ fun ThreadsScreen(
                                 stamp = item.stamp,
                                 onOpen = onOpen,
                                 onDeleteRequest = onDeleteRequest,
+                                // A hairline only between rows: never above the first row or right under a group label.
+                                divider = rail.getOrNull(index - 1) is RailItem.Thread,
                             )
                         }
                     }
@@ -446,8 +450,10 @@ private fun ThreadRow(
     stamp: String,
     onOpen: (SessionRef) -> Unit,
     onDeleteRequest: (SessionRef) -> Unit,
+    divider: Boolean = true,
 ) {
     val largeText = LocalDensity.current.fontScale >= 1.3f
+    val line = CompanionColor.Line
     val unread = session.unread || session.unreadCount > 0
     val count = session.unreadCount.takeIf { it > 0 } ?: 1
     val meta = buildList {
@@ -459,6 +465,7 @@ private fun ThreadRow(
     val preview = app.hermes.companion.domain.MessagePreview.plain(session.preview)
     var optionsOpen by remember(session.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp)
+        .drawBehind { if (divider) drawLine(line, Offset(72.dp.toPx(), 0f), Offset(size.width, 0f), 1.dp.toPx()) }
         .combinedClickable(role = Role.Button, onClick = { onOpen(session) },
             onLongClickLabel = "Request conversation deletion", onLongClick = { onDeleteRequest(session) })
         .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Md)
@@ -496,7 +503,6 @@ private fun ThreadRow(
             }
         }
     }
-    Hairline()
 }
 
 @Composable
