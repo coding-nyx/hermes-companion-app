@@ -52,11 +52,11 @@ Every content/container pair is ≥ 4.5:1. No tint is orange, so none competes w
 fun identityIndex(id: String): Int {
     var h = 0x811C9DC5.toInt()                 // FNV-1a 32-bit
     for (b in id.encodeToByteArray()) { h = (h xor (b.toInt() and 0xFF)) * 0x01000193 }
-    return Math.floorMod(h, 8)
+    return Math.floorMod(h, 7)   // bots use 0–6
 }
 ```
 
-Groups and rooms always use tint 7 (Stone) with the `groups` symbol. Hands clients use the same rule on the client id.
+Groups and rooms always use tint 7 (Stone), which no bot can get, with the `groups` symbol. Hands clients use the same rule on the client id.
 
 **Rule:** identity tints appear only inside avatars (and the room avatar stack). They never colour text, buttons or rows.
 

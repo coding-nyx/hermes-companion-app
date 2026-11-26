@@ -40,12 +40,13 @@ const val IdentityGroupTint = IdentityTintCount - 1
 
 /**
  * Stable tint index for a bot or client id (FNV-1a 32-bit). Hash the id, never the display
- * name, so a rename keeps its colour across devices.
+ * name, so a rename keeps its colour across devices. Bots use tints 0–6; [IdentityGroupTint]
+ * (stone) is reserved for groups and rooms so a bot never reads as a group.
  */
 fun identityIndex(id: String): Int {
     var h = 0x811C9DC5.toInt()
     for (b in id.encodeToByteArray()) h = (h xor (b.toInt() and 0xFF)) * 0x01000193
-    return Math.floorMod(h, IdentityTintCount)
+    return Math.floorMod(h, IdentityGroupTint)
 }
 
 enum class LoadingIndicator { STANDARD, SIGNAL }

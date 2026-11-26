@@ -145,9 +145,9 @@ class CompanionTokensTest {
 
     @Test fun identityIndexIsStableFnv1a() {
         // Fixed ids map to fixed tints on every device and across releases.
-        assertEquals(mapOf("default" to 6, "ash" to 7, "coder" to 2, "knight" to 4, "research" to 4, "ops" to 3, "" to 5, "Ünïcode" to 3),
+        assertEquals(mapOf("default" to 0, "ash" to 4, "coder" to 2, "knight" to 2, "research" to 3, "ops" to 0, "" to 5, "Ünïcode" to 6),
             listOf("default", "ash", "coder", "knight", "research", "ops", "", "Ünïcode").associateWith(::identityIndex))
-        repeat(200) { assertTrue(identityIndex("bot-$it") in 0 until IdentityTintCount) }
+        repeat(200) { assertTrue(identityIndex("bot-$it") in 0 until IdentityGroupTint) }
     }
 
     @Test fun avatarInitialUsesTheFirstGrapheme() {
