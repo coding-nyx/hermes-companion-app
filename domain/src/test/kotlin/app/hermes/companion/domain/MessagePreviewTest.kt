@@ -39,4 +39,18 @@ class MessagePreviewTest {
         assertEquals("", MessagePreview.rosterLine("  \n "))
         assertEquals("Answer", MessagePreview.rosterLine("<think>a\nb</think>\nAnswer"))
     }
+
+    @Test fun anAddressAloneIsOrdinaryProse() {
+        assertEquals("Email me at priya@example.com when the build is green.", MessagePreview.rosterLine("Email me at priya@example.com when the build is green."))
+        assertEquals("Sent the invite to ops@lab.example and Nyx.", MessagePreview.rosterLine("Sent the **invite** to ops@lab.example and Nyx."))
+        assertEquals("Reply from bot@hermes.local: deploy finished", MessagePreview.rosterLine("Reply from `bot@hermes.local`: deploy finished\nDetails follow."))
+        // With a separator, an address still marks a status dump.
+        assertEquals("Personal…", MessagePreview.rosterLine("Personal · me@example.com"))
+    }
+
+    @Test fun truncationNeverSplitsAnEmoji() {
+        val line = MessagePreview.rosterLine("a".repeat(8) + "😀" + "b".repeat(20), limit = 10)
+        assertEquals("a".repeat(8) + "…", line)
+        assertEquals(false, line.any(Character::isSurrogate))
+    }
 }
