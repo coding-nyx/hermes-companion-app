@@ -210,8 +210,8 @@ origins, redirects, duplicate headers, oversized requests and chunked bodies are
 rejected. The API has bounded worker and socket lifetimes.
 
 Creating another MCP token adds a client credential; it does not revoke existing
-ones. **Revoke** removes one client and stops its active control. **Revoke all
-clients** invalidates every client,
+ones. **Remove** removes one agent and stops its active control. **Remove
+all** (after a confirmation) invalidates every client,
 including Companion's connection token. Those clients must reconnect afterward.
 
 - `GET /v1/status` returns `{ok:true,result:{...}}`.

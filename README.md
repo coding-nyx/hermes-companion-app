@@ -64,11 +64,11 @@ Mobile control is executed by the standalone **Hands** application (`app.hermes.
 
 3. **Pairing with an Agent & Always-On Host**:
    - Open Hands on the phone and tap **Start service** (LAN / Tailscale encrypted access starts automatically by default on port `8766`).
-   - Optionally enable **Always-on host** on the **Control** tab and tap **Allow unrestricted battery** so Android/OEM sleep policies do not stop Hands, and so `HandsHostService` recovers cleanly across reboots and app updates (never auto-arming screen control).
-   - Go to **Clients**, then tap **Pair remote agent**.
-   - Tap **Share to agent** (or **Copy instruction**) to share the connection payload (endpoint, SHA-256 TLS fingerprint, and 8-digit one-time code) with your agent.
-   - When the agent sends `POST /v1/pair`, the phone displays an explicit in-app confirmation modal (*"Allow [Agent] to connect? Request from [IP]"*).
-   - Tap **Approve agent** to grant the agent its revocable bearer token and full tool access.
+   - Optionally turn on **Always on** on the **Control** tab and tap **Allow** next to the battery notice so Android/OEM sleep policies do not stop Hands, and so `HandsHostService` recovers cleanly across reboots and app updates (never auto-arming screen control).
+   - Go to **Clients**, then tap **Pair an agent**.
+   - Tap **Share with agent** (or **Copy**) to share the connection payload (endpoint, SHA-256 TLS fingerprint, and 8-digit one-time code) with your agent.
+   - When the agent sends `POST /v1/pair`, the phone displays an explicit in-app confirmation (*"Allow [Agent] to connect? From [IP]"*).
+   - Tap **Allow** to grant the agent its revocable bearer token and full tool access.
 
 4. **Standalone `:hands-recorder` module (currently disabled)**:
    - On-device audio/call recording and Sherpa-ONNX offline transcription live in the standalone [`hands-recorder`](hands-recorder/README.md) library module (`settings.gradle.kts`). It is currently detached from `:hands-app` compilation and disabled (`device.recorder.*` returns `recorder_disabled`) while Hands stays focused on lightweight core device control (`~32 MB` debug APK).
