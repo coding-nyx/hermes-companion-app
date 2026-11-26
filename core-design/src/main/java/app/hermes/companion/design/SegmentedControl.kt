@@ -30,7 +30,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.collectionItemInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,8 +62,14 @@ fun SegmentedControl(
     val segment = RoundedCornerShape(9.dp)
     val large = LocalDensity.current.fontScale >= 1.3f
     val stacked = large && stackAtLargeText
+    // Tabs announce their place ("tab 2 of 4"): the track is a one-row collection of its options.
+    val tabs = role == Role.Tab
     val base = modifier.fillMaxWidth().clip(track).background(palette.surfaceMuted).padding(4.dp)
-        .selectableGroup().testTag("segmented")
+        .selectableGroup()
+        .then(if (tabs) Modifier.semantics {
+            collectionInfo = if (stacked) CollectionInfo(options.size, 1) else CollectionInfo(1, options.size)
+        } else Modifier)
+        .testTag("segmented")
     @Composable
     fun Label(text: String, on: Boolean, modifier: Modifier) = Text(text, modifier = modifier,
         style = CompanionType.Label.copy(color = if (on) palette.textPrimary else palette.textSecondary,
@@ -71,6 +82,9 @@ fun SegmentedControl(
         .clip(segment)
         .then(if (on) Modifier.background(palette.surface).border(1.dp, palette.border, segment) else Modifier)
         .selectable(selected = on, role = role, onClick = { onSelect(index) })
+        .then(if (tabs) Modifier.semantics {
+            collectionItemInfo = if (stacked) CollectionItemInfo(index, 1, 0, 1) else CollectionItemInfo(0, 1, index, 1)
+        } else Modifier)
         .testTag("segmented.$index")
 
     if (stacked) {
@@ -98,7 +112,11 @@ fun SegmentedControl(
         Row(base.onSizeChanged { viewport = it.width }.horizontalScroll(scroll)) {
             options.forEachIndexed { index, text ->
                 val on = index == selected
-                Box(Modifier.onGloballyPositioned { val x = it.positionInParent().x.toInt(); spans[index] = x..(x + it.size.width) }
+                Box(Modifier.onGloballyPositioned {
+                    val x = it.positionInParent().x.toInt()
+                    val range = x..(x + it.size.width)
+                    if (spans[index] != range) spans[index] = range  // write only on change: no recomposition per frame
+                }
                     .option(index, on).padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center) {
                     Label(text, on, Modifier)
