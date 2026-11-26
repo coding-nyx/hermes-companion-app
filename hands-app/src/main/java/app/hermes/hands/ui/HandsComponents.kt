@@ -5,6 +5,8 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -159,7 +161,10 @@ fun NoticeRow(text: String, actionLabel: String, onAction: () -> Unit, actionMod
     }
 }
 
-/** A selectable mono value (address, fingerprint) with a trailing copy button. */
+/**
+ * A selectable mono value with a trailing copy button. Addresses stay on one line and scroll
+ * sideways rather than breaking mid-number; grouped values ([singleLine] false) wrap at spaces.
+ */
 @Composable
 fun CopyableValue(
     value: String,
@@ -167,10 +172,15 @@ fun CopyableValue(
     modifier: Modifier = Modifier,
     style: TextStyle = CompanionType.Mono,
     onCopy: (() -> Unit)? = null,
+    singleLine: Boolean = true,
 ) {
     val context = LocalContext.current
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        SelectionContainer(Modifier.weight(1f).padding(vertical = 4.dp)) { Text(value, style = style) }
+        // The weighted box owns the width, so a long address scrolls inside it and the copy button stays put.
+        Box(Modifier.weight(1f).padding(vertical = 4.dp)
+            .then(if (singleLine) Modifier.horizontalScroll(rememberScrollState()) else Modifier)) {
+            SelectionContainer { Text(value, style = style, maxLines = if (singleLine) 1 else Int.MAX_VALUE, softWrap = !singleLine) }
+        }
         IconButton(
             onClick = {
                 if (onCopy != null) onCopy()

@@ -503,6 +503,8 @@ fun HandsScreen(
                 selected = tab,
                 onSelect = { tab = it },
                 role = Role.Tab,
+                // Navigation never stacks: at large text it stays one row that scrolls sideways.
+                stackAtLargeText = false,
             )
         }
         TopScrollEdge(scroll.value > 0, Modifier.padding(top = 4.dp))
@@ -713,7 +715,7 @@ private fun ClientsTab(
                 Spacer(Modifier.height(8.dp))
                 Text("Phone fingerprint", style = CompanionType.Meta)
                 CopyableValue(remote.fingerprint.chunked(4).joinToString(" "), "Copy fingerprint",
-                    style = CompanionType.MonoSmall, onCopy = onCopyFingerprint)
+                    style = CompanionType.MonoSmall, onCopy = onCopyFingerprint, singleLine = false)
             }
         }
     }
@@ -937,7 +939,8 @@ fun RemotePairingPanel(
                     remote.endpoints.forEach { CopyableValue(it, "Copy address", style = CompanionType.MonoSmall) }
                     Spacer(Modifier.height(6.dp))
                     Text("Check this phone's fingerprint before sending the code", style = CompanionType.Meta)
-                    CopyableValue(remote.fingerprint.chunked(4).joinToString(" "), "Copy fingerprint", style = CompanionType.MonoSmall)
+                    CopyableValue(remote.fingerprint.chunked(4).joinToString(" "), "Copy fingerprint", style = CompanionType.MonoSmall,
+                        singleLine = false)
                 }
             }
             Text("Pairing closes when this sheet closes.", style = CompanionType.Meta)

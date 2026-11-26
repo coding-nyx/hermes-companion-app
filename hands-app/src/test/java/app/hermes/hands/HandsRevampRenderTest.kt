@@ -86,6 +86,43 @@ class HandsRevampRenderTest {
     @Test @Config(qualifiers = "w320dp-h720dp-xhdpi") fun clientsLargeLight() {
         RuntimeEnvironment.setFontScale(1.5f); show(ready, 1, clients, remoteOn); capture("clients-large15-light")
     }
+    @Test @Config(qualifiers = "w320dp-h720dp-xhdpi") fun controlSetupRowsLarge15Light() {
+        RuntimeEnvironment.setFontScale(1.5f); show(ready)
+        rule.onNodeWithText("Floating preview").performScrollTo(); capture("control-setup-large15-light")
+    }
+    @Test @Config(qualifiers = "w320dp-h720dp-night-xhdpi") fun controlSetupRowsLarge20Dark() {
+        RuntimeEnvironment.setFontScale(2f); show(ready)
+        rule.onNodeWithText("Floating preview").performScrollTo(); capture("control-setup-large20-dark")
+    }
+    @Test @Config(qualifiers = "w320dp-h720dp-night-xhdpi") fun clientsRemoteOnLarge20Dark() {
+        RuntimeEnvironment.setFontScale(2f); show(ready, 1, clients, remoteOn)
+        rule.onNodeWithText("Addresses").performScrollTo(); capture("clients-on-large20-dark")
+        rule.onNodeWithText("Local address").performScrollTo(); capture("clients-local-large20-dark")
+        rule.onNodeWithText("Approved agents").performScrollTo(); capture("clients-agents-large20-dark")
+    }
+    @Test @Config(qualifiers = "w320dp-h720dp-xhdpi") fun alertsLarge20Light() {
+        RuntimeEnvironment.setFontScale(2f)
+        show(ready, 3, sharing = HandsNotificationState(enabled = true, packages = setOf("app.synthetic.mail"), content = "title"))
+        rule.onTab("Alerts").assertIsDisplayed().assertIsSelected()
+        capture("alerts-large20-light")
+        rule.onNodeWithText("Notification access").performScrollTo(); capture("alerts-large20-light-bottom")
+    }
+    @Test @Config(qualifiers = "w320dp-h720dp-night-xhdpi") fun tabsStayOneRowAtLargeText() {
+        RuntimeEnvironment.setFontScale(2f); show(ready, 2)
+        // Unclipped positions: a tab scrolled sideways out of view still sits on the same row.
+        val control = rule.onTab("Control").fetchSemanticsNode().positionInRoot
+        val access = rule.onTab("Access").fetchSemanticsNode().positionInRoot
+        org.junit.Assert.assertEquals("Tabs share one row at large text", control.y, access.y, 1f)
+        rule.onTab("Access").assertIsDisplayed().assertIsSelected().assertHeightIsAtLeast(48.dp)
+        capture("tabs-access-large20-dark")
+    }
+    @Test @Config(qualifiers = "w320dp-h720dp-xhdpi") fun pairingAddressesLarge20Light() {
+        RuntimeEnvironment.setFontScale(2f)
+        rule.setContent { CompanionTheme {
+            RemotePairingPanel(PairingState(open = true, code = "12345678", expiresInSeconds = 117), remoteOn, {}, {}, {})
+        } }
+        rule.onNodeWithText("Addresses").performScrollTo(); capture("pairing-addresses-large20-light")
+    }
     @Test fun alertsOffLight() { show(ready, 3); capture("alerts-off-light") }
     @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun alertsOnDark() {
         show(ready, 3, sharing = HandsNotificationState(enabled = true, clientId = "c-research-9f2a",
