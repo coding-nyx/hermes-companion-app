@@ -130,15 +130,17 @@ fun ConnectScreen(
                     Spacer(Modifier.height(8.dp))
                     Text("Chat with your agents from this phone.", style = CompanionType.Body, color = CompanionColor.TextDim)
                     Spacer(Modifier.height(if (largeText) 12.dp else 20.dp))
-                } else Spacer(Modifier.height(12.dp))
-                HostRuntimePicker(onBackendConnections)
+                    HostRuntimePicker(onBackendConnections)
+                }
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = CompanionSpace.Page).padding(top = 8.dp, bottom = if (largeText) 12.dp else 24.dp)
                 .testTag("connect.form"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                // Compact screens scroll the title with the form; the picker follows it in the same order as the full header.
                 if (compactHeader) {
                     Text("Connect to your Hermes", style = CompanionType.Display, modifier = Modifier.semantics { heading() })
                     Text("Chat with your agents from this phone.", style = CompanionType.Body, color = CompanionColor.TextDim)
+                    HostRuntimePicker(onBackendConnections)
                 }
                 if (gateways.isNotEmpty()) GatewayRail(origin, gateways, onSelectGateway, onForgetGateway)
                 ConnectField(label = "Hermes address", value = origin, onValueChange = handleOriginInput,

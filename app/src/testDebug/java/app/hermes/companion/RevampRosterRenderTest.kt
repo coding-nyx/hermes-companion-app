@@ -106,6 +106,9 @@ class RevampRosterRenderTest {
     @Test fun connectWhileConnecting() = listOf(false to 1f, true to 1f, false to 2f).forEach { (dark, scale) ->
         show(dark, scale) { ConnectionSetup(BackendWorkspaceState(visible = true, connecting = true, endpoint = "https://lab.example"), coordinator, {}) }
         rule.onNodeWithTag("backend.connect").assertIsNotEnabled().assertTextContains("Connecting…")
+        val title = rule.onNodeWithText("Connect to your Hermes").fetchSemanticsNode().boundsInRoot
+        val picker = rule.onNodeWithTag("backend.kind.HERMES").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue("Title precedes the picker at ${scale}x", title.bottom <= picker.top)
         capture("connect-connecting-${suffix(dark, scale)}")
     }
 
