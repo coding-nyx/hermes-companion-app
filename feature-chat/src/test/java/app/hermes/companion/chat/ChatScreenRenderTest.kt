@@ -33,6 +33,9 @@ import app.hermes.companion.model.MessageRole
 import app.hermes.companion.model.MessageDelivery
 import app.hermes.companion.model.RoomRef
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.semantics.getOrNull
 import app.hermes.companion.model.RoomParticipant
 import androidx.compose.ui.test.onAllNodesWithText
 import java.io.File
@@ -485,6 +488,24 @@ class ChatScreenRenderTest {
         listOf("@COD", "@OPS", "COD", "OPS").forEach { rule.onAllNodesWithText(it).assertCountEquals(0) }
     }
 
+    @Test fun oneProfileOnTwoHostsIsToldApartByHost() {
+        val twin = listOf(RoomParticipant("coder", "COD"), RoomParticipant("coder", "COD", host = "lab"), RoomParticipant("ops", "OPS"))
+        val live = RoomRef(id = "r-2", title = "twins", participants = twin, state = "paused", pauseReason = "operator")
+        mount(emptyList(), streaming = false, participants = twin, roomRef = live)
+        // Unique names stay bare; a shared name gets its host.
+        rule.onNodeWithText("@coder").assertIsDisplayed()
+        rule.onNodeWithText("@coder · lab").assertIsDisplayed()
+        rule.onNodeWithText("@ops").assertIsDisplayed()
+        rule.onAllNodesWithText("@ops · ", substring = true).assertCountEquals(0)
+        rule.onNodeWithTag("room.members").performClick(); rule.mainClock.advanceTimeBy(100)
+        rule.onNodeWithText("coder · lab").assertIsDisplayed()
+        rule.onNodeWithTag("room.participant.coder@lab").assertHasClickAction()
+            .assert(androidx.compose.ui.test.SemanticsMatcher("mention label") {
+                it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Mention coder · lab"
+            })
+        snap("06-room-twins")
+    }
+
     @Test
     fun roomWaitingShowsSpeakerPending() {
         val rows = listOf(ChatMessage(id = "rm-1", role = MessageRole.USER, text = "@COD status?"))
@@ -565,6 +586,7 @@ class ChatScreenRenderTest {
         rule.onNodeWithTag("chat.tool").assertIsDisplayed()
         // The operator's bubble needs no label; the bot's run opens with its name.
         rule.onAllNodesWithText("You").assertCountEquals(0)
+        rule.onNodeWithContentDescription("You").assertExists()
         rule.onNodeWithText("Research").assertIsDisplayed()
         rule.onAllNodesWithTag("chat.cursor").assertCountEquals(0)
         rule.onAllNodesWithTag("chat.pending").assertCountEquals(0)

@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
@@ -1205,7 +1207,7 @@ private fun ChatScrollTrack(listState: LazyListState, modifier: Modifier = Modif
  * remove), `+` to add, the floor status in words, one action (Pause while live, Continue when not)
  * and an overflow with Stop, Summarize, the pinned summary and Rename.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun RoomBar(
     room: RoomRef,
@@ -1229,7 +1231,10 @@ private fun RoomBar(
     var removeTarget by remember(room.id) { mutableStateOf<String?>(null) }
     var overflow by remember(room.id) { mutableStateOf(false) }
     val live = streaming || room.state == "running"
-    val name: (String) -> String = { Rooms.displayName(it, room.participants, profiles) }
+    val name: (String) -> String = { id ->
+        room.participants.firstOrNull { it.id == id || it.profile == id }?.let { participantName(it, room.participants, profiles) }
+            ?: Rooms.displayName(id, room.participants, profiles).substringBefore(" · ")
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1289,26 +1294,22 @@ private fun RoomBar(
         if (members) {
             Column(Modifier.fillMaxWidth().padding(end = CompanionSpace.Md, bottom = CompanionSpace.Xs).testTag("room.member.list")) {
                 room.participants.forEach { p ->
-                    val notes = listOfNotNull(p.host, "has the phone".takeIf { room.hands == p.id }, "moderator".takeIf { room.moderator == p.id },
+                    val notes = listOfNotNull(p.host?.takeIf { !name(p.id).endsWith(" · $it") }, "has the phone".takeIf { room.hands == p.id }, "moderator".takeIf { room.moderator == p.id },
                         "speaking".takeIf { room.speaking == p.id || room.speaking == p.profile })
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .testTag("room.participant.${p.id}")
-                            .pointerInput(p.id) {
-                                detectTapGestures(
-                                    onTap = { onMention(p.id) },
-                                    onLongPress = { removeTarget = p.id },
-                                )
-                            }
-                            .semantics { contentDescription = "Mention ${name(p.id)}" },
+                            .combinedClickable(role = Role.Button, onClickLabel = "Mention ${name(p.id)}",
+                                onLongClickLabel = "Remove ${name(p.id)}", onLongClick = { removeTarget = p.id },
+                                onClick = { onMention(p.id) }),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         IdentityAvatar(p.id, participantName(p, room.participants, profiles), size = 24.dp)
                         Column(Modifier.weight(1f)) {
-                            Text(name(p.id).substringBefore(" · "), style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(name(p.id), style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = CompanionType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         ActionButton("Remove", { removeTarget = p.id }, kind = ActionKind.TERTIARY)
@@ -1371,13 +1372,20 @@ private fun RoomBar(
     }
 }
 
-/** A participant's display name as stored (profile displayName, else its id), never its glyph. */
-internal fun participantName(p: RoomParticipant, participants: List<RoomParticipant>, profiles: List<ProfileRef>): String =
-    Rooms.displayName(p.id, participants, profiles).substringBefore(" · ")
+/**
+ * A participant's display name as stored (profile displayName, else its id), never its glyph.
+ * When two participants share that name (one profile on two hosts), the host tells them apart.
+ */
+internal fun participantName(p: RoomParticipant, participants: List<RoomParticipant>, profiles: List<ProfileRef>): String {
+    fun base(of: RoomParticipant) = Rooms.displayName(of.id, participants, profiles).substringBefore(" · ")
+    val name = base(p)
+    val shared = participants.count { base(it).equals(name, ignoreCase = true) } > 1
+    return if (shared && !p.host.isNullOrBlank()) "$name · ${p.host}" else name
+}
 
 /** The floor in words: who is replying, why it paused, or that it is quiet. */
 internal fun roomStatusLabel(room: RoomRef, live: Boolean, name: (String) -> String): String = when {
-    live -> room.speaking?.takeIf { it.isNotBlank() }?.let { "${name(it).substringBefore(" · ")} is replying…" } ?: "Live"
+    live -> room.speaking?.takeIf { it.isNotBlank() }?.let { "${name(it)} is replying…" } ?: "Live"
     room.state == "quiet" -> "Quiet"
     room.state == "paused" -> when (room.pauseReason) {
         "budget" -> "Paused · turn limit reached"
