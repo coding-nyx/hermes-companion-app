@@ -498,8 +498,8 @@ fun ChatScreen(
             ) {
                 Text(text = "To", style = CompanionType.Meta)
                 participants.forEach { p ->
-                    // Full names as stored; the three-letter glyph is a wire id and is never shown.
-                    FilterChip("@${p.profile}", selected = false, onClick = { onMention(p.id) },
+                    // The profile's name as stored ("@coder"); the three-letter glyph is a wire id and is never shown.
+                    FilterChip("@${participantName(p, participants, profiles)}", selected = false, onClick = { onMention(p.id) },
                         modifier = Modifier.testTag("chat.mention.${p.glyph}"))
                 }
             }
@@ -1245,7 +1245,7 @@ private fun RoomBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy((-8).dp),
             ) {
-                shown.forEach { p -> IdentityAvatar(p.id, p.profile, size = 24.dp, ringed = true) }
+                shown.forEach { p -> IdentityAvatar(p.id, participantName(p, room.participants, profiles), size = 24.dp, ringed = true) }
                 val more = room.participants.size - shown.size
                 if (more > 0) Text("+$more", style = CompanionType.Meta, modifier = Modifier.padding(start = 12.dp))
             }
@@ -1302,7 +1302,7 @@ private fun RoomBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        IdentityAvatar(p.id, p.profile, size = 24.dp)
+                        IdentityAvatar(p.id, participantName(p, room.participants, profiles), size = 24.dp)
                         Column(Modifier.weight(1f)) {
                             Text(name(p.id).substringBefore(" · "), style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = CompanionType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1366,6 +1366,10 @@ private fun RoomBar(
         }
     }
 }
+
+/** A participant's display name as stored (profile displayName, else its id), never its glyph. */
+internal fun participantName(p: RoomParticipant, participants: List<RoomParticipant>, profiles: List<ProfileRef>): String =
+    Rooms.displayName(p.id, participants, profiles).substringBefore(" · ")
 
 /** The floor in words: who is replying, why it paused, or that it is quiet. */
 internal fun roomStatusLabel(room: RoomRef, live: Boolean, name: (String) -> String): String = when {

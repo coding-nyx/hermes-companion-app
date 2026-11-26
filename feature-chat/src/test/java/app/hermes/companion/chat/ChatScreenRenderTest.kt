@@ -470,6 +470,21 @@ class ChatScreenRenderTest {
         snap("chat-scrolled")
     }
 
+    @Test fun mentionsAndSpeakersUseProfileNamesNeverGlyphs() {
+        val named = listOf(app.hermes.companion.model.ProfileRef("coder", "coder", "COD"), app.hermes.companion.model.ProfileRef("ops", "ops", "OPS"))
+        val rows = listOf(ChatMessage(id = "pn-1", role = MessageRole.ASSISTANT, text = "On it.", speaker = "coder"))
+        rule.mainClock.autoAdvance = false
+        rule.setContent { CompanionTheme { Box(Modifier.size(360.dp, 720.dp)) {
+            ChatScreen(rows, "", false, null, null, {}, {}, {}, {}, threadId = "s1",
+                participants = listOf(RoomParticipant("coder", "COD"), RoomParticipant("ops", "OPS")), profiles = named)
+        } } }
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithText("@coder").assertIsDisplayed()
+        rule.onNodeWithText("@ops").assertIsDisplayed()
+        rule.onNodeWithTag("chat.speaker.pn-1").assertTextEquals("coder")
+        listOf("@COD", "@OPS", "COD", "OPS").forEach { rule.onAllNodesWithText(it).assertCountEquals(0) }
+    }
+
     @Test
     fun roomWaitingShowsSpeakerPending() {
         val rows = listOf(ChatMessage(id = "rm-1", role = MessageRole.USER, text = "@COD status?"))
