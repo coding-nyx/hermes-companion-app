@@ -26,4 +26,18 @@ class HandsLauncherIconLayersRenderTest {
                 .outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
+
+    /** The service notification's small icon, drawn white on a dark bar at 24 dp (3x and 1x). Captures only. */
+    @Test fun writeStatusBarGlyph() {
+        val context = RuntimeEnvironment.getApplication()
+        listOf(3 to 72, 1 to 24).forEach { (scale, px) ->
+            val bar = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { it.eraseColor(android.graphics.Color.rgb(17, 17, 16)) }
+            ContextCompat.getDrawable(context, R.drawable.ic_hands)!!.mutate().apply {
+                colorFilter = android.graphics.PorterDuffColorFilter(android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+                setBounds(0, 0, px, px)
+            }.draw(Canvas(bar))
+            File("build/reports/status-bar/hands-${scale}x.png").apply { parentFile?.mkdirs() }
+                .outputStream().use { bar.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
 }
