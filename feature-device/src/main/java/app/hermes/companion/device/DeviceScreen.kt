@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -61,6 +62,8 @@ fun DeviceScreen(
     deviceProfileId: String?,
     error: String?,
     laneOpen: Boolean = false,
+    /** The agent shown in the app header; the phone's own profile row appears only when it differs. */
+    chatAgentId: String? = null,
     a11yBound: Boolean = false,
     a11yListed: Boolean? = null,
     a11yOffRequested: Boolean = false,
@@ -170,7 +173,18 @@ fun DeviceScreen(
             GroupedSection("This phone") {
                 PreferenceRow("Device name", value = deviceLabel.ifBlank { "Phone" },
                     onClick = { detail = "This phone" }, modifier = Modifier.testTag("device.identity"))
-                // The header already shows the connection and the agent; Connection type lives on Hermes hosts.
+                // The header covers the agent in a chat; the phone's own profile is shown only when it is a different one.
+                if (!deviceProfileId.isNullOrBlank() && deviceProfileId != chatAgentId)
+                    PreferenceRow("Hermes profile", value = deviceProfileId, modifier = Modifier.testTag("device.profile"))
+            }
+        }
+        // The header shows the chat connection, not this phone's device lane: say so when it drops.
+        if (phase == PairingPhase.PAIRED && !laneOpen) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("device.lane"), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Phone control is reconnecting", style = CompanionType.Body, modifier = Modifier.weight(1f)
+                    .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+                Action("Pair again", "device.lane.repair", onRepair)
             }
         }
         GroupedSection("Phone control", padded = true) {
