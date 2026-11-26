@@ -93,6 +93,15 @@ fun SettingsBottomSheet(
                         PreferenceRow("About Companion", "Version and connection", onClick = { page = "About Companion" })
                         PreferenceRow("Disconnect", "Sign out of this host on this phone", onClick = { confirmDisconnect = true }, modifier = Modifier.testTag("settings.disconnect"))
                     }
+                    // Debug builds carry the speech lab; release has no such activity, so the row never shows there.
+                    val speechLab = remember(context) {
+                        android.content.Intent().setClassName(context.packageName, "app.hermes.companion.speechlab.SpeechLabActivity")
+                            .takeIf { app.hermes.companion.BuildConfig.DEBUG && it.resolveActivity(context.packageManager) != null }
+                    }
+                    if (speechLab != null) GroupedSection("Developer") {
+                        PreferenceRow("Speech lab", "Record your voice and test on-device speech recognition",
+                            onClick = { context.startActivity(speechLab) }, modifier = Modifier.testTag("settings.speechlab"))
+                    }
                 }
                 "Speech" -> {
                     GroupedSection("Speech source") {

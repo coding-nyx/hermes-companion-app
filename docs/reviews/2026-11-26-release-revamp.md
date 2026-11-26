@@ -34,3 +34,21 @@ Safety fixes found during review: Hands no longer hides who is in control during
 - [ ] TalkBack pass on the main tabs, Hands tabs ("tab 2 of 4") and the chat composer.
 
 Follow-ups are listed in the spec, §10.
+
+## Round 2 and handoff (2026-11-26, end of session)
+
+After installing on the S22 the user reported that Companion's icons and layout were still wrong (the S22 shows the **classic shell**, which round 1 rendered too little) and that voice recognition was poor. Lab only ever transcribed with faster-whisper `base`; the user decided STT moves onto the phone (see `docs/design/on-device-stt.md`). The user approved the cream launcher pair and pull-to-refresh.
+
+| Branch | Worktree | State |
+| --- | --- | --- |
+| `builder/release-revamp` | `../hca-wt-revamp` | Integration. Round 1 + round-2 spec + STT research + Speech lab (WP-S0, debug only) merged; suites green |
+| `revamp/r2-icons` | `../hca-wt-r2i` | Symbols as weight-400 vectors (icon-font blob bug fixed), cream launcher pair. Reviewed: no blockers. Top commit `e7e0576` is an **unverified WIP** of the review fixes (status-bar silhouette, small-icon swap, RTL mirroring, provenance, one orange) — finish, test, then merge |
+| `revamp/r2-shell` | `../hca-wt-r2s` | Classic-shell fixes (no counts or ⋯, long-press, pull-to-refresh, friendly dates, Profiles/Sessions/Review/Schedules/Device). Suites green. **Review not done** (stopped) — re-run it |
+
+### Next steps, in order
+
+1. Finish the R2-ICON WIP and merge it; then re-run the R2-SHELL review, fix, and merge. Both re-recorded overlapping goldens (`chat-list-*`, `studio-header-*`, `appearance-*`, `device-*`), so re-record on the merged branch and inspect.
+2. Fix the pre-existing `:app:lintDebug` errors (release gate, spec §10).
+3. Install on the S22 (`-PhermesDeviceAbi=arm64-v8a`): check the launcher and themed icons, the classic shell in light, dark and 1.5×, and the status-bar icons.
+4. The user records the 40 Speech lab utterances (More › Settings › Developer › Speech lab; steps in `docs/design/on-device-stt-probe.md`) and exports the zip. Go/no-go for Parakeet, then WP-S1–S4.
+5. After the S22 pass, merge into `builder/companion-studio` and remove the temporary worktrees (`git worktree list`).
