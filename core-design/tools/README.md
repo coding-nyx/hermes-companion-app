@@ -11,18 +11,16 @@ are unchanged. Compose explicitly selects the variable `wght` axis at 400, 500,
 
 Material Symbols Outlined is an Apache-2.0 source dependency vendored from
 [Google's material-design-icons repository](https://github.com/google/material-design-icons).
-`material-symbols-source.json` retains each official SVG path and Git blob SHA.
-All glyphs are optical size 24, weight 300; mic, error and check-circle additionally
-include FILL=1 variants. No new icon geometry is designed here.
+`material-symbols-source.json` retains each official SVG (`upstream` path) and its Git blob
+SHA. All glyphs are optical size 24, weight 400, FILL 0; mic, error and check-circle
+additionally include FILL=1 variants. No new icon geometry is designed here.
 
-`python3 core-design/tools/build_symbols.py` packages those quadratic outlines into
-the small TrueType font `res/font/material_symbols_outlined.ttf`, without runtime
-network access or third-party Python packages. The font is intentionally named
-“Companion Material Symbols Subset” to distinguish this packaging from Google's
-complete font. It uses a contiguous private-use cmap starting at U+E000; order is
-shared with `MaterialSymbol.kt`. Glyph semantics belong to parent controls. The
+`python3 core-design/tools/build_symbols.py` writes the SVG path data into
+`src/main/java/app/hermes/companion/design/SymbolPaths.kt`, without runtime network access
+or third-party Python packages. `MaterialSymbol` draws each path as a cached `ImageVector`
+with non-zero fill, so outlined glyphs keep their hollow interiors (the earlier TrueType
+packaging drew several of them solid). Glyph semantics belong to parent controls. The
 Apache-2.0 notice ships as `assets/licenses/Apache-2.0-MaterialSymbols.txt`.
 
-The generated icon font is a shipped runtime asset, not a build cache. Its source
-and deterministic packager are retained for auditability. The robot placeholder
-is intentionally separate and unchanged.
+The launcher icons (`app/.../ic_launcher_*`, `hands-app/.../ic_hands_*`) use Material Symbols
+Rounded `chat_bubble` and `touch_app` (FILL 1) on a cream tile, under the same licence.

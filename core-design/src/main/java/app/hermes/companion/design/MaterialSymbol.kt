@@ -1,49 +1,48 @@
 package app.hermes.companion.design
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
-private val symbolFont = FontFamily(Font(R.font.material_symbols_outlined, FontWeight.Light))
-private val symbolNames = listOf(
-    "chat_bubble", "smartphone", "more_horiz", "graphic_eq", "mic", "mic_off",
-    "volume_up", "volume_off", "call_end", "groups", "done_all", "schedule", "help",
-    "error", "verified_user", "arrow_upward", "arrow_back", "settings", "close",
-    "chevron_right", "check", "add", "reply", "refresh", "search", "attach_file", "send",
-    "description", "power_settings_new", "shield", "computer", "notifications", "tune",
-    "palette", "check_circle", "warning", "mic_filled", "error_filled", "check_circle_filled",
-    "brightness_auto", "light_mode", "dark_mode", "edit", "open_in_new", "pan_tool",
-    "turn_right", "stop", "lightbulb", "content_copy", "terminal", "code", "format_list_bulleted", "open_in_full", "lock",
-    "smart_toy", "folder", "expand_more", "hub", "difference", "sms", "contacts", "call_log",
-    "bar_chart", "do_not_disturb_on",
-)
+/** Every bundled symbol name, in source order. */
+val symbolNames: List<String> = SymbolPaths.keys.toList()
 
-/** Official Material Symbols Outlined, optical size 24, weight 300, bundled Apache-2.0.
- * Parent controls own their accessible names; glyphs are never announced as private-use text.
+private val vectors = HashMap<String, ImageVector>()
+
+/** Builds (once per name) the vector for an official SVG path on the 0 -960 960 960 viewport. */
+internal fun symbolVector(name: String): ImageVector = synchronized(vectors) {
+    vectors.getOrPut(name) {
+        val nodes = PathParser().parsePathString(SymbolPaths.getValue(name)).toNodes()
+        ImageVector.Builder(name, 24.dp, 24.dp, 960f, 960f)
+            .addGroup(translationY = 960f)
+            .addPath(nodes, pathFillType = PathFillType.NonZero, fill = SolidColor(Color.Black))
+            .clearGroup()
+            .build()
+    }
+}
+
+/** Official Material Symbols Outlined, optical size 24, weight 400, bundled Apache-2.0.
+ * Drawn from vector paths (non-zero fill), so outlined glyphs keep their hollow interiors.
+ * Parent controls own their accessible names; glyphs carry no semantics.
  */
 @Composable
 fun MaterialSymbol(name: String, color: Color = CompanionColor.TextDim, modifier: Modifier = Modifier,
     filled: Boolean = false, size: Dp = 24.dp) {
-    val variant = if (filled && "${name}_filled" in symbolNames) "${name}_filled" else name
-    val index = symbolNames.indexOf(variant).let { if (it >= 0) it else symbolNames.indexOf("help") }
-    val iconSp = (size.value / androidx.compose.ui.platform.LocalDensity.current.fontScale).sp
-    Box(modifier.size(size).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
-        Text((0xE000 + index).toChar().toString(), color = color,
-            style = TextStyle(fontFamily = symbolFont, fontWeight = FontWeight.Light,
-                fontSize = iconSp, lineHeight = iconSp), maxLines = 1)
-    }
+    val variant = if (filled && "${name}_filled" in SymbolPaths) "${name}_filled" else name
+    val resolved = if (variant in SymbolPaths) variant else "help"
+    Image(rememberVectorPainter(symbolVector(resolved)), contentDescription = null,
+        modifier = modifier.size(size).clearAndSetSemantics { }, colorFilter = ColorFilter.tint(color))
 }
 
 @Composable
