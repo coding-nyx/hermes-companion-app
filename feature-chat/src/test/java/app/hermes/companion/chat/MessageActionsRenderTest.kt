@@ -12,6 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assert
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -182,6 +186,46 @@ class MessageActionsRenderTest {
         rule.mainClock.advanceTimeBy(600)
         rule.onNodeWithTag("chat.actions.copy").assertExists()
         rule.onNodeWithTag("chat.actions.regenerate").assertDoesNotExist()
+    }
+
+    @Test fun anOlderReplyCanBeReadAloudFromLongPress() {
+        val read = mutableListOf<String>()
+        rule.mainClock.autoAdvance = false
+        rule.setContent { CompanionTheme { Box(Modifier.size(360.dp, 720.dp)) {
+            ChatScreen(messages = transcript, draft = "", streaming = false, error = null, approval = null,
+                onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, threadId = "s1",
+                onReadAloud = { read += it.id }, assistantName = "Research")
+        } } }
+        rule.mainClock.advanceTimeBy(600)
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithTag("chat.read.12").assertDoesNotExist()
+        rule.onNodeWithTag("chat.body.12").performTouchInput { longClick() }
+        rule.onNodeWithTag("chat.actions.read").assertTextEquals("Read aloud").performClick()
+        assertEquals(listOf("12"), read)
+        rule.onNodeWithTag("chat.actions").assertDoesNotExist()
+    }
+
+    @Test fun stopStaysReachableWhenANewerReplyCompletesDuringPlayback() {
+        var messages by mutableStateOf(transcript.take(2))
+        val read = mutableListOf<String>()
+        rule.mainClock.autoAdvance = false
+        rule.setContent { CompanionTheme { Box(Modifier.size(360.dp, 720.dp)) {
+            ChatScreen(messages = messages, draft = "", streaming = false, error = null, approval = null,
+                onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, threadId = "s1",
+                onReadAloud = { read += it.id }, readAloudMessageId = "12", assistantName = "Research")
+        } } }
+        rule.mainClock.advanceTimeBy(600)
+        // Nothing streams here, so the clock may run freely while the newer turn lands.
+        rule.mainClock.autoAdvance = true
+        rule.runOnIdle { messages = transcript }
+        rule.waitForIdle()
+        // The newer reply gets its row, and the one still playing keeps its Stop.
+        rule.onNodeWithTag("chat.read.22").assertIsDisplayed()
+        rule.onNodeWithTag("chat.read.12").assertIsDisplayed()
+            .assert(androidx.compose.ui.test.hasContentDescription("Stop reading aloud")).performClick()
+        assertEquals(listOf("12"), read)
+        rule.onNodeWithTag("chat.body.12").performTouchInput { longClick() }
+        rule.onNodeWithTag("chat.actions.read").assertTextEquals("Stop reading aloud")
     }
 
     @Test fun selectTextShowsTheWholeMessageInASelectableSheet() {

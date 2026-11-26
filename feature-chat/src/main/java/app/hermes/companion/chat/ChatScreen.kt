@@ -373,7 +373,8 @@ fun ChatScreen(
                         }
                         MessageRole.ASSISTANT -> if (message.reasoning) ReasoningRow(message) else AssistantRow(message, onFetchMedia, onOpenMedia, participants, profiles, assistantName, onReadAloud, readAloudMessageId, readAloudAvailable,
                             onActions = { actionTarget = it }, onRegenerate = if (message.id == regenerableId) onRegenerate else null,
-                            showSpeaker = opensSpeakerRun(transcript, index), showActions = message.id == actionsId)
+                            // The playing reply keeps its row too, so Stop is never lost when a newer reply lands.
+                            showSpeaker = opensSpeakerRun(transcript, index), showActions = message.id == actionsId || message.id == readAloudMessageId)
                     }
                 }
             }
@@ -656,6 +657,9 @@ fun ChatScreen(
             onSelectText = { actionTarget = null; selectTarget = live },
             onEdit = if (live.role == MessageRole.USER && canEdit(live)) ({ actionTarget = null; onRewind?.invoke(live) }) else null,
             onRegenerate = if (live.id == regenerableId) ({ actionTarget = null; onRegenerate?.invoke() }) else null,
+            onReadAloud = if (readAloudAvailable && live.role == MessageRole.ASSISTANT && !live.streaming && !live.passed &&
+                live.text.isNotBlank()) ({ onReadAloud(live) }) else null,
+            readingAloud = live.id == readAloudMessageId,
         )
     }
     selectTarget?.let { target -> SelectTextSheet(target.text) { selectTarget = null } }
