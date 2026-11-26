@@ -138,8 +138,19 @@ class BotsScreenRenderTest {
         } }
         compose.onNodeWithTag("nav.bots").assertIsSelected()
         (1..6).forEach { compose.onNodeWithTag("bots.open.bot-$it").assertIsDisplayed() }
-        compose.onNodeWithTag("context.agent").assertIsDisplayed().assertIsNotEnabled()
+        // No profiles reported: the chip stays usable and leads to the dashboard where profiles are made.
+        compose.onNodeWithTag("context.agent").assertIsDisplayed().assertIsEnabled()
         capture("dense-shell")
+        compose.onNodeWithTag("context.agent").performClick()
+        compose.onNodeWithTag("nav.profile.empty").assertIsDisplayed()
+        compose.onNodeWithText("Open Hermes dashboard").assertIsDisplayed()
+    }
+    @Test fun filterReturnsToAllWhenGroupsDisappear() {
+        mount(); compose.onNodeWithTag("bots.filter.groups").performClick()
+        compose.onNodeWithTag("bots.open.default").assertDoesNotExist()
+        compose.runOnIdle { state = state.copy(groups = emptyList(), capabilities = null) }
+        compose.onNodeWithTag("bots.filter.all").assertDoesNotExist()
+        compose.onNodeWithTag("bots.open.default").assertIsDisplayed()
     }
     @Test fun groupsFilterKeepsGroupConversationsVisibleWithoutBotRows() {
         mount(); compose.onNodeWithTag("bots.filter.groups").performClick()

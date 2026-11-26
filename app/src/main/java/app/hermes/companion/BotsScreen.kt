@@ -125,7 +125,10 @@ fun BotsScreen(
         } else if (state.selected == null) {
             if (searchVisible) SearchField(query, { query = it }, placeholder = "Search bots and groups", modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = 4.dp).testTag("bots.search"))
             // Filters only when groups exist or can be made; counts never appear here.
-            if (state.groups.isNotEmpty() || state.capabilities?.canCreate == true)
+            val filtersShown = state.groups.isNotEmpty() || state.capabilities?.canCreate == true
+            // A hidden filter row must not leave the roster stuck on Groups or Bots.
+            LaunchedEffect(filtersShown) { if (!filtersShown) filter = "All" }
+            if (filtersShown)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf("All", "Bots", "Groups").forEach { label ->

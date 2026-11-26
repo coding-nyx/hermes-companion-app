@@ -76,7 +76,8 @@ fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,
         if(rooms) add("Rooms" to null)
         if(archived) add("Archived" to null)
     }
-    LaunchedEffect(filters.size) { if(filters.none { it.first==filter }) filter="All" }
+    val filterIds=filters.map { it.first }
+    LaunchedEffect(filterIds) { if(filter !in filterIds) filter="All" }
     val visible=state.threads.filter { thread ->
         (when(filter) { "Unread" -> thread.unreadCount>0; "Rooms" -> thread.group; "Archived" -> thread.archived; else -> !thread.archived }) &&
             "${thread.title} ${thread.preview} ${state.bots.find { bot->bot.id==thread.botId }?.name}".contains(search,true)
@@ -101,7 +102,7 @@ fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,
                         val manageable=actions!=null && !thread.group
                         val preview=MessagePreview.rosterLine(thread.preview.ifBlank {bot?.preview.orEmpty()})
                         Box {
-                            RosterRow(thread.botId.ifBlank { thread.id },thread.title,preview,thread.group,thread.timestamp,
+                            RosterRow(thread.botId.ifBlank { thread.id },thread.title,preview,thread.group,thread.timestamp,avatarName=bot?.name ?: thread.title,
                                 lead=bot?.name?.takeUnless { thread.group || it==thread.title },divider=index>0,
                                 modifier=Modifier.testTag("backend.thread.${thread.id}"),unreadCount=thread.unreadCount,onClick={onOpen(thread)},
                                 onLongClick=if(manageable) ({ menuFor=thread.id }) else null)
@@ -173,7 +174,9 @@ private fun RosterFilters(options:List<Pair<String,Int?>>,selected:String,onSele
 @Composable
 internal fun RosterRow(id:String,title:String,preview:String,group:Boolean,stamp:String,modifier:Modifier=Modifier,
     lead:String?=null,divider:Boolean=true,unreadCount:Int=0,enabled:Boolean=true,onClick:()->Unit,onLongClick:(()->Unit)?=null,
-    trailing:(@Composable ()->Unit)?=null) {
+    trailing:(@Composable ()->Unit)?=null,
+    /** Whose avatar this is: a chat row shows its bot, matching the chat header. */
+    avatarName:String=title) {
     val largeText=LocalDensity.current.fontScale>=1.3f
     val line=CompanionColor.Line
     val unread=unreadCount>0
@@ -181,9 +184,10 @@ internal fun RosterRow(id:String,title:String,preview:String,group:Boolean,stamp
         .drawBehind { if(divider) drawLine(line,Offset(72.dp.toPx(),0f),Offset(size.width,0f),1.dp.toPx()) }
         .then(if(onLongClick==null) Modifier.clickable(enabled=enabled,role=Role.Button,onClick=onClick)
             else Modifier.combinedClickable(enabled=enabled,role=Role.Button,onClick=onClick,onLongClick=onLongClick,onLongClickLabel="Chat actions"))
-        .semantics { stateDescription=if(unread) "Unread, $unreadCount new" else "Read" }
+        // Only unread is announced; "Read" on every row is noise.
+        .semantics { if(unread) stateDescription="Unread, $unreadCount new" }
         .padding(horizontal=CompanionSpace.Page,vertical=12.dp),verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        IdentityAvatar(id,title,group=group)
+        IdentityAvatar(id,avatarName,group=group)
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text(title,style=CompanionType.RowTitle.copy(fontWeight=if(unread) FontWeight.Bold else FontWeight.SemiBold),
