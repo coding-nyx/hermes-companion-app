@@ -1026,11 +1026,18 @@ private fun Header(
         state.tab == MainTab.GATEWAY -> "Hermes hosts"
         else -> "Device"
     }
+    // Who the chat is with: the room's group mark, or the active bot's identity tint.
+    val avatarId = state.openRoom?.id ?: state.openSession?.profileId?.ifBlank { null } ?: state.activeProfileId ?: title
+    val chatAvatar: @Composable () -> Unit = {
+        app.hermes.companion.design.IdentityAvatar(avatarId, if (state.inRoom) title else state.chatAgentName.ifBlank { title },
+            Modifier.padding(end = 10.dp), size = 28.dp, group = state.inRoom)
+    }
     if (compact && inChat) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.IconButton(onClick = onCloseChat, modifier = Modifier.testTag("chat.back").semantics { contentDescription = "Back to chats" }) {
                 app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.BACK)
             }
+            chatAvatar()
             Text(title, style = CompanionType.BarTitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).testTag("header.session.actions"))
         }
@@ -1038,7 +1045,14 @@ private fun Header(
     }
     val host = state.hostName.ifBlank { state.origin.orEmpty().substringAfter("://") }
     val profile = state.chatAgentName
-    val subtitle = if (!inChat) "" else if (state.openSession?.let(DraftThread::isDraft) == true) "Draft · saved when you send" else "$profile · $host"
+    // 1:1 chats carry no host subtitle; rooms say how many bots take part, drafts say they are unsaved.
+    val roomSize = state.openRoom?.participants?.size ?: 0
+    val subtitle = when {
+        !inChat -> ""
+        state.openSession?.let(DraftThread::isDraft) == true -> "Draft · saved when you send"
+        state.inRoom && roomSize > 0 -> if (roomSize == 1) "1 bot" else "$roomSize bots"
+        else -> ""
+    }
     app.hermes.companion.design.PageToolbar(title, subtitle, compactTitle = inChat,
         titleModifier = if (inChat) Modifier.testTag("header.session.actions") else Modifier,
         onTitleClick = if (inChat && !state.inRoom && app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId)) onSessionActions else null,
@@ -1050,6 +1064,7 @@ private fun Header(
             androidx.compose.material3.IconButton(onClick = onCloseChat, modifier = Modifier.testTag("chat.back").semantics { contentDescription = "Back to chats" }) {
                 app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.BACK)
             }
+            chatAvatar()
         }), actions = {
             if (inChat) ProfileSwitchAction(onAgent, state.origin != null && state.profiles.isNotEmpty() && !state.loading)
             if (!inChat && state.tab == MainTab.THREADS) androidx.compose.material3.IconButton(onClick = onNewChat,
@@ -1062,6 +1077,8 @@ private fun Header(
                     app.hermes.companion.design.ControlIcon(app.hermes.companion.design.ControlGlyph.MORE)
                 }
                 androidx.compose.material3.DropdownMenu(options, { options = false }, containerColor = CompanionColor.VoidElevated) {
+                    if (inChat && !state.inRoom && app.hermes.companion.domain.DraftThread.isPersisted(state.openSessionId))
+                        DropdownMenuItem(text = { Text("Chat details") }, onClick = { options = false; onSessionActions() }, modifier = Modifier.testTag("header.session.menu"))
                     androidx.compose.material3.DropdownMenuItem(text = { Text("Connections") }, onClick = { options = false; onBackendConnections() }, modifier = Modifier.testTag("header.connections"))
                     DropdownMenuItem(text = { Text("New chat") }, onClick = { options = false; onNewChat() },
                         enabled = !state.loading && !state.creatingThread && state.activeProfileId != null, modifier = Modifier.testTag("header.newchat"))
@@ -1100,6 +1117,16 @@ internal fun threadMeta(session: SessionRef?, nowMs: Long = System.currentTimeMi
     if (session.source.isNotBlank()) parts += session.source.lowercase()
     if (session.archived) parts += "Archived" else if (session.ended) parts += "Ended"
     return parts.joinToString(" · ")
+}
+
+/**
+ * The composer's reasoning chip label for the open chat: "Medium", "Off", or "" (the chip's own
+ * default) until Hermes reports this session's settings. Settings for another chat never leak in.
+ */
+internal fun reasoningChipLabel(state: CompanionState): String {
+    val value = state.sessionControls?.takeIf { it.session.id == state.openSessionId }?.settings?.reasoning
+        ?.trim()?.lowercase()?.ifBlank { null } ?: return ""
+    return if (value in setOf("none", "off", "disabled")) "Off" else value.replaceFirstChar { it.titlecase() }
 }
 
 internal fun connectionStatus(state: CompanionState): ConnectionStatus = when {
