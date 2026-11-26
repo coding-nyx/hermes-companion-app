@@ -52,14 +52,24 @@ class HandsRevampRenderTest {
         show(ready); rule.onNodeWithText("Ready").assertIsDisplayed(); capture("control-ready-light")
         rule.onNodeWithText("Package names, one per line").performScrollTo(); capture("control-ready-light-method")
     }
-    @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun controlReadyDark() { show(ready); capture("control-ready-dark") }
+    @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun controlReadyDark() {
+        show(ready); rule.onNodeWithTag("hands.stop.service").assertIsDisplayed(); rule.onNodeWithTag("hands.controller").assertDoesNotExist()
+        capture("control-ready-dark")
+    }
     @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun controlArmedDark() {
         show(armed); rule.onNodeWithText("Agent in control").assertIsDisplayed(); capture("control-armed-dark")
     }
     @Test fun controlPrivateEntryLight() {
-        show(armed, privacy = true); rule.onNodeWithText("Private entry").assertIsDisplayed(); capture("control-private-light")
+        show(armed, privacy = true)
+        // Safety wins: the chip still says an agent is in control, and Session explains both facts.
+        rule.onNodeWithText("Agent in control").assertIsDisplayed()
+        rule.onNodeWithTag("hands.controller").assertTextEquals("Research workstation is in control.")
+        rule.onNodeWithTag("hands.private").assertTextEquals("Remote access is paused until you finish private entry.")
+        capture("control-private-light")
     }
-    @Test fun controlOffBatteryLight() { show(HandsState(alwaysOn = true)); capture("control-off-battery-light") }
+    @Test fun controlOffBatteryLight() {
+        show(HandsState(alwaysOn = true)); rule.onNodeWithTag("hands.always_on.battery").assertIsDisplayed(); capture("control-off-battery-light")
+    }
     @Test @Config(qualifiers = "w320dp-h720dp-xhdpi") fun controlLargeLight() {
         RuntimeEnvironment.setFontScale(1.5f); show(ready); capture("control-ready-large15-light")
     }
@@ -68,7 +78,10 @@ class HandsRevampRenderTest {
         rule.onNodeWithTag("hands.disarm").performScrollTo().assertIsDisplayed(); capture("control-armed-large20-dark")
     }
     @Test fun clientsRemoteOffWithAgentsLight() {
-        show(ready, 1, clients); rule.onNodeWithText("Approved agents").performScrollTo(); capture("clients-off-agents-light")
+        show(ready, 1, clients); rule.onNodeWithText("Approved agents").performScrollTo()
+        assertEquals(2, rule.onAllNodesWithText("Local API client").fetchSemanticsNodes().size)
+        rule.onNodeWithText("Agent ending 41B7").assertExists(); rule.onNodeWithText("Agent ending E03C").assertExists()
+        capture("clients-off-agents-light")
     }
     @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun clientsRemoteOnDark() {
         show(ready, 1, clients, remoteOn); capture("clients-on-dark")
@@ -123,7 +136,9 @@ class HandsRevampRenderTest {
         } }
         rule.onNodeWithText("Addresses").performScrollTo(); capture("pairing-addresses-large20-light")
     }
-    @Test fun alertsOffLight() { show(ready, 3); capture("alerts-off-light") }
+    @Test fun alertsOffLight() {
+        show(ready, 3); rule.onNodeWithTag("hands.notifications.setup").assertIsDisplayed().assertIsEnabled(); capture("alerts-off-light")
+    }
     @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun alertsOnDark() {
         show(ready, 3, sharing = HandsNotificationState(enabled = true, clientId = "c-research-9f2a",
             packages = setOf("app.synthetic.mail", "app.synthetic.chat"), content = "title", queued = 3))

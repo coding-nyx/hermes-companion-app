@@ -34,7 +34,7 @@ class HandsScreenRenderTest {
     }
     @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun darkArmedStateAlwaysShowsStop() {
         var stops = 0
-        show(HandsState(serving = true, consent = true, armed = true, client = "Research agent", message = "Controller connected. Stop at any time."), stop = { stops++ })
+        show(HandsState(serving = true, consent = true, armed = true, client = "Research agent", message = "You can stop control at any time here or from the notification."), stop = { stops++ })
         rule.onNodeWithTag("hands.disarm").assertIsDisplayed().performClick()
         assertEquals(1, stops)
         capture("hands-dark-active")
