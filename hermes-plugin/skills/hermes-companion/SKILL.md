@@ -152,11 +152,20 @@ authorized Shizuku. Companion executes no local controls. Never emulate the feat
    snapshot, target/backend change, arm/session change or display recreation. The phone enforces
    display routing, protected apps, the running service and the kill switch. Failures never authorize
    a tap, launch or screenshot on the primary display. Secure or unreadable screens remain failures.
-5. Current Shizuku text entry supports printable ASCII only. Unsupported Unicode is a refusal;
-   do not silently transliterate, paste through the user's clipboard or use shell/adb input.
+5. `mobile_type` supports full Unicode (Indic scripts, emojis, newlines), optional `ref`+`snapshot_id`, `clear`, and `submit` across both Accessibility and Shizuku. Never enter passwords or private values via `mobile_type` — use `mobile_secure_entry`.
 6. `mobile_agent_screen_stop` closes the display and **globally disarms** Hands, including any active
    controller. It works while disarmed and bypasses control rate limits. It never resumes primary
    display control. A new session needs a new armed holder while the service runs.
+
+## Expanded Gestures, Macros, Hardware, PIM, Packages & Push Events
+
+| Group | Tools | Notes |
+|---|---|---|
+| **UI Gestures & Macros** | `mobile_long_press`, `mobile_double_tap`, `mobile_pinch`, `mobile_display_move_task`, `mobile_ui_wait_for`, `mobile_ui_scroll_until`, `mobile_ui_batch`, `mobile_ocr_snapshot` | Rich snapshot nodes include `resource_id`, `content_desc`, `hint`, `checked`, `selected`, `enabled`, `focused`, `scrollable`. Use macros to wait/scroll/batch locally without slow LLM roundtrips; use `mobile_ocr_snapshot` on Canvas/games. |
+| **Connectivity & Hardware** | `mobile_wifi_status/scan/set`, `mobile_bluetooth_status/devices/set`, `mobile_network_control`, `mobile_location_current`, `mobile_sensors_list/read`, `mobile_haptics_vibrate`, `mobile_audio_route` | Wi-Fi/BT/Mobile Data/Airplane toggles use Shizuku when OS restricts non-system apps. |
+| **Calls, Direct PIM, MediaStore & Scheduler** | `mobile_calls_state/control`, `mobile_calendar_create/update/delete`, `mobile_contacts_create/update/delete`, `mobile_mediastore_recent`, `mobile_scheduler_set/list/cancel` | Direct content-provider mutations + persistent `WorkManager` task scheduling. |
+| **Deep Intents, Packages & Camera** | `mobile_open_uri`, `mobile_intent_launch`, `mobile_packages_inspect/manage`, `mobile_camera_capture`, `mobile_camera_scan_qr` | `mobile_packages_manage` enforces `protectedPackages` and uses Shizuku (`grant`, `revoke`, `force_stop`, `clear_cache`, `disable`, `enable`). |
+| **Push Events & Webhooks** | `mobile_events_subscribe/unsubscribe/list/poll`, `mobile_webhooks_set/list/delete/test` | Phone emits real-time events (`notification`, `battery`, `network`, `screen`, `scheduler`, `arm_state`) over SSE (`GET /v1/events`) and HMAC-signed HTTP webhooks (`target_type`: `"hermes"` → `:9120/companion/hands/event`, `"openclaw"` → `/hooks/wake`). |
 
 `mobile_agent_screen_status` is passive and may run disarmed. Start requires an armed session;
 stop is an explicit stop action. All three follow room-turn restrictions. Standalone Hands' service state and per-client lease remain authoritative even when a host cache says ARMED.

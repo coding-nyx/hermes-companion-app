@@ -139,6 +139,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onBatteryOptimization = { permissions.request("battery_unrestricted") },
+                    onUnattendedRearm = runtime::setAllowUnattendedRearm,
                     onAllow = {
                         act {
                             if (!Settings.canDrawOverlays(this)) {
@@ -419,6 +420,7 @@ fun HandsScreen(
     initialTab: Int = 0,
     onAccessibilityToggle: (Boolean) -> Unit = { onAccessibility() },
     onAlwaysOn: (Boolean) -> Unit = {},
+    onUnattendedRearm: (Boolean) -> Unit = {},
     onBatteryOptimization: () -> Unit = {},
 ) {
     var tab by remember(initialTab) { mutableIntStateOf(initialTab) }
@@ -471,10 +473,10 @@ fun HandsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Always-on host", style = HandsType.Body)
+                            Text("Always-on host", style = HandsType.Body.copy(color = HandsTheme.colors.textPrimary))
                             Text(
                                 "Auto-start after reboot or updates and recover if closed in the background.",
-                                style = HandsType.Caption,
+                                style = HandsType.Caption.copy(color = HandsTheme.colors.textSecondary),
                             )
                         }
                         Switch(
@@ -482,6 +484,24 @@ fun HandsScreen(
                             onCheckedChange = onAlwaysOn,
                             modifier = Modifier.testTag("hands.always_on.toggle")
                                 .semantics { contentDescription = "Always-on host" },
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Unattended re-arm", style = HandsType.Body.copy(color = HandsTheme.colors.textPrimary))
+                            Text(
+                                "Allow any paired AI client to re-arm automatically after lease expiry or restart.",
+                                style = HandsType.Caption.copy(color = HandsTheme.colors.textSecondary),
+                            )
+                        }
+                        Switch(
+                            checked = state.allowUnattendedRearm,
+                            onCheckedChange = onUnattendedRearm,
+                            modifier = Modifier.testTag("hands.unattended_rearm.toggle")
+                                .semantics { contentDescription = "Unattended re-arm" },
                         )
                     }
                     if (!state.batteryUnrestricted && (state.alwaysOn || state.serving)) {

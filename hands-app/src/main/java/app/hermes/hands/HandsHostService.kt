@@ -57,10 +57,21 @@ class HandsHostService : Service(), AgentScreenHost {
             val accessibilityReady = app.hermes.companion.device.CompanionAccessibilityService.bound &&
                 !app.hermes.companion.device.CompanionAccessibilityService.explicitlyOff(this@HandsHostService) &&
                 app.hermes.companion.device.CompanionAccessibilityService.listed(this@HandsHostService) == true
+            if (state.serving && !accessibilityReady &&
+                !app.hermes.companion.device.CompanionAccessibilityService.explicitlyOff(this@HandsHostService) &&
+                app.hermes.companion.device.CompanionAccessibilityService.canWriteSecureSettings(this@HandsHostService)
+            ) {
+                runCatching {
+                    app.hermes.companion.device.AccessibilitySettingsToggle.forContext(this@HandsHostService).setEnabled(true)
+                }
+            }
             val needsShizuku = state.target == "agent" || state.backend == "shizuku" ||
                 (state.backend == "hybrid" && !accessibilityReady)
             val engine = runtime.shizuku.status.value
-            if (state.consent && (runtime.screenControlExpected() || state.displayId > 0) && needsShizuku && (!engine.bound || !engine.permissionGranted || !engine.running)) runtime.stopSession()
+            if (state.serving && engine.running && engine.permissionGranted && !engine.bound) {
+                runCatching { runtime.shizuku.connect(waitMs = 0) }
+            }
+            if (state.consent && (runtime.screenControlExpected() || state.displayId > 0) && needsShizuku && (!engine.bound && !engine.running || !engine.permissionGranted)) runtime.stopSession()
             if (state.consent && (((runtime.screenControlExpected() && state.backend == "accessibility") && !accessibilityReady) ||
                     !getSystemService(NotificationManager::class.java).areNotificationsEnabled() ||
                     (state.target == "primary" && !android.provider.Settings.canDrawOverlays(this@HandsHostService)))) runtime.stopSession()

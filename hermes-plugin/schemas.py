@@ -58,12 +58,17 @@ CLICK = {
 
 TYPE = {
     "name": "mobile_type",
-    "description": "Type non-sensitive text into the currently focused field. Click the input first. Returns a snapshot after completion or an explicit observation error; if observation fails, typing may already have completed, so do not blindly type again. Never log the text. For PII, passwords or private values use mobile_secure_entry instead; never put them in text arguments.",
+    "description": "Type Unicode or ASCII text (including Indic scripts, emojis, spaces, newlines) into the focused field or an optional ref/snapshot_id, with optional clear and Enter submit. For PII/passwords use mobile_secure_entry.",
     "parameters": {
         "type": "object",
         "properties": {
-            "device": {"type": "string", "description": "Device id or friendly name."},"text": {"type": "string"}},
-        "required": ["text"],
+            "device": {"type": "string", "description": "Device id or friendly name."},
+            "text": {"type": "string"},
+            "ref": {"type": "string", "description": "Optional @eN input ref to focus before typing."},
+            "snapshot_id": {"type": "string", "description": "Required when ref is supplied."},
+            "clear": {"type": "boolean", "default": False},
+            "submit": {"type": "boolean", "default": False},
+        },
     },
 }
 
@@ -92,12 +97,23 @@ SECURE_ENTRY = {
 
 PRESS = {
     "name": "mobile_press",
-    "description": "Hardware/global action: back, home, recents.",
+    "description": "Press a navigation, hardware, media, D-pad, clipboard, or status-bar key (including notifications, quick_settings, split_screen, lock_screen, power_dialog, screenshot_key, enter, volume_up/down, dpad_*).",
     "parameters": {
         "type": "object",
         "properties": {
             "device": {"type": "string", "description": "Device id or friendly name. Optional when exactly one device is connected or a default is set."},
-            "key": {"type": "string", "enum": ["back", "home", "recents"]},
+            "key": {
+                "type": "string",
+                "enum": [
+                    "back", "home", "recents", "enter", "delete", "tab", "escape",
+                    "power", "volume_up", "volume_down", "mute", "camera", "search", "menu",
+                    "media_play_pause", "media_next", "media_prev",
+                    "dpad_up", "dpad_down", "dpad_left", "dpad_right", "dpad_center",
+                    "page_up", "page_down", "copy", "paste", "cut",
+                    "notifications", "quick_settings", "collapse_statusbar", "split_screen",
+                    "lock_screen", "power_dialog", "screenshot_key",
+                ],
+            },
         },
         "required": ["key"],
     },
@@ -1275,4 +1291,281 @@ RECORDER_AUDIO_PULL = {
         },
         "required": ["recording_id"],
     },
+}
+
+
+LONG_PRESS = {
+    "name": 'mobile_long_press',
+    "description": 'Long press a UI control by ref+snapshot_id or screen coordinates.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'ref': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'snapshot_id': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'x': {'type': 'number', 'minimum': 0, 'maximum': 16383}, 'y': {'type': 'number', 'minimum': 0, 'maximum': 16383}, 'duration_ms': {'type': 'integer', 'minimum': 400, 'maximum': 5000, 'default': 650}}, 'required': [], 'oneOf': [{'required': ['ref', 'snapshot_id']}, {'required': ['x', 'y']}]},
+}
+
+DOUBLE_TAP = {
+    "name": 'mobile_double_tap',
+    "description": 'Double-tap a UI control by ref+snapshot_id or screen coordinates.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'ref': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'snapshot_id': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'x': {'type': 'number', 'minimum': 0, 'maximum': 16383}, 'y': {'type': 'number', 'minimum': 0, 'maximum': 16383}}, 'required': [], 'oneOf': [{'required': ['ref', 'snapshot_id']}, {'required': ['x', 'y']}]},
+}
+
+PINCH = {
+    "name": 'mobile_pinch',
+    "description": 'Two-finger pinch/zoom gesture centered at coordinates, optional ref, or screen midpoint. scale > 1.0 zooms out; < 1.0 pinches in.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'scale': {'type': 'number', 'minimum': 0.1, 'maximum': 10.0, 'default': 1.5}, 'ref': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'snapshot_id': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'x': {'type': 'number', 'minimum': 0, 'maximum': 16383}, 'y': {'type': 'number', 'minimum': 0, 'maximum': 16383}, 'duration_ms': {'type': 'integer', 'minimum': 50, 'maximum': 2000, 'default': 350}}, 'required': []},
+}
+
+DISPLAY_MOVE_TASK = {
+    "name": 'mobile_display_move_task',
+    "description": 'Move a running app task between the primary phone display (0) and the virtual agent display via Shizuku.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'package': {'type': 'string', 'minLength': 3, 'maxLength': 255}, 'task_id': {'type': 'integer', 'minimum': 0}, 'target_display_id': {'type': 'integer', 'minimum': 0}}, 'required': []},
+}
+
+UI_WAIT_FOR = {
+    "name": 'mobile_ui_wait_for',
+    "description": 'On-device polling macro that waits until a UI node matching text/resource_id/role/app appears (or disappears when gone=true), avoiding slow LLM polling loops.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'text': {'type': 'string', 'minLength': 1, 'maxLength': 512}, 'resource_id': {'type': 'string', 'minLength': 1, 'maxLength': 256}, 'role': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'clickable': {'type': 'boolean'}, 'editable': {'type': 'boolean'}, 'app': {'type': 'string', 'minLength': 1, 'maxLength': 255}, 'package': {'type': 'string', 'minLength': 1, 'maxLength': 255}, 'gone': {'type': 'boolean', 'default': False}, 'timeout_ms': {'type': 'integer', 'minimum': 200, 'maximum': 20000, 'default': 5000}, 'poll_ms': {'type': 'integer', 'minimum': 100, 'maximum': 1000, 'default': 250}, 'fail_on_timeout': {'type': 'boolean', 'default': False}}, 'required': []},
+}
+
+UI_SCROLL_UNTIL = {
+    "name": 'mobile_ui_scroll_until',
+    "description": 'On-device macro that repeatedly scrolls until a node matching text/resource_id/role appears or end-of-list is detected.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'text': {'type': 'string', 'minLength': 1, 'maxLength': 512}, 'resource_id': {'type': 'string', 'minLength': 1, 'maxLength': 256}, 'role': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'clickable': {'type': 'boolean'}, 'editable': {'type': 'boolean'}, 'direction': {'type': 'string', 'enum': ['down', 'up', 'left', 'right'], 'default': 'down'}, 'max_scrolls': {'type': 'integer', 'minimum': 1, 'maximum': 20, 'default': 8}, 'settle_ms': {'type': 'integer', 'minimum': 100, 'maximum': 1500, 'default': 350}, 'container_ref': {'type': 'string', 'minLength': 1, 'maxLength': 128}}, 'required': []},
+}
+
+UI_BATCH = {
+    "name": 'mobile_ui_batch',
+    "description": 'Execute up to 20 sequential UI/wait/scroll/type steps locally in one roundtrip. Supports find_text/find_resource_id selectors per step.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'steps': {'type': 'array', 'minItems': 1, 'maxItems': 20, 'items': {'type': 'object', 'properties': {'action': {'type': 'string', 'minLength': 3, 'maxLength': 128}, 'args': {'type': 'object'}}, 'required': ['action'], 'additionalProperties': False}}, 'stop_on_error': {'type': 'boolean', 'default': True}}, 'required': ['steps']},
+}
+
+WIFI_STATUS = {
+    "name": 'mobile_wifi_status',
+    "description": 'Read current Wi-Fi enabled state, SSID, RSSI, link speed, and IP addresses. Passive.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}}, 'required': []},
+}
+
+WIFI_SCAN = {
+    "name": 'mobile_wifi_scan',
+    "description": 'Scan nearby Wi-Fi networks with SSID, BSSID, signal strength, frequency, and capabilities.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}}, 'required': []},
+}
+
+WIFI_SET = {
+    "name": 'mobile_wifi_set',
+    "description": 'Enable or disable Wi-Fi (uses Shizuku on Android 10+).',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'enabled': {'type': 'boolean'}}, 'required': ['enabled']},
+}
+
+BLUETOOTH_STATUS = {
+    "name": 'mobile_bluetooth_status',
+    "description": 'Read Bluetooth adapter enabled state and connected audio device count. Passive.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}}, 'required': []},
+}
+
+BLUETOOTH_DEVICES = {
+    "name": 'mobile_bluetooth_devices',
+    "description": 'List bonded Bluetooth devices and connection state.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}}, 'required': []},
+}
+
+BLUETOOTH_SET = {
+    "name": 'mobile_bluetooth_set',
+    "description": 'Enable or disable Bluetooth via Shizuku.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'enabled': {'type': 'boolean'}}, 'required': ['enabled']},
+}
+
+NETWORK_CONTROL = {
+    "name": 'mobile_network_control',
+    "description": 'Inspect active transports/VPN/interfaces or toggle mobile_data / airplane_mode via Shizuku.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'operation': {'type': 'string', 'enum': ['status', 'mobile_data', 'airplane_mode'], 'default': 'status'}, 'enabled': {'type': 'boolean'}}, 'required': []},
+}
+
+LOCATION_CURRENT = {
+    "name": 'mobile_location_current',
+    "description": 'Request an active one-shot GPS/Fused/Network location fix.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'timeout_ms': {'type': 'integer', 'minimum': 1000, 'maximum': 15000, 'default': 8000}}, 'required': []},
+}
+
+SENSORS_LIST = {
+    "name": 'mobile_sensors_list',
+    "description": 'List hardware sensors available on the phone. Passive.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}}, 'required': []},
+}
+
+SENSORS_READ = {
+    "name": 'mobile_sensors_read',
+    "description": 'Read one fresh sample from a hardware sensor (accelerometer, gyroscope, light, proximity, pressure, magnetometer, step_counter, gravity, rotation_vector, or numeric type).',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'sensor': {'type': 'string', 'minLength': 1, 'maxLength': 64, 'default': 'accelerometer'}, 'type': {'type': 'integer', 'minimum': 1}, 'timeout_ms': {'type': 'integer', 'minimum': 200, 'maximum': 5000, 'default': 1500}}, 'required': []},
+}
+
+HAPTICS_VIBRATE = {
+    "name": 'mobile_haptics_vibrate',
+    "description": 'Trigger tactile vibration via duration, predefined effect (click/double_click/heavy_click/tick), or waveform pattern_ms.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'duration_ms': {'type': 'integer', 'minimum': 10, 'maximum': 5000, 'default': 160}, 'amplitude': {'type': 'integer', 'minimum': 1, 'maximum': 255}, 'effect': {'type': 'string', 'enum': ['click', 'double_click', 'heavy_click', 'tick']}, 'pattern_ms': {'type': 'array', 'items': {'type': 'integer', 'minimum': 0, 'maximum': 3000}, 'minItems': 2, 'maxItems': 32}}, 'required': []},
+}
+
+AUDIO_ROUTE = {
+    "name": 'mobile_audio_route',
+    "description": 'Inspect audio outputs/mode or route speakerphone and microphone mute.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'speakerphone': {'type': 'boolean'}, 'microphone_mute': {'type': 'boolean'}, 'mode': {'type': 'string', 'enum': ['normal', 'in_communication', 'ringtone']}}, 'required': []},
+}
+
+CALLS_STATE = {
+    "name": 'mobile_calls_state',
+    "description": 'Read active phone call state (idle/ringing/offhook), speakerphone, and mute state. Passive.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}}, 'required': []},
+}
+
+CALLS_CONTROL = {
+    "name": 'mobile_calls_control',
+    "description": 'Answer/end active calls or toggle speakerphone/mute during a call.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'command': {'type': 'string', 'enum': ['accept', 'answer', 'end', 'hangup', 'reject', 'speaker', 'mute']}, 'enabled': {'type': 'boolean'}}, 'required': ['command']},
+}
+
+CALENDAR_CREATE = {
+    "name": 'mobile_calendar_create',
+    "description": 'Create a calendar event directly via CalendarContract without UI.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 500}, 'start_ms': {'type': 'integer', 'minimum': 0}, 'end_ms': {'type': 'integer', 'minimum': 0}, 'calendar_id': {'type': 'integer', 'minimum': 1}, 'description': {'type': 'string', 'maxLength': 4000}, 'location': {'type': 'string', 'maxLength': 500}, 'timezone': {'type': 'string', 'maxLength': 128}, 'all_day': {'type': 'boolean'}}, 'required': ['title', 'start_ms']},
+}
+
+CALENDAR_UPDATE = {
+    "name": 'mobile_calendar_update',
+    "description": 'Update an existing calendar event by event_id.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'event_id': {'type': 'integer', 'minimum': 1}, 'title': {'type': 'string', 'minLength': 1, 'maxLength': 500}, 'start_ms': {'type': 'integer', 'minimum': 0}, 'end_ms': {'type': 'integer', 'minimum': 0}, 'description': {'type': 'string', 'maxLength': 4000}, 'location': {'type': 'string', 'maxLength': 500}}, 'required': ['event_id']},
+}
+
+CALENDAR_DELETE = {
+    "name": 'mobile_calendar_delete',
+    "description": 'Delete a calendar event by event_id.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'event_id': {'type': 'integer', 'minimum': 1}}, 'required': ['event_id']},
+}
+
+CONTACTS_CREATE = {
+    "name": 'mobile_contacts_create',
+    "description": 'Create a contact directly in ContactsContract.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'name': {'type': 'string', 'maxLength': 200}, 'phone': {'type': 'string', 'maxLength': 64}, 'email': {'type': 'string', 'maxLength': 200}}, 'required': []},
+}
+
+CONTACTS_UPDATE = {
+    "name": 'mobile_contacts_update',
+    "description": 'Update an existing contact by contact_id.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'contact_id': {'type': 'integer', 'minimum': 1}, 'name': {'type': 'string', 'maxLength': 200}, 'phone': {'type': 'string', 'maxLength': 64}, 'email': {'type': 'string', 'maxLength': 200}}, 'required': ['contact_id']},
+}
+
+CONTACTS_DELETE = {
+    "name": 'mobile_contacts_delete',
+    "description": 'Delete a contact by contact_id.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'contact_id': {'type': 'integer', 'minimum': 1}}, 'required': ['contact_id']},
+}
+
+MEDIASTORE_RECENT = {
+    "name": 'mobile_mediastore_recent',
+    "description": 'List recent images, videos, audio files, or downloads indexed by Android MediaStore.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'type': {'type': 'string', 'enum': ['images', 'video', 'audio', 'downloads'], 'default': 'images'}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50, 'default': 20}}, 'required': []},
+}
+
+SCHEDULER_SET = {
+    "name": 'mobile_scheduler_set',
+    "description": 'Schedule a persistent one-shot background WorkManager task on the phone after delay_ms.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'id': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'action': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'args': {'type': 'object'}, 'delay_ms': {'type': 'integer', 'minimum': 1000, 'maximum': 604800000, 'default': 60000}}, 'required': ['action']},
+}
+
+SCHEDULER_LIST = {
+    "name": 'mobile_scheduler_list',
+    "description": 'List pending scheduled tasks in Hands. Passive.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}}, 'required': []},
+}
+
+SCHEDULER_CANCEL = {
+    "name": 'mobile_scheduler_cancel',
+    "description": 'Cancel a scheduled task by id.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'id': {'type': 'string', 'minLength': 1, 'maxLength': 128}}, 'required': ['id']},
+}
+
+OPEN_URI = {
+    "name": 'mobile_open_uri',
+    "description": 'Open a deep link URI or content URI with optional target package and display_id.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'uri': {'type': 'string', 'minLength': 1, 'maxLength': 2048}, 'package': {'type': 'string', 'minLength': 3, 'maxLength': 255}, 'mime_type': {'type': 'string', 'maxLength': 128}, 'display_id': {'type': 'integer', 'minimum': 0, 'default': 0}}, 'required': ['uri']},
+}
+
+INTENT_LAUNCH = {
+    "name": 'mobile_intent_launch',
+    "description": 'Launch an explicit Android activity/broadcast intent with action, component, data URI, and typed extras.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'action': {'type': 'string', 'maxLength': 256}, 'package': {'type': 'string', 'maxLength': 255}, 'class_name': {'type': 'string', 'maxLength': 255}, 'data_uri': {'type': 'string', 'maxLength': 2048}, 'mime_type': {'type': 'string', 'maxLength': 128}, 'extras': {'type': 'object'}, 'display_id': {'type': 'integer', 'minimum': 0, 'default': 0}, 'broadcast': {'type': 'boolean', 'default': False}}, 'required': []},
+}
+
+PACKAGES_INSPECT = {
+    "name": 'mobile_packages_inspect',
+    "description": 'Inspect installed packages or query detailed metadata, permissions, and signing SHA-256 for one package. Passive.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'package': {'type': 'string', 'minLength': 1, 'maxLength': 255}, 'query': {'type': 'string', 'maxLength': 128}, 'include_system': {'type': 'boolean', 'default': False}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 500, 'default': 120}}, 'required': []},
+}
+
+PACKAGES_MANAGE = {
+    "name": 'mobile_packages_manage',
+    "description": 'Manage a non-protected app via Shizuku: grant/revoke permission, force_stop, clear_cache, disable, enable.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'package': {'type': 'string', 'minLength': 3, 'maxLength': 255}, 'operation': {'type': 'string', 'enum': ['grant', 'revoke', 'force_stop', 'clear_cache', 'disable', 'enable']}, 'permission': {'type': 'string', 'maxLength': 255}}, 'required': ['package', 'operation']},
+}
+
+CAMERA_CAPTURE = {
+    "name": 'mobile_camera_capture',
+    "description": 'Capture a headless Camera2 still JPEG photo using back or front camera.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'facing': {'type': 'string', 'enum': ['back', 'front'], 'default': 'back'}, 'max_width': {'type': 'integer', 'minimum': 320, 'maximum': 1920, 'default': 1080}, 'quality': {'type': 'integer', 'minimum': 30, 'maximum': 95, 'default': 82}}, 'required': []},
+}
+
+CAMERA_SCAN_QR = {
+    "name": 'mobile_camera_scan_qr',
+    "description": 'Decode QR codes or barcodes from Camera2 or current screen capture.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'source': {'type': 'string', 'enum': ['camera', 'screen'], 'default': 'camera'}, 'facing': {'type': 'string', 'enum': ['back', 'front'], 'default': 'back'}}, 'required': []},
+}
+
+OCR_SNAPSHOT = {
+    "name": 'mobile_ocr_snapshot',
+    "description": 'Run on-device ML Kit OCR over a screenshot to extract text lines and display bounding boxes when an app lacks an Accessibility tree.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}}, 'required': []},
+}
+
+EVENTS_SUBSCRIBE = {
+    "name": 'mobile_events_subscribe',
+    "description": 'Subscribe this client to push phone event categories (notification, battery, network, screen, scheduler, arm_state, or *).',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'events': {'type': 'array', 'items': {'type': 'string', 'minLength': 1, 'maxLength': 64}}}, 'required': []},
+}
+
+EVENTS_UNSUBSCRIBE = {
+    "name": 'mobile_events_unsubscribe',
+    "description": 'Unsubscribe from push phone event categories.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'events': {'type': 'array', 'items': {'type': 'string', 'minLength': 1, 'maxLength': 64}}}, 'required': []},
+}
+
+EVENTS_LIST = {
+    "name": 'mobile_events_list',
+    "description": 'List active event subscriptions, buffered count, and latest sequence number. Passive.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}}, 'required': []},
+}
+
+EVENTS_POLL = {
+    "name": 'mobile_events_poll',
+    "description": 'Poll buffered push phone events since after_seq. Passive.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'after_seq': {'type': 'integer', 'minimum': 0, 'default': 0}, 'limit': {'type': 'integer', 'minimum': 1, 'maximum': 200, 'default': 50}, 'types': {'type': 'array', 'items': {'type': 'string', 'minLength': 1, 'maxLength': 64}}}, 'required': []},
+}
+
+WEBHOOKS_SET = {
+    "name": 'mobile_webhooks_set',
+    "description": 'Register an HTTP POST webhook on the phone for real-time push events to Hermes (:9120/companion/hands/event) or OpenClaw (/hooks/wake, /hooks/agent).',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'id': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'url': {'type': 'string', 'minLength': 8, 'maxLength': 2048}, 'secret': {'type': 'string', 'maxLength': 512}, 'target_type': {'type': 'string', 'enum': ['generic', 'hermes', 'openclaw'], 'default': 'generic'}, 'hook_name': {'type': 'string', 'maxLength': 128, 'default': 'Hands Phone Event'}, 'events': {'type': 'array', 'items': {'type': 'string', 'minLength': 1, 'maxLength': 64}}}, 'required': ['url']},
+}
+
+WEBHOOKS_LIST = {
+    "name": 'mobile_webhooks_list',
+    "description": 'List configured push event webhooks (redacting secrets). Passive.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}}, 'required': []},
+}
+
+WEBHOOKS_DELETE = {
+    "name": 'mobile_webhooks_delete',
+    "description": 'Delete a configured push event webhook by id.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'id': {'type': 'string', 'minLength': 1, 'maxLength': 128}}, 'required': ['id']},
+}
+
+WEBHOOKS_TEST = {
+    "name": 'mobile_webhooks_test',
+    "description": 'Send a synthetic test event to one or all registered webhooks immediately.',
+    "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'id': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'message': {'type': 'string', 'maxLength': 512}}, 'required': []},
 }
