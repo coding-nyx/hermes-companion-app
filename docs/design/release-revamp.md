@@ -680,3 +680,9 @@ Every WP: render each touched screen in **light, dark and 1.5Ã— text** (and 2.0Ã
 - [ ] No emoji; no truncated identifiers.
 - [ ] Side by side with Companion's More sheet, a reviewer can't tell the two apps use different systems.
 - [ ] Launcher (WP-H0 / WP-H): the Hands and Companion icons read as a pair on a Pixel launcher and the S22. The monochrome themed icon works.
+
+## 10. Follow-ups (out of scope for this release)
+
+- Plugin mention regex (`hermes-plugin/rooms.py:111`): a 32-character host name or a trailing period ("@coder@hub-11.") fails to match, and the turn falls back to all participants. Fix in the plugin and deploy to lab and raj together.
+- Hands "Close agent screen" ends all control (`onDisarm`). It predates the revamp; the label should say so, or the action should only close the screen.
+- Hands per-address Allow buttons in Access and the battery Allow carry no context in their spoken name.
