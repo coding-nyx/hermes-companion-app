@@ -23,4 +23,15 @@ packaging drew several of them solid). Glyph semantics belong to parent controls
 Apache-2.0 notice ships as `assets/licenses/Apache-2.0-MaterialSymbols.txt`.
 
 The launcher icons (`app/.../ic_launcher_*`, `hands-app/.../ic_hands_*`) use Material Symbols
-Rounded `chat_bubble` and `touch_app` (FILL 1) on a cream tile, under the same licence.
+Rounded `chat_bubble` and `touch_app` (FILL 1) on a cream tile, under the same licence. They are
+kept out of `material-symbols-source.json` because that file is the list of in-app symbols.
+
+| Glyph | Upstream path (google/material-design-icons) | Git blob SHA of the source SVG | Used in |
+| --- | --- | --- | --- |
+| `chat_bubble` FILL 1 | `symbols/web/chat_bubble/materialsymbolsrounded/chat_bubble_fill1_24px.svg` | `4fc41e385c4e48353960b0f65d8842d8d955b162` | Companion launcher and status-bar icon (the bubble path, verbatim) |
+| `touch_app` FILL 1 | `symbols/web/touch_app/materialsymbolsrounded/touch_app_fill1_24px.svg` | `55af3668423b39de838c64822aa75a7666de98d4` | Hands launcher icon (hand path verbatim; the ripple is the same subpath with its first move written absolute so it can take its own colour) |
+
+The blob SHAs are computed from the SVG copies saved when the icons were designed (2026-11-26);
+the SVG paths were compared with the launcher XML to confirm they match. The eye cut-outs in
+Companion's icon are not from the symbol: they are two rounded rectangles added in the bubble's
+960-unit space.
