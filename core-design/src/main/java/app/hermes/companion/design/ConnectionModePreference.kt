@@ -17,13 +17,14 @@ fun ConnectionModePreference(mode: String, configurable: Boolean, paired: Boolea
     error: String?, onApply: (String) -> Unit, modifier: Modifier = Modifier) {
     var open by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable(mode) { mutableStateOf(mode) }
-    val label = when (mode) { "proxy" -> "Full Hermes"; "standalone" -> "Basic chat"; else -> "Checking…" }
+    val label = when (mode) { "proxy" -> "Full Hermes"; "standalone" -> "Basic chat"; else -> "Checking" }
     GroupSurface(modifier) {
         PreferenceRow("Connection type", when (mode) {
             "proxy" -> "Everything Hermes offers, including Bots and group chats"
             "standalone" -> "Simple chats and phone tools. Bots and group chats are off."
             else -> "Connect to a host to see which features it offers"
-        }, value = label, onClick = { open = true }, modifier = Modifier.testTag("connection.mode.open"))
+        }, value = label, valueBusy = mode !in setOf("proxy", "standalone"), onClick = { open = true },
+            modifier = Modifier.testTag("connection.mode.open"))
     }
     if (open) ModalBottomSheet(onDismissRequest = { if (!busy) open = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

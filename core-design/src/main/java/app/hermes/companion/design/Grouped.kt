@@ -65,6 +65,8 @@ fun PreferenceRow(
     onClick: (() -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null,
     selected: Boolean = false,
+    /** Draws a small spinner before [value] while it is still being worked out. */
+    valueBusy: Boolean = false,
 ) {
     val large = LocalDensity.current.fontScale >= 1.5f
     Column(Modifier.fillMaxWidth()) {
@@ -75,11 +77,16 @@ fun PreferenceRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = CompanionType.RowTitle, color = if (enabled) CompanionColor.Text else CompanionColor.TextMute)
                 if (!summary.isNullOrBlank()) Text(summary, style = CompanionType.Caption)
-                if (large && !value.isNullOrBlank()) Text(value, style = CompanionType.Caption, color = CompanionColor.TextDim)
+                if (large && !value.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (valueBusy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
+                    Text(value, style = CompanionType.Secondary)
+                }
             }
-            if (!large && !value.isNullOrBlank()) Text(value, style = CompanionType.Caption,
-                color = CompanionColor.TextDim,
-                modifier = Modifier.widthIn(max = 88.dp))
+            if (!large && !value.isNullOrBlank()) Row(Modifier.widthIn(max = 112.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (valueBusy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
+                Text(value, style = CompanionType.Secondary)
+            }
             if (onClick != null) ControlIcon(if (selected) ControlGlyph.CHECK else ControlGlyph.CHEVRON)
         }
         HorizontalDivider(color = CompanionColor.Line)
