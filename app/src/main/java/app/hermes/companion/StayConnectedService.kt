@@ -1,5 +1,6 @@
 package app.hermes.companion
 
+import app.hermes.companion.design.R as DesignR
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -151,7 +152,7 @@ class StayConnectedService : Service() {
     }
 
     private fun initialNotice(): Notification = NotificationCompat.Builder(this, CHANNEL)
-        .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+        .setSmallIcon(DesignR.drawable.ic_stat_companion)
         .setContentTitle("Connected to Hermes")
         .setContentText("Staying connected in the background")
         .setOngoing(true)
@@ -190,7 +191,7 @@ class StayConnectedService : Service() {
         val subtitle = if (streamOn) "Sharing notifications with ${profile.ifBlank { "the default profile" }}"
             else "Staying connected in the background"
         val builder = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setSmallIcon(DesignR.drawable.ic_stat_companion)
             .setContentTitle(title)
             .setContentText(subtitle)
             .setOngoing(true)

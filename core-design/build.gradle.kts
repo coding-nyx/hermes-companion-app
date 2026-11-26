@@ -25,3 +25,9 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
     testImplementation(libs.junit)
 }
+
+// SymbolPathsTest scans every module's UI sources for symbol names, so those sources are test inputs.
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree(rootDir) { include("*/src/main/**/*.kt"); exclude("**/build/**", "third_party/**") })
+        .withPropertyName("symbolCallSites").withPathSensitivity(PathSensitivity.RELATIVE)
+}

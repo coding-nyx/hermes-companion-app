@@ -1,5 +1,6 @@
 package app.hermes.companion
 
+import app.hermes.companion.design.R as DesignR
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -55,7 +56,7 @@ internal object BackgroundConnectionResume {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(DesignR.drawable.ic_stat_companion)
             .setContentTitle("Resume Companion connection")
             .setContentText("Tap to restore your enabled background connection.")
             .setContentIntent(open)

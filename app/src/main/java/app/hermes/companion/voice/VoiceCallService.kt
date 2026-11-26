@@ -1,5 +1,6 @@
 package app.hermes.companion.voice
 
+import app.hermes.companion.design.R as DesignR
 import android.app.*
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -70,10 +71,10 @@ class VoiceCallService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 700, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
+        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(DesignR.drawable.ic_stat_companion)
             .setContentTitle("Hermes voice").setContentText(if (muted) "Microphone muted" else "Voice conversation active")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Hermes voice active").build())
+            .setPublicVersion(NotificationCompat.Builder(this, CHANNEL).setSmallIcon(DesignR.drawable.ic_stat_companion).setContentTitle("Hermes voice active").build())
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(0, if (muted) "Resume mic" else "Mute", action(MUTE, 701))
             .addAction(0, "End", action(END, 702)).build()

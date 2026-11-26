@@ -203,7 +203,7 @@ fun SettingsBottomSheet(
                 }
                 "Open-source licences" -> {
                     listOf("Geist" to "OFL-Geist.txt", "Geist Mono" to "OFL-GeistMono.txt",
-                        "Material Symbols Outlined" to "Apache-2.0-MaterialSymbols.txt").forEach { (name, asset) ->
+                        "Material Symbols (Outlined and Rounded)" to "Apache-2.0-MaterialSymbols.txt").forEach { (name, asset) ->
                         val licence = remember(asset) { context.assets.open("licenses/$asset").bufferedReader().use { it.readText() } }
                         GroupedSection(name, padded = true) { Text(licence, style = CompanionType.Caption) }
                     }

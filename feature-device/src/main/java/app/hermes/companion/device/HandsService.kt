@@ -1,5 +1,6 @@
 package app.hermes.companion.device
 
+import app.hermes.companion.design.R as DesignR
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -68,7 +69,7 @@ class HandsService : Service() {
         }
         val who = hosts.filter { it.isNotBlank() }.joinToString(", ")
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setSmallIcon(DesignR.drawable.ic_stat_companion)
             .setContentTitle(if (!armed) "Keeping the screen on" else if (who.isBlank()) "Hermes can control this phone" else "$who can control this phone")
             .setContentText(if (!armed) "Tap to stop" else "Tap to turn off control")
             .setOngoing(true)
