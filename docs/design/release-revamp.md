@@ -35,14 +35,14 @@ New immutable data class `IdentityTint(container: Color, content: Color)`, plus 
 
 | # | Name | Light container / content | Dark container / content |
 | --- | --- | --- | --- |
-| 0 | Sage | `#E3EBDF` / `#4A6741` | `#1F2A1C` / `#A9C49F` |
-| 1 | Slate | `#E1E7EF` / `#3F5675` | `#1C2430` / `#A3B6D1` |
-| 2 | Plum | `#ECE1EA` / `#6B4562` | `#2B1E28` / `#CDA6C3` |
-| 3 | Ochre | `#F1E8D2` / `#7A5D1E` | `#2E2614` / `#D9C08A` |
-| 4 | Lagoon | `#DDEAE8` / `#36625D` | `#182927` / `#99C6C0` |
-| 5 | Rosewood | `#EEDFDC` / `#7D4740` | `#2E1D1B` / `#DDAAA4` |
-| 6 | Iris | `#E6E3F0` / `#4F4878` | `#221F30` / `#B5ADDC` |
-| 7 | Stone | `#E9E6E1` / `#57534E` | `#262422` / `#C9C3BC` |
+| 0 | Sage | `#E3EBDF` / `#4A6741` | `#2C3B27` / `#A9C49F` |
+| 1 | Slate | `#E1E7EF` / `#3F5675` | `#27344A` / `#A3B6D1` |
+| 2 | Plum | `#ECE1EA` / `#6B4562` | `#3D2938` / `#CDA6C3` |
+| 3 | Ochre | `#F1E8D2` / `#7A5D1E` | `#3F331B` / `#D9C08A` |
+| 4 | Lagoon | `#DDEAE8` / `#36625D` | `#213B37` / `#99C6C0` |
+| 5 | Rosewood | `#EEDFDC` / `#7D4740` | `#412825` / `#DDAAA4` |
+| 6 | Iris | `#E6E3F0` / `#4F4878` | `#302B48` / `#B5ADDC` |
+| 7 | Stone | `#E9E6E1` / `#57534E` | `#33302D` / `#C9C3BC` |
 
 Every content/container pair is ≥ 4.5:1. No tint is orange, so none competes with the accent.
 

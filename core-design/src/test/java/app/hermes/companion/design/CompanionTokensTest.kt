@@ -131,7 +131,7 @@ class CompanionTokensTest {
         fun hex(c: Color) = "%06X".format(c.toArgb() and 0xFFFFFF)
         assertEquals("E3EBDF/4A6741 E1E7EF/3F5675 ECE1EA/6B4562 F1E8D2/7A5D1E DDEAE8/36625D EEDFDC/7D4740 E6E3F0/4F4878 E9E6E1/57534E".split(' '),
             light.map { "${hex(it.container)}/${hex(it.content)}" })
-        assertEquals("1F2A1C/A9C49F 1C2430/A3B6D1 2B1E28/CDA6C3 2E2614/D9C08A 182927/99C6C0 2E1D1B/DDAAA4 221F30/B5ADDC 262422/C9C3BC".split(' '),
+        assertEquals("2C3B27/A9C49F 27344A/A3B6D1 3D2938/CDA6C3 3F331B/D9C08A 213B37/99C6C0 412825/DDAAA4 302B48/B5ADDC 33302D/C9C3BC".split(' '),
             dark.map { "${hex(it.container)}/${hex(it.content)}" })
         for (tint in light + dark) {
             assertTrue("Tint ${hex(tint.content)} on ${hex(tint.container)} is below 4.5:1",
