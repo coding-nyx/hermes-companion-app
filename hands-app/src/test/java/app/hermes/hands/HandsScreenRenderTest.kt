@@ -29,7 +29,7 @@ class HandsScreenRenderTest {
         show()
         rule.onNodeWithTag("hands.start").assertIsDisplayed()
         capture("hands-light-start")
-        rule.onNodeWithText("Control engine").performScrollTo()
+        rule.onNodeWithText("Control method").performScrollTo()
         capture("hands-light-engine")
     }
     @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun darkArmedStateAlwaysShowsStop() {
@@ -38,7 +38,7 @@ class HandsScreenRenderTest {
         rule.onNodeWithTag("hands.disarm").assertIsDisplayed().performClick()
         assertEquals(1, stops)
         capture("hands-dark-active")
-        rule.onNodeWithText("Control engine").performScrollTo()
+        rule.onNodeWithText("Control method").performScrollTo()
         capture("hands-dark-engine")
     }
     @Test @Config(qualifiers = "w320dp-h720dp-night-xhdpi") fun largeTextKeepsServiceAndClientControlsReachable() {
@@ -47,21 +47,21 @@ class HandsScreenRenderTest {
         rule.onNodeWithTag("hands.stop.service").assertIsDisplayed()
         rule.onNodeWithTag("hands.allow").assertDoesNotExist()
         capture("hands-large-control")
-        rule.onNodeWithTag("hands.tab.clients").performClick()
+        rule.onTab("Clients").performClick()
         rule.onNodeWithTag("hands.token.create").performScrollTo().assertIsDisplayed()
         capture("hands-large-clients")
     }
     @Test fun clientsPageExplainsConnectionWithoutAccount() {
         show()
-        rule.onNodeWithTag("hands.tab.clients").performClick()
+        rule.onTab("Clients").performClick()
         rule.onNodeWithTag("hands.token.create").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("No clients connected yet.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("No agents yet.").performScrollTo().assertIsDisplayed()
         capture("hands-light-clients")
     }
     @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun remoteConnectionDisplaysPinnedAddressesAndLocalPairAction() {
         var paired = 0
         show(HandsState(serving = true), remote = remoteFixture(), onPair = { paired++ })
-        rule.onNodeWithTag("hands.tab.clients").performClick()
+        rule.onTab("Clients").performClick()
         rule.onNodeWithTag("hands.remote.pair").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(1, paired)
         capture("hands-remote-dark")
@@ -157,3 +157,8 @@ class HandsScreenRenderTest {
         bitmap.recycle()
     }
 }
+
+/** Hands tabs are a core-design SegmentedControl: find a tab by its label and Tab role. */
+internal fun androidx.compose.ui.test.SemanticsNodeInteractionsProvider.onTab(label: String) =
+    onNode(androidx.compose.ui.test.hasText(label) and androidx.compose.ui.test.SemanticsMatcher.expectValue(
+        androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab))
