@@ -108,7 +108,7 @@ class StudioVoiceRenderTest {
         rule.onNodeWithTag("voice.controls").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
         rule.onNodeWithTag("voice.controls").assertIsDisplayed()
-        rule.onNodeWithText("Voice · Knight live session").assertIsDisplayed()
+        rule.onNodeWithTag("voice.controls.subtitle").assertTextEquals("Knight live session")
         assertEquals("Restoring controls must not start or stop audio", 1, starts)
         assertEquals(0, stops)
     }
@@ -232,13 +232,18 @@ class StudioVoiceRenderTest {
         rule.onNode(hasText("Available") and hasParent(hasTestTag("backend.capability.Voice")), useUnmergedTree = true).assertIsDisplayed()
         capture("connections-${theme(dark)}-fs${(scale * 100).toInt()}")
         rule.onNodeWithTag("nav.voice").assertHeightIsAtLeast(48.dp).performClick()
-        rule.onNodeWithText("Voice · Knight live session").assertIsDisplayed()
+        rule.onNodeWithTag("voice.controls.subtitle").assertTextEquals("Knight live session")
         rule.onNodeWithTag("voice.controls").assertIsDisplayed()
         rule.onNodeWithTag("voice.stage").assertIsDisplayed()
         rule.onAllNodesWithText("Listening", useUnmergedTree = true).assertCountEquals(2)
-        rule.onNodeWithText("Mic on").assertIsDisplayed()
-        rule.onNodeWithText("Speaker on").assertIsDisplayed()
-        rule.onNodeWithText("End voice").assertIsDisplayed()
+        // Call controls read like a phone call: one word each, with on/off as state, not as label text.
+        rule.onNodeWithTag("voice.controls.title").assertTextEquals("knight")
+        rule.onNodeWithTag("voice.controls.mute").assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "On"))
+        rule.onNodeWithTag("voice.stage.speaker").assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "On"))
+        rule.onNodeWithTag("voice.controls.stop").assertIsDisplayed().assert(hasText("End"))
+        rule.onNodeWithTag("voice.level").assertIsDisplayed()
         rule.onNodeWithText("Open Hermes controls").assertDoesNotExist()
         listOf("voice.controls.mute", "voice.stage.speaker", "voice.controls.stop").forEach {
             rule.onNodeWithTag(it).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
@@ -252,7 +257,8 @@ class StudioVoiceRenderTest {
         rule.onNodeWithText("Speak when you are ready.").assertDoesNotExist()
         rule.onNodeWithText("Your mic is muted.").assertIsDisplayed()
         rule.onNodeWithTag("voice.stage.speaker").performClick()
-        rule.onNodeWithText("Speaker off").assertIsDisplayed()
+        rule.onNodeWithTag("voice.stage.speaker")
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Off"))
         assertEquals(1, speakers)
         rule.onNodeWithTag("voice.controls.stop").performClick()
         rule.onNodeWithTag("voice.controls").assertDoesNotExist()
@@ -262,11 +268,12 @@ class StudioVoiceRenderTest {
     @Test fun sampleVoiceOnlyMutatesDemoControls() {
         mount(sample = true)
         rule.onNodeWithTag("nav.voice").performClick()
-        rule.onNodeWithText("Voice · Coder").assertIsDisplayed()
+        rule.onNodeWithTag("voice.controls.title").assertTextEquals("Coder")
         rule.onNodeWithTag("voice.controls.mute").performClick()
         assertTrue(rule.onAllNodesWithText("Mic muted", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         rule.onNodeWithTag("voice.stage.speaker").performClick()
-        rule.onNodeWithText("Speaker off").assertIsDisplayed()
+        rule.onNodeWithTag("voice.stage.speaker")
+            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Off"))
         rule.onNodeWithTag("voice.controls.stop").performClick()
         rule.onNodeWithTag("voice.controls").assertDoesNotExist()
         assertEquals(0, starts + stops + mutes + speakers + dictations + reads + hermesTools)
@@ -365,7 +372,7 @@ class StudioVoiceRenderTest {
         rule.onNodeWithTag("chat.voice").performClick()
         assertEquals(1, dictations)
         rule.onNodeWithTag("voice.stage.open").performClick()
-        rule.onNodeWithText("Voice · Knight live session").assertIsDisplayed()
+        rule.onNodeWithTag("voice.controls.subtitle").assertTextEquals("Knight live session")
         assertEquals("Opening an active call must not toggle it off", 0, starts)
         rule.onNodeWithContentDescription("Close voice controls").performClick()
         rule.onNodeWithContentDescription("Read answer aloud").performClick()
@@ -373,6 +380,50 @@ class StudioVoiceRenderTest {
         rule.onNodeWithTag("voice.stage").assertDoesNotExist()
         rule.onNodeWithText("Voice ended so this message can be read aloud.").assertIsDisplayed()
         capture("chat-read-aloud-notice-dark")
+    }
+
+    @Test fun voiceStagesLight() = voiceStages(dark = false)
+    @Test fun voiceStagesDark() = voiceStages(dark = true)
+    @Test fun voiceStagesLargeLight() = voiceStages(dark = false, scale = 1.5f)
+    @Test fun voiceStagesLargeDark() = voiceStages(dark = true, scale = 1.5f)
+
+    /** Every orb stage on the call screen: preparing, listening, hearing, waiting, speaking and muted. */
+    private fun voiceStages(dark: Boolean, scale: Float = 1f) {
+        org.robolectric.RuntimeEnvironment.setFontScale(scale)
+        rule.activity.actionBar?.hide()
+        val captions = listOf(VoiceCaption("user", "Did the reconnect test pass?"),
+            VoiceCaption("assistant", "Yes. All twelve reconnect cases pass, including the 30-second expiry."))
+        val stages = listOf(
+            "preparing" to listening().copy(voiceMicrophoneReady = false),
+            "listening" to listening(),
+            "hearing" to listening().copy(voiceHearing = true, voiceTranscript = captions.take(1)),
+            "waiting" to listening().copy(voiceStreamState = VoiceStreamState.THINKING, voiceTranscript = captions.take(1)),
+            "speaking" to listening().copy(voiceStreamState = VoiceStreamState.SPEAKING, voiceTranscript = captions),
+            "muted" to listening().copy(voiceStreamState = VoiceStreamState.MUTED, voiceMicrophoneMuted = true, voiceTranscript = captions),
+        )
+        var current by mutableStateOf(stages.first().second)
+        var interrupts = 0
+        rule.setContent {
+            CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
+                VoiceControlsSheet(current, onDismiss = {}, onMute = {}, onSpeaker = {}, onStop = {}, onConversation = {},
+                    onInterrupt = { interrupts++ })
+            }
+        }
+        app.hermes.companion.voice.VoiceInputLevel.level.value = 0.6f
+        stages.forEach { (name, state) ->
+            rule.runOnIdle { current = state }
+            rule.onNodeWithTag("voice.level").assertIsDisplayed()
+            listOf("voice.controls.mute", "voice.stage.speaker", "voice.controls.stop").forEach {
+                rule.onNodeWithTag(it).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            }
+            // At most the latest two captions: what you said and what Hermes is saying.
+            assertTrue(rule.onAllNodesWithText("Did the reconnect test pass?", substring = true).fetchSemanticsNodes().size <= 1)
+            if (name == "speaking") rule.onNodeWithTag("voice.controls.interrupt").assertIsDisplayed().performClick()
+            else rule.onNodeWithTag("voice.controls.interrupt").assertDoesNotExist()
+            capture("stage-$name-${theme(dark)}-fs${(scale * 100).toInt()}")
+        }
+        app.hermes.companion.voice.VoiceInputLevel.level.value = 0f
+        assertEquals(1, interrupts)
     }
 
     private fun theme(dark: Boolean) = if (dark) "dark" else "light"
