@@ -168,9 +168,17 @@ class MessageActionsRenderTest {
         assertEquals(1, regenerated)
     }
 
+    @Test fun onlyTheLatestReplyShowsInlineActions() {
+        mount()
+        rule.onNodeWithTag("chat.more.22").assertIsDisplayed()
+        rule.onNodeWithTag("chat.copy.22").assertIsDisplayed()
+        for (tag in listOf("chat.more.12", "chat.copy.12", "chat.read.12", "chat.regenerate.12")) rule.onNodeWithTag(tag).assertDoesNotExist()
+    }
+
     @Test fun olderAnswersDoNotOfferRegenerateInTheirMenu() {
         mount()
-        rule.onNodeWithTag("chat.more.12").performClick()
+        // Older replies keep every action behind long-press.
+        rule.onNodeWithTag("chat.body.12").performTouchInput { longClick() }
         rule.mainClock.advanceTimeBy(600)
         rule.onNodeWithTag("chat.actions.copy").assertExists()
         rule.onNodeWithTag("chat.actions.regenerate").assertDoesNotExist()

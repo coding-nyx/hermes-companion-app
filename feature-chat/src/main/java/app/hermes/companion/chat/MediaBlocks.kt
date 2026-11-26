@@ -60,12 +60,12 @@ fun MessageBlocks(
                     onFetch = onFetchMedia,
                 )
                 ChatBlockKind.VIDEO -> MediaChip(
-                    label = "VIDEO · ${block.name.ifBlank { "clip" }}",
+                    label = "Video · ${block.name.ifBlank { "clip" }}",
                     tag = "chat.video",
                     onClick = { onOpenMedia(block) },
                 )
                 ChatBlockKind.FILE -> MediaChip(
-                    label = "FILE · ${block.name.ifBlank { "document" }}",
+                    label = "File · ${block.name.ifBlank { "document" }}",
                     tag = "chat.file",
                     onClick = { onOpenMedia(block) },
                 )
@@ -105,7 +105,7 @@ fun MediaThumb(
                 .testTag("chat.image"),
         )
     } else {
-        MediaChip(label = "IMAGE · ${alt.ifBlank { "media" }}", tag = "chat.image.pending", onClick = onOpen)
+        MediaChip(label = "Image · ${alt.ifBlank { "media" }}", tag = "chat.image.pending", onClick = onOpen)
     }
 }
 

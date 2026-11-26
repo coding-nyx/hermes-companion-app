@@ -75,7 +75,7 @@ fun MarkdownBlocks(
             when (block) {
                 is MdBlock.Heading -> Text(
                     text = block.spans.toAnnotated(links = true),
-                    style = CompanionType.Body.copy(
+                    style = CompanionType.Transcript.copy(
                         fontSize = when (block.level) {
                             1 -> 20.sp
                             2 -> 18.sp
@@ -85,14 +85,14 @@ fun MarkdownBlocks(
                         color = CompanionColor.Text,
                     ),
                 )
-                is MdBlock.Paragraph -> MarkdownInline(block.spans, CompanionType.Body)
+                is MdBlock.Paragraph -> MarkdownInline(block.spans, CompanionType.Transcript)
                 is MdBlock.Bullet -> Row {
-                    Text("•  ", style = CompanionType.Body.copy(color = CompanionColor.Text))
-                    MarkdownInline(block.spans, CompanionType.Body, Modifier.weight(1f, fill = false))
+                    Text("•  ", style = CompanionType.Transcript.copy(color = CompanionColor.Text))
+                    MarkdownInline(block.spans, CompanionType.Transcript, Modifier.weight(1f, fill = false))
                 }
                 is MdBlock.Ordered -> Row {
-                    Text("${block.index}.  ", style = CompanionType.Body.copy(color = CompanionColor.Text))
-                    MarkdownInline(block.spans, CompanionType.Body, Modifier.weight(1f, fill = false))
+                    Text("${block.index}.  ", style = CompanionType.Transcript.copy(color = CompanionColor.Text))
+                    MarkdownInline(block.spans, CompanionType.Transcript, Modifier.weight(1f, fill = false))
                 }
                 is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
                     Box(
@@ -102,7 +102,7 @@ fun MarkdownBlocks(
                             .background(CompanionColor.Text),
                     )
                     Spacer(Modifier.width(CompanionSpace.Sm))
-                    MarkdownInline(block.spans, CompanionType.Body.copy(color = CompanionColor.TextDim))
+                    MarkdownInline(block.spans, CompanionType.Transcript.copy(color = CompanionColor.TextDim))
                 }
                 is MdBlock.Image -> MediaThumb(
                     url = block.url,
@@ -242,7 +242,7 @@ private fun TableBlock(block: MdBlock.Table) {
             block.headers.forEach { cell ->
                 Text(
                     text = cell,
-                    style = CompanionType.Body.copy(color = CompanionColor.Text),
+                    style = CompanionType.Transcript.copy(color = CompanionColor.Text),
                     modifier = Modifier.width(cellWidth).padding(end = 8.dp),
                 )
             }
@@ -252,7 +252,7 @@ private fun TableBlock(block: MdBlock.Table) {
                 row.forEach { cell ->
                     Text(
                         text = cell,
-                        style = CompanionType.Body.copy(color = CompanionColor.Text),
+                        style = CompanionType.Transcript.copy(color = CompanionColor.Text),
                         modifier = Modifier.width(cellWidth).padding(end = 8.dp),
                     )
                 }
