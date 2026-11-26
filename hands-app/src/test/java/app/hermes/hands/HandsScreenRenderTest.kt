@@ -25,7 +25,7 @@ class HandsScreenRenderTest {
                 remote = remote, onPair = onPair)
         } }
     }
-    @Test fun darkStartAndEngineSettings() {
+    @Test fun lightStartAndEngineSettings() {
         show()
         rule.onNodeWithTag("hands.start").assertIsDisplayed()
         capture("hands-light-start")
@@ -125,7 +125,23 @@ class HandsScreenRenderTest {
 
         rule.onNodeWithTag("hands.pair.copy_prompt").performScrollTo().assertIsDisplayed().performClick()
         org.junit.Assert.assertEquals(sharedPayload, copiedPayload)
-        capture("hands-share-instructions-glass")
+        capture("hands-share-instructions")
+    }
+
+    @Test fun launcherIconPairsWithCompanion() {
+        val context = rule.activity
+        val size = 432
+        val bitmap = android.graphics.Bitmap.createBitmap(size * 2 + 48, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.rgb(128, 128, 128))
+        listOf(R.drawable.ic_hands_background, R.drawable.ic_hands_foreground).forEach { id ->
+            context.getDrawable(id)!!.apply { setBounds(0, 0, size, size); draw(canvas) }
+        }
+        context.getDrawable(R.drawable.ic_hands)!!.apply { setBounds(size + 48 + 120, 120, size * 2 + 48 - 120, size - 120); draw(canvas) }
+        val file = java.io.File("build/reports/hands-render/hands-launcher-icon.png")
+        file.parentFile?.mkdirs()
+        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
     }
 
     private fun remoteFixture() = RemoteAccessState(true, "ab12cd34".repeat(8),

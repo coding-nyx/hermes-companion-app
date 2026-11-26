@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="studio_background">#111110</color>
+    <color name="studio_ink">#EDEDEB</color>
+    <bool name="studio_light_bars">false</bool>
+</resources>

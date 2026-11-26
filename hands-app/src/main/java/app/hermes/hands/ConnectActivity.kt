@@ -14,7 +14,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.hermes.companion.design.ActionButton
 import app.hermes.companion.design.ActionKind
+import app.hermes.companion.design.CompanionColor
+import app.hermes.companion.design.CompanionSpace
+import app.hermes.companion.design.CompanionType
+import app.hermes.companion.design.PageToolbar
 import app.hermes.hands.ui.*
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,18 +64,18 @@ class ConnectActivity : ComponentActivity() {
                     finish()
                 }
             }
-            Column(Modifier.fillMaxSize().background(HandsTheme.colors.background).safeDrawingPadding()) {
-                PageToolbar("Connect to Hands", "LOCAL APPROVAL")
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    GlassCard(padded = true, modifier = Modifier.fillMaxWidth()) {
-                        if (preparing) Text("Stopping control before local approval…", style = HandsType.Body)
+            Column(Modifier.fillMaxSize().background(CompanionColor.Void).safeDrawingPadding()) {
+                PageToolbar("Connect to Hands", "Local approval")
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (preparing) Text("Stopping control before local approval…", style = CompanionType.Body)
                         else {
-                            Text("Allow $label to connect?", style = HandsType.Title)
-                            Text("$caller will receive its own revocable client token. It can request control while the Hands service is running. You can stop the service or revoke its access at any time.", style = HandsType.Body)
-                            if (incomingProtection.isNotEmpty()) Text("Add this client's ${incomingProtection.size} protected apps to Hands. Existing protection rules stay in place.", style = HandsType.Body)
+                            Text("Allow $label to connect?", style = CompanionType.TitleSmall)
+                            Text("$caller will receive its own revocable client token. It can request control while the Hands service is running. You can stop the service or revoke its access at any time.", style = CompanionType.Body)
+                            if (incomingProtection.isNotEmpty()) Text("Add this client's ${incomingProtection.size} protected apps to Hands. Existing protection rules stay in place.", style = CompanionType.Body)
                         }
                     }
-                    failure?.let { Text(it, style = HandsType.Body.copy(color = HandsTheme.colors.danger)) }
+                    failure?.let { Text(it, style = CompanionType.Body.copy(color = CompanionColor.Danger)) }
                     if (!preparing) ActionButton("Allow connection", {
                         var issuedClientId: String? = null
                         runCatching {
