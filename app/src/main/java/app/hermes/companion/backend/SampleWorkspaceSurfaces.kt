@@ -54,13 +54,13 @@ internal fun SampleDeviceSurface(onExplain: (String) -> Unit, modifier: Modifier
                 .semantics { contentDescription = "Rename device" }) { MaterialSymbol("edit", CompanionColor.Text, size = 20.dp) }
         })
         SampleDeviceRow("Pairing", "Paired · default")
-        SampleDeviceRow("Gateway connection", "Ready", leadingValue = { MaterialSymbol("check_circle", CompanionColor.Text, size = 20.dp) })
+        SampleDeviceRow("Connection to Hermes", "Ready", leadingValue = { MaterialSymbol("check_circle", CompanionColor.Text, size = 20.dp) })
         SampleSectionHeading("Hands", "Phone control owner")
         SampleDeviceRow("Status", "Connected · control off")
         Column(Modifier.padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Hands owns mobile permissions, SMS, files, notifications and screen control. Companion forwards authorized commands.", style = CompanionType.Secondary)
+            Text("Hands decides what agents can do on this phone: permissions, messages, files, notifications and the screen. Companion only passes on requests you allowed.", style = CompanionType.Secondary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SampleDeviceButton("Arm Hands", "pan_tool", true, "device.arm") { onExplain(demoExplanation) }
+                SampleDeviceButton("Start control", "pan_tool", true, "device.arm") { onExplain(demoExplanation) }
                 SampleDeviceButton("Open Hands", "open_in_new", false, "device.hands.open") { onExplain(demoExplanation) }
             }
         }
