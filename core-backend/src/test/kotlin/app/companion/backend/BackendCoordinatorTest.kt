@@ -185,6 +185,40 @@ class BackendCoordinatorTest {
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
+class BackendReachabilityTest {
+    @Test fun refreshFailureMarksTheHostUnreachableEvenWithCachedBotsAndRecoveryClearsIt() = runTest {
+        var down=false
+        val fake=object:FakeBackend() { override suspend fun bots()=if(down) throw IOException("Host unreachable") else super.bots() }
+        val c=BackendCoordinator(backgroundScope,MemoryStore(),BackendFactory {_,_,_->fake})
+        c.openConnection(fake.connection);runCurrent()
+        assertFalse(c.state.value.unreachable)
+        down=true;c.refresh();runCurrent()
+        assertTrue(c.state.value.unreachable);assertEquals(1,c.state.value.bots.size)
+        down=false;c.refresh();runCurrent()
+        assertFalse(c.state.value.unreachable)
+        c.close()
+    }
+    @Test fun actionErrorsLeaveReachabilityAlone() = runTest {
+        val fake=object:FakeBackend() {
+            override suspend fun connect()=AgentHandshake(connection.name,AgentCapabilities(threadActions=true))
+            override suspend fun rename(thread:AgentThread,title:String):AgentThread=throw BackendRejected("forbidden","Rename not allowed")
+        }
+        val c=BackendCoordinator(backgroundScope,MemoryStore(),BackendFactory {_,_,_->fake})
+        c.openConnection(fake.connection);runCurrent()
+        c.renameThread(AgentThread("t",fake.connection.id,"Chat"),"New");runCurrent()
+        assertNotNull(c.state.value.error);assertFalse(c.state.value.unreachable)
+        c.close()
+    }
+    @Test fun failedConnectIsUnreachable() = runTest {
+        val fake=object:FakeBackend() { override suspend fun connect():AgentHandshake=throw IOException("timeout") }
+        val c=BackendCoordinator(backgroundScope,MemoryStore(),BackendFactory {_,_,_->fake})
+        c.openConnection(fake.connection);runCurrent()
+        assertTrue(c.state.value.unreachable)
+        c.close()
+    }
+}
+
 open class FakeBackend(id:String="test"):AgentBackend {
     override val connection=AgentConnection(id,AgentRuntime.OPENCLAW,id,"http://127.0.0.1")
     override suspend fun connect()=AgentHandshake(connection.name,AgentCapabilities())

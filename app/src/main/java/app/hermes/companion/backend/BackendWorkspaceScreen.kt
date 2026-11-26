@@ -289,10 +289,13 @@ internal fun connectionLabel(connection: app.companion.backend.AgentConnection):
     if (connection.name.equals(connection.runtime.label, ignoreCase = true)) connection.name
     else "${connection.name} · ${connection.runtime.label}"
 
-/** Header status: Sample data is never "Connected"; a failed load with nothing to show is Offline. */
+/**
+ * Header status. Sample data is never "Connected". Offline means the host could not be reached on
+ * connect or refresh, even while cached bots are shown; a failed action never changes the status.
+ */
 internal fun workspaceStatus(state: BackendWorkspaceState): ConnectionStatus = when {
     state.sample -> ConnectionStatus.SAMPLE
     state.connecting -> ConnectionStatus.CONNECTING
-    state.error != null && state.bots.isEmpty() -> ConnectionStatus.OFFLINE
+    state.unreachable -> ConnectionStatus.OFFLINE
     else -> ConnectionStatus.CONNECTED
 }
