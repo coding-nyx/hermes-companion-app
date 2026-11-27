@@ -1877,28 +1877,46 @@ class DashboardClient internal constructor(
         }
     }
 
-    suspend fun checkHermesUpdate(origin: String): HermesUpdateStatus =
-        get(hostMachine(origin, "/api/hermes/update/check")) { body ->
-            val obj = Json.parseToJsonElement(body).jsonObject
-            val currentVer = obj["current_version"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val updateAvail = obj["update_available"]?.jsonPrimitive?.booleanOrNull ?: false
-            val canApply = obj["can_apply"]?.jsonPrimitive?.booleanOrNull ?: false
-            val behind = obj["behind"]?.jsonPrimitive?.intOrNull ?: 0
-            val cmd = obj["update_command"]?.jsonPrimitive?.contentOrNull ?: "hermes update"
-            val commits = obj["commits"]?.jsonArray
-            val firstSummary = commits?.firstOrNull()?.jsonObject?.get("summary")?.jsonPrimitive?.contentOrNull.orEmpty()
-            HermesUpdateStatus(
-                currentVersion = currentVer,
-                updateAvailable = updateAvail,
-                canApply = canApply,
-                behind = behind,
-                summary = firstSummary,
-                updateCommand = cmd,
-            )
-        }
+    /** `force` busts the host's 24 h cache so "Check now" reflects reality. */
+    suspend fun checkHermesUpdate(origin: String, force: Boolean = false): HermesUpdateStatus =
+        get(hostMachine(origin, "/api/hermes/update/check" + if (force) "?force=true" else "")) { HermesUpdateJson.parseCheck(it) }
 
-    suspend fun applyHermesUpdate(origin: String): Boolean =
-        post(hostMachine(origin, "/api/hermes/update"), "{}") { true }
+    /**
+     * Starts `hermes update` on the host. A refusal comes back as HTTP 200 with `ok:false`, so it is
+     * returned as [app.hermes.companion.model.HermesUpdateStart.Refused], never dropped.
+     */
+    suspend fun startHermesUpdate(origin: String): app.hermes.companion.model.HermesUpdateStart = try {
+        post(hostMachine(origin, "/api/hermes/update"), "{}") { HermesUpdateJson.parseStart(it) }
+    } catch (e: DashboardException) {
+        app.hermes.companion.model.HermesUpdateStart.Failed(e.code, e.message.orEmpty())
+    } catch (e: java.io.IOException) {
+        app.hermes.companion.model.HermesUpdateStart.Failed("network", "Couldn't reach the host.")
+    }
+
+    /**
+     * One read of the update's log tail, running flag and durable receipt. A dropped connection is an
+     * ordinary [app.hermes.companion.model.HermesUpdateProgressResult.Failed] because Hermes restarts mid-update.
+     */
+    suspend fun hermesUpdateProgress(origin: String, lines: Int = 200): app.hermes.companion.model.HermesUpdateProgressResult = try {
+        get(hostMachine(origin, "/api/actions/hermes-update/status?lines=${lines.coerceIn(1, 2000)}")) { body ->
+            HermesUpdateJson.parseProgress(body)?.let { app.hermes.companion.model.HermesUpdateProgressResult.Progress(it) }
+                ?: app.hermes.companion.model.HermesUpdateProgressResult.Failed("bad_response", "Hermes sent an answer Companion couldn't read.")
+        }
+    } catch (e: DashboardException) {
+        if (e.code == "http_404" || e.code == "http_405") app.hermes.companion.model.HermesUpdateProgressResult.Unsupported
+        else app.hermes.companion.model.HermesUpdateProgressResult.Failed(e.code, e.message.orEmpty())
+    } catch (e: java.io.IOException) {
+        app.hermes.companion.model.HermesUpdateProgressResult.Failed("network", "Couldn't reach the host.")
+    }
+
+    /** Read-only GET used by the post-update compatibility check. Returns the HTTP status, or -1 when the host is unreachable. */
+    suspend fun probeRead(origin: String, path: String): Int = try {
+        get(hostMachine(origin, path)) { 200 }
+    } catch (e: DashboardException) {
+        e.code.removePrefix("http_").toIntOrNull() ?: if (e.code == "host_dashboard_down") 502 else -1
+    } catch (e: java.io.IOException) {
+        -1
+    }
 
     private fun httpError(code: Int, body: String, url: String): DashboardException {
         val err = runCatching {

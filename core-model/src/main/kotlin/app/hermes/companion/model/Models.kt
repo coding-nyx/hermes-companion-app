@@ -516,6 +516,13 @@ data class HermesUpdateStatus(
     val behind: Int = 0,
     val summary: String = "",
     @SerialName("update_command") val updateCommand: String = "hermes update",
+    /** `git`, `docker`, `apt`, `nix`, `managed-runtime`, `desktop-app`... Blank on hosts that do not say. */
+    @SerialName("install_method") val installMethod: String = "",
+    /** The host's own guidance for installs it cannot update in place. */
+    val message: String = "",
+    val commits: List<UpdateCommit> = emptyList(),
+    /** The host answered but could not run its check (`behind: null`). */
+    val couldNotCheck: Boolean = false,
 )
 
 @Serializable

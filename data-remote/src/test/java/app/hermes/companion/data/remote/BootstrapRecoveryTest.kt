@@ -86,7 +86,8 @@ class BootstrapRecoveryTest {
             val origin = host.url("/").toString()
             val api = DashboardClient().apply { bindOrigin(origin); sessionToken = "old" }
             host.enqueue(rejected())
-            assertEquals("http_401", failure { api.applyHermesUpdate(origin) })
+            // The update start reports a rejected POST as a typed failure instead of throwing; it is still sent once.
+            assertEquals("http_401", (api.startHermesUpdate(origin) as app.hermes.companion.model.HermesUpdateStart.Failed).code)
             assertEquals("POST", host.takeRequest().method)
             assertEquals(1, host.requestCount)
         }
