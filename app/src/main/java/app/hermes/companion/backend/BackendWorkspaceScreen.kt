@@ -78,6 +78,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     BackHandler(enabled=state.thread!=null, onBack = back)
     if(state.connection==null) { ConnectionSetup(state,coordinator,onExit); return }
     val connection=requireNotNull(state.connection)
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding()
         .then(if (state.thread == null) Modifier.imePadding() else Modifier).testTag("backend.workspace")) {
         PageToolbar(state.thread?.title ?: when(state.section) {"Bots"->"Bots";"Chats"->"Chats";else->state.section},
@@ -258,6 +259,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
             onDismiss = { coordinator.section("Bots") }, onMute = { demoMicMuted = !demoMicMuted },
             onSpeaker = { demoSpeaker = !demoSpeaker }, onStop = { coordinator.section("Bots") },
             onConversation = { state.bots.find { it.name == "Coder" }?.let(coordinator::open) ?: coordinator.section("Chats") })
+    }
     }
     sampleInfo?.let { message ->
         AlertDialog(onDismissRequest = { sampleInfo = null }, containerColor = CompanionColor.VoidElevated,

@@ -1,5 +1,6 @@
 package app.hermes.companion
 
+import androidx.activity.compose.BackHandler
 import app.hermes.companion.voice.OFFLINE_REPLY_NOTICE
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -36,10 +37,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
@@ -260,16 +263,19 @@ private fun CallControl(symbol: String, label: String, active: Boolean, onClick:
 @Composable
 internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, onMute: () -> Unit, onSpeaker: () -> Unit,
     onStop: () -> Unit, onConversation: () -> Unit, onInterrupt: () -> Unit = {}) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        if (dialogWindow != null) app.hermes.companion.settings.CompanionSystemBars(dialogWindow)
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier.fillMaxSize()
+            .semantics { isTraversalGroup = true }
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { it.consume() } } } },
+        color = CompanionColor.Void,
+        contentColor = CompanionColor.Text,
+    ) {
         val muted = state.voiceMicrophoneMuted
         val stage = voiceOrbStage(state)
         val bot = state.activeProfile?.displayName?.ifBlank { null } ?: state.activeProfileId ?: "Companion"
         val chat = state.voiceSessionTitle.ifBlank { state.openSession?.title.orEmpty() }
-        Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding().navigationBarsPadding()
-            .testTag("voice.controls")) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().testTag("voice.controls")) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onDismiss, modifier = Modifier.semantics { contentDescription = "Close voice controls" }) {
                     ControlIcon(ControlGlyph.CLOSE)
