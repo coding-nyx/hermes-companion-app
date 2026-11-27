@@ -1,9 +1,10 @@
-"""The mock dashboard's Hermes update stand-in: every mode Companion's update feature has to handle."""
+"""The mock dashboard's Hermes update stand-in: every shape and trap the real host has, and the modes Companion has to handle."""
 
 from __future__ import annotations
 
 import http.client
 import json
+import re
 import sys
 import threading
 import time
@@ -15,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import server  # noqa: E402
 
 STEP = 0.15
+MARKER = re.compile(r"^=== hermes-update completed ([0-9a-f]{32}) ===$")
 
 
 class UpdateMockTests(unittest.TestCase):
@@ -39,129 +41,253 @@ class UpdateMockTests(unittest.TestCase):
         finally:
             conn.close()
 
-    def mode(self, mode):
-        status, _ = self.call("POST", "/__mock/update", {"mode": mode, "step_seconds": STEP})
+    def mode(self, mode, prior=None):
+        body = {"mode": mode, "step_seconds": STEP}
+        if prior:
+            body["prior"] = prior
+        status, _ = self.call("POST", "/__mock/update", body)
         self.assertEqual(200, status)
 
-    def wait_done(self, timeout=5):
+    def status(self):
+        return self.call("GET", "/api/actions/hermes-update/status?lines=50")[1]
+
+    def wait_finished(self, timeout=5):
+        """Poll as Companion does, riding out the hung-up connections of a restart. Returns the first answer carrying our action_id."""
         end = time.time() + timeout
         while time.time() < end:
             try:
-                _, st = self.call("GET", "/api/actions/hermes-update/status?lines=50")
-                if st and not st["running"] and st.get("update_receipt"):
+                st = self.status()
+                if st.get("action_id"):
                     return st
             except (http.client.HTTPException, OSError):
                 pass
             time.sleep(0.03)
         self.fail("the update never finished")
 
-    def test_available_reports_commits_and_a_started_update_succeeds_with_a_marker_and_receipt(self):
+    def start(self):
+        status, started = self.call("POST", "/api/hermes/update")
+        self.assertEqual(200, status)
+        return started
+
+    # ---- check ----
+
+    def test_a_behind_git_host_reports_commits_with_epoch_seconds_and_short_shas(self):
         self.mode("available")
         _, check = self.call("GET", "/api/hermes/update/check?force=true")
         self.assertTrue(check["update_available"] and check["can_apply"])
-        self.assertEqual((3, "0.22.5", "git"), (check["behind"], check["current_version"], check["install_method"]))
-        _, started = self.call("POST", "/api/hermes/update")
-        self.assertTrue(started["ok"])
-        self.assertTrue(started["action_id"])
-        done = self.wait_done()
-        self.assertEqual("succeeded", done["update_receipt"]["outcome"])
-        self.assertEqual(started["action_id"], done["update_receipt"]["action_id"])
-        self.assertIn(f"=== hermes-update completed {started['action_id']} ===", done["lines"])
-        _, after = self.call("GET", "/api/hermes/update/check")
-        self.assertEqual(("0.23.0", False, 0), (after["current_version"], after["update_available"], after["behind"]))
-
-    def test_a_second_start_while_running_attaches_to_the_same_action(self):
-        self.mode("available")
-        _, first = self.call("POST", "/api/hermes/update")
-        _, second = self.call("POST", "/api/hermes/update")
-        self.assertTrue(second["already_running"])
-        self.assertEqual(first["action_id"], second["action_id"])
-        self.wait_done()
-
-    def test_the_log_tail_honours_the_requested_line_count(self):
-        self.mode("available")
-        self.call("POST", "/api/hermes/update")
-        self.wait_done()
-        _, st = self.call("GET", "/api/actions/hermes-update/status?lines=1")
-        self.assertEqual(1, len(st["lines"]))
+        self.assertEqual((3, "0.22.5", "git", "hermes update"), (check["behind"], check["current_version"], check["install_method"], check["update_command"]))
+        for commit in check["commits"]:
+            self.assertEqual(7, len(commit["sha"]))
+            self.assertIsInstance(commit["at"], int)
+        self.assertNotIn("latest_version", check)
 
     def test_current_has_nothing_to_update(self):
         self.mode("current")
         _, check = self.call("GET", "/api/hermes/update/check")
-        self.assertFalse(check["update_available"])
-        self.assertEqual([], check["commits"])
+        self.assertEqual((0, False, []), (check["behind"], check["update_available"], check["commits"]))
 
-    def test_managed_install_cannot_apply_and_refuses_with_the_manual_command_at_http_200(self):
-        self.mode("managed")
+    def test_installs_that_cannot_update_in_place_are_behind_null_and_cannot_apply(self):
+        expected = {
+            "docker": ("docker", "docker compose pull"),
+            "apt": ("apt", "sudo apt install --only-upgrade hermes-agent"),
+            "commit_build": ("commit-build", ""),
+            "steward": ("desktop-app", "Manage updates from within the desktop app"),
+            "nix": ("nix", "nix profile upgrade hermes-agent"),
+        }
+        for mode, (method, command) in expected.items():
+            self.mode(mode)
+            _, check = self.call("GET", "/api/hermes/update/check")
+            self.assertIsNone(check["behind"], mode)
+            self.assertFalse(check["can_apply"], mode)
+            self.assertEqual(method, check["install_method"], mode)
+            self.assertEqual(command, check["update_command"], mode)
+            self.assertTrue(check["message"], mode)
+
+    def test_a_commit_build_has_a_blank_command_and_a_steward_has_words(self):
+        self.mode("commit_build")
+        self.assertEqual("", self.call("GET", "/api/hermes/update/check")[1]["update_command"])
+        self.mode("steward")
+        self.assertNotIn(" ", "".join(self.call("GET", "/api/hermes/update/check")[1]["update_command"].split()))
+
+    def test_rollback_and_held_carry_their_fields(self):
+        self.mode("rollback")
         _, check = self.call("GET", "/api/hermes/update/check")
-        self.assertEqual(("docker", False, True), (check["install_method"], check["can_apply"], check["update_available"]))
-        status, refused = self.call("POST", "/api/hermes/update")
-        self.assertEqual(200, status)
-        self.assertFalse(refused["ok"])
-        self.assertEqual("docker compose pull", refused["update_command"])
+        self.assertEqual(("0.22.9", -1, True), (check["rollback_to"], check["behind"], check["update_available"]))
+        self.mode("held")
+        _, check = self.call("GET", "/api/hermes/update/check")
+        self.assertTrue(check["held"])
+        self.assertTrue(check["message"])
 
-    def test_refuse_mode_answers_ok_false_and_never_starts_anything(self):
-        self.mode("refuse")
-        status, refused = self.call("POST", "/api/hermes/update")
-        self.assertEqual(200, status)
-        self.assertFalse(refused["ok"])
-        self.assertTrue(refused["message"])
-        _, st = self.call("GET", "/api/actions/hermes-update/status")
-        self.assertFalse(st["running"])
-        self.assertNotIn("update_receipt", st)
-
-    def test_check_fail_reports_behind_null(self):
+    def test_check_fail_is_behind_null_on_a_git_install(self):
         self.mode("check_fail")
         _, check = self.call("GET", "/api/hermes/update/check")
         self.assertIsNone(check["behind"])
+        self.assertEqual("git", check["install_method"])
         self.assertTrue(check["message"])
 
-    def test_apply_fail_ends_with_a_failed_receipt_and_no_completion_marker(self):
-        self.mode("apply_fail")
-        self.call("POST", "/api/hermes/update")
-        done = self.wait_done()
-        self.assertEqual("failed", done["update_receipt"]["outcome"])
-        self.assertEqual("Merge conflict in cron/jobs.py", done["update_receipt"]["message"])
-        self.assertFalse(any(line.startswith("=== hermes-update completed") for line in done["lines"]))
+    # ---- start ----
+
+    def test_a_start_returns_a_32_hex_action_id_and_a_second_start_attaches(self):
+        self.mode("available")
+        first = self.start()
+        self.assertTrue(first["ok"])
+        self.assertRegex(first["action_id"], r"^[0-9a-f]{32}$")
+        second = self.start()
+        self.assertTrue(second["already_running"])
+        self.assertEqual(first["action_id"], second["action_id"])
+        self.wait_finished()
+
+    def test_every_refusal_is_http_200_ok_false_with_a_real_error_code(self):
+        expected = {
+            "docker": "docker_update_unsupported", "apt": "apt_update_required", "commit_build": "commit-build",
+            "steward": "dashboard_update_managed_externally", "nix": "nix_update_unsupported", "refuse": "update_not_in_place",
+        }
+        for mode, code in expected.items():
+            self.mode(mode)
+            status, refused = self.call("POST", "/api/hermes/update")
+            self.assertEqual(200, status, mode)
+            self.assertFalse(refused["ok"], mode)
+            self.assertEqual(code, refused["error"], mode)
+            self.assertIsNone(refused["pid"], mode)
+            self.assertTrue(refused["message"], mode)
+            self.assertIn("update_command", refused)
+            self.assertFalse(self.status()["running"], mode)
+
+    # ---- status: the traps ----
+
+    def test_before_any_update_the_status_falls_back_to_the_latest_receipt_with_no_id_of_its_own(self):
+        self.mode("available")
+        st = self.status()
+        self.assertFalse(st["running"])
+        self.assertNotIn("action_id", st)
+        self.assertEqual("success", st["receipt"]["outcome"])
+        self.assertIsNone(st["receipt"]["action_id"])  # another run's receipt: nothing for Companion to credit to its own update
+
+    def test_while_running_the_stale_receipt_is_still_what_the_status_shows(self):
+        for prior, outcome in (("success", "success"), ("refused", "refused"), ("failed", "failed")):
+            self.mode("available", prior=prior)
+            started = self.start()
+            st = self.status()
+            self.assertTrue(st["running"])
+            self.assertIsNone(st["exit_code"])
+            self.assertNotIn("action_id", st)
+            self.assertEqual(outcome, st["receipt"]["outcome"])
+            self.assertNotEqual(started["action_id"], st["receipt"]["action_id"])
+            self.wait_finished()
+
+    def test_with_no_prior_run_there_is_no_receipt_until_the_update_ends(self):
+        self.mode("available", prior="none")
+        self.start()
+        self.assertIsNone(self.status()["receipt"])
+        done = self.wait_finished()
+        self.assertEqual("success", done["receipt"]["outcome"])
+
+    def test_a_successful_update_ends_with_the_marker_our_action_id_post_version_and_exit_code_0(self):
+        self.mode("available")
+        started = self.start()
+        done = self.wait_finished()
+        self.assertEqual(started["action_id"], done["action_id"])
+        r = done["receipt"]
+        self.assertEqual(("success", started["action_id"], "0.23.0"), (r["outcome"], r["action_id"], r["post_version"]))
+        self.assertEqual(0, done["exit_code"])
+        self.assertFalse(done["running"])
+        self.assertEqual([], r["followups"])
+        self.assertIsNone(r["user_action"])
+        for key in ("started_at", "finished_at", "pre_sha", "post_sha", "fleet_states"):
+            self.assertIn(key, r)
+        for key in ("message", "error", "reason", "version"):
+            self.assertNotIn(key, r)  # the real receipt has no such fields
+        marker = MARKER.match(done["lines"][-1])
+        self.assertIsNotNone(marker)
+        self.assertEqual(started["action_id"], marker.group(1))
         _, after = self.call("GET", "/api/hermes/update/check")
-        self.assertEqual("0.22.5", after["current_version"])
+        self.assertEqual(("0.23.0", False, 0), (after["current_version"], after["update_available"], after["behind"]))
 
-    def test_drop_mode_closes_connections_while_restarting_then_recovers(self):
+    def test_the_log_tail_honours_the_requested_line_count(self):
+        self.mode("available")
+        self.start()
+        self.wait_finished()
+        _, st = self.call("GET", "/api/actions/hermes-update/status?lines=1")
+        self.assertEqual(1, len(st["lines"]))
+
+    def test_a_partial_update_carries_followups_and_a_user_action(self):
+        self.mode("partial")
+        self.start()
+        r = self.wait_finished()["receipt"]
+        self.assertEqual("partial", r["outcome"])
+        self.assertEqual(["restart-gateway", "plugins"], [f["step"] for f in r["followups"]])
+        self.assertTrue(all(f["reason"] for f in r["followups"]))
+        self.assertTrue(r["user_action"]["command"])
+
+    def test_a_failed_update_has_a_failed_receipt_a_marker_and_no_exit_code(self):
+        self.mode("apply_fail")
+        self.start()
+        done = self.wait_finished()
+        self.assertEqual("failed", done["receipt"]["outcome"])
+        self.assertIsNone(done["exit_code"])  # only success and partial carry one
+        self.assertTrue(MARKER.match(done["lines"][-1]), "a marker is printed for failures too")
+        self.assertEqual("Merge conflict in cron/jobs.py", done["receipt"]["followups"][0]["reason"])
+        self.assertEqual("0.22.5", self.call("GET", "/api/hermes/update/check")[1]["current_version"])
+
+    def test_refused_and_interrupted_receipts(self):
+        self.mode("refused_receipt")
+        self.start()
+        r = self.wait_finished()["receipt"]
+        self.assertEqual("refused", r["outcome"])
+        self.assertTrue(r["user_action"]["message"])
+        self.mode("interrupted")
+        self.start()
+        self.assertEqual("interrupted", self.wait_finished()["receipt"]["outcome"])
+
+    def test_a_dashboard_that_did_not_restart_keeps_reporting_the_old_version_and_an_update(self):
+        self.mode("cached_version")
+        self.start()
+        self.assertEqual("success", self.wait_finished()["receipt"]["outcome"])
+        _, check = self.call("GET", "/api/hermes/update/check")
+        self.assertEqual(("0.22.5", True), (check["current_version"], check["update_available"]))
+
+    def test_a_dashboard_restart_hangs_up_then_answers_running_false_with_no_run_of_its_own_then_finishes(self):
         self.mode("drop")
-        self.call("POST", "/api/hermes/update")
-        time.sleep(2 * STEP + 0.04)  # inside the restart window
+        started = self.start()
+        time.sleep(2 * STEP + 0.04)  # inside the hung-up window
         with self.assertRaises((http.client.HTTPException, OSError)):
-            self.call("GET", "/api/actions/hermes-update/status")
-        done = self.wait_done()
-        self.assertEqual("succeeded", done["update_receipt"]["outcome"])
+            self.status()
+        time.sleep(STEP)  # the dashboard is back, its registries gone, the CLI not yet finished
+        st = self.status()
+        self.assertEqual((False, None, "running", None), (st["running"], st["exit_code"], st["receipt"]["outcome"], st["receipt"]["action_id"]))
+        self.assertEqual([], st["lines"])
+        self.assertNotIn("action_id", st)
+        done = self.wait_finished()
+        self.assertEqual(("success", started["action_id"]), (done["receipt"]["outcome"], done["receipt"]["action_id"]))
 
-    def test_drop_mode_leaves_the_rest_of_the_api_alone(self):
+    def test_a_restart_leaves_the_rest_of_the_api_alone(self):
         self.mode("drop")
-        self.call("POST", "/api/hermes/update")
+        self.start()
         time.sleep(2 * STEP + 0.04)
         status, _ = self.call("GET", "/api/profiles")
         self.assertEqual(200, status)
-        self.wait_done()
+        self.wait_finished()
 
     def test_silent_mode_shows_no_log_until_it_finishes(self):
         self.mode("silent")
-        self.call("POST", "/api/hermes/update")
-        _, st = self.call("GET", "/api/actions/hermes-update/status")
+        self.start()
+        st = self.status()
         self.assertTrue(st["running"])
-        self.assertNotIn("lines", st)
-        self.assertEqual("succeeded", self.wait_done()["update_receipt"]["outcome"])
+        self.assertEqual([], st["lines"])
+        self.assertTrue(self.wait_finished()["lines"])
 
     def test_no_status_mode_has_no_progress_route(self):
         self.mode("no_status")
         status, _ = self.call("GET", "/api/actions/hermes-update/status")
         self.assertEqual(404, status)
-        self.assertTrue(self.call("POST", "/api/hermes/update")[1]["ok"])
+        self.assertTrue(self.start()["ok"])
 
-    def test_an_unknown_mode_is_rejected_and_the_old_one_kept(self):
+    def test_an_unknown_mode_or_prior_is_rejected_and_the_old_one_kept(self):
         self.mode("current")
         status, body = self.call("POST", "/__mock/update", {"mode": "nonsense"})
-        self.assertEqual(400, status)
-        self.assertEqual("bad_mode", body["error"])
+        self.assertEqual((400, "bad_mode"), (status, body["error"]))
+        status, body = self.call("POST", "/__mock/update", {"mode": "available", "prior": "nonsense"})
+        self.assertEqual((400, "bad_mode"), (status, body["error"]))
         self.assertFalse(self.call("GET", "/api/hermes/update/check")[1]["update_available"])
 
 
