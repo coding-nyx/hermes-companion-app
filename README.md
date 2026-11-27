@@ -103,6 +103,8 @@ Use JDK **17**, an Android SDK with API **35**, and the checked-in Gradle wrappe
 ./gradlew :app:assembleRelease
 ```
 
+The first build downloads the pinned sherpa-onnx AAR (on-device speech) from its GitHub release into `app/libs/` and refuses it if its SHA-256 differs, so compiling needs network access once. To build offline, put `sherpa-onnx-2.0.1.aar` in `app/libs/` first.
+
 To build the side-by-side ARM64 evaluation app:
 
 ```sh

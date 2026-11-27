@@ -269,7 +269,8 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     }
     if(notices) {
         val context=androidx.compose.ui.platform.LocalContext.current
-        val text=remember { listOf("companion-notices.txt", "licenses/OFL-Geist.txt", "licenses/OFL-GeistMono.txt", "licenses/Apache-2.0-MaterialSymbols.txt")
+        val text=remember { listOf("companion-notices.txt", "licenses/OFL-Geist.txt", "licenses/OFL-GeistMono.txt", "licenses/Apache-2.0-MaterialSymbols.txt",
+            "licenses/CC-BY-4.0-Parakeet.txt", "licenses/Apache-2.0-MIT-SherpaOnnx.txt")
             .joinToString("\n\n") { asset -> context.assets.open(asset).bufferedReader().use { it.readText() } } }
         AlertDialog(onDismissRequest={notices=false},containerColor=CompanionColor.VoidElevated,
             title={Text("Open-source notices")},text={Text(text,style=CompanionType.Caption,modifier=Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()))},

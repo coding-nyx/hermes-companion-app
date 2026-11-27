@@ -173,7 +173,8 @@ fun CompanionShell(
     onCancelRewind: () -> Unit = {},
     onRegenerate: () -> Unit = {},
     onReadAloud: (ChatMessage) -> Unit = {},
-    onSpeechBackend: (app.hermes.companion.model.SpeechBackend) -> Unit = {},
+    onSpeechChoice: (app.hermes.companion.model.SpeechChoice) -> Unit = {},
+    speechModel: app.hermes.companion.settings.SpeechModelActions = app.hermes.companion.settings.SpeechModelActions.None,
     onRefreshVoiceSettings: () -> Unit = {},
     onSaveVoiceSettings: (Map<String, String>) -> Unit = {},
     onVoicePacing: (Int) -> Unit = {},
@@ -358,7 +359,8 @@ fun CompanionShell(
             onConversation = { showVoiceControls = false; onReturnToVoiceConversation() })
         if (showVoiceStart) VoiceStartSheet(state, onDismiss = { showVoiceStart = false },
             onStart = { showVoiceStart = false; onToggleVoiceStream() },
-            onChoose = { showVoiceStart = false; onTab(MainTab.THREADS) })
+            onChoose = { showVoiceStart = false; onTab(MainTab.THREADS) },
+            speechModel = speechModel)
 
         LaunchedEffect(showModelSheet, showSettingsSheet) {
             if ((showModelSheet || showSettingsSheet) && state.modelCatalog == null) {
@@ -469,7 +471,8 @@ fun CompanionShell(
                     showSettingsSheet = false
                     onTab(tab)
                 },
-                onSpeechBackend = onSpeechBackend,
+                onSpeechChoice = onSpeechChoice,
+                speechModel = speechModel,
                 onRefreshVoiceSettings = onRefreshVoiceSettings, onSaveVoiceSettings = onSaveVoiceSettings, onVoicePacing = onVoicePacing, onLoadVoiceOptions = onLoadVoiceOptions,
                 onToggleStay = onToggleStay,
                 onToggleKeepA11y = onToggleKeepA11y,

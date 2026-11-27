@@ -45,6 +45,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.hermes.companion.settings.SpeechModelActions
+import app.hermes.companion.settings.SpeechModelNeeded
+import app.hermes.companion.voice.stt.SpeechSupport
+import app.hermes.companion.voice.stt.SpeechModelStatus
 import app.hermes.companion.design.*
 
 internal enum class VoiceControlGlyph { WAVE, MIC, MUTED, END, SPEAKER, AUTO }
@@ -93,6 +97,9 @@ internal fun voiceStageLabel(state: CompanionState): String = if (state.isVoiceS
     VoiceStreamState.MUTED -> "Microphone muted"
 }.let { if (state.voiceMicrophoneMuted && state.voiceStreamState != VoiceStreamState.MUTED) "$it · Mic muted" else it }
 
+/** Notices that report progress or a fallback, not a problem: shown plainly, never in the warning colour. */
+internal fun isProgressNotice(text: String) = text == OFFLINE_REPLY_NOTICE || text == SpeechSupport.GETTING_READY
+
 /** A failed turn is shown where the caller is already looking, until they speak again. */
 internal fun voiceDockNotice(state: CompanionState): String? =
     state.voiceTurnNotice.takeIf { it.isNotBlank() && !state.voiceHearing &&
@@ -110,7 +117,7 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
     val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.medium)
     val notice = voiceDockNotice(state)
     val stageColor = when {
-        state.approval != null || (notice != null && notice != OFFLINE_REPLY_NOTICE) -> CompanionColor.Warn
+        state.approval != null || (notice != null && !isProgressNotice(notice)) -> CompanionColor.Warn
         else -> CompanionColor.TextDim
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 0.dp else 6.dp)
@@ -316,7 +323,7 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                         else -> null
                     }
                     if (hint != null) Text(hint, style = CompanionType.Secondary, color = if (state.voicePauseReason.isBlank() &&
-                        state.voiceTurnNotice.isNotBlank() && state.voiceTurnNotice != OFFLINE_REPLY_NOTICE &&
+                        state.voiceTurnNotice.isNotBlank() && !isProgressNotice(state.voiceTurnNotice) &&
                         !state.voiceHearing && !muted) CompanionColor.Warn else CompanionColor.TextDim,
                         modifier = Modifier.fillMaxWidth().padding(top = 16.dp).semantics { liveRegion = LiveRegionMode.Polite })
                     if (state.approval != null) ActionButton("Review pending approval", onConversation, kind = ActionKind.PRIMARY,
@@ -349,7 +356,8 @@ private fun VoiceIdentity(state: CompanionState) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onStart: () -> Unit, onChoose: () -> Unit) {
+internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onStart: () -> Unit, onChoose: () -> Unit,
+    speechModel: SpeechModelActions = SpeechModelActions.None) {
     val unavailable = when {
         state.loading -> "Wait for the host connection to finish."
         state.activeProfileId == null -> "Select a profile before starting voice."
@@ -357,6 +365,9 @@ internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onSta
         state.streaming || state.submitting || state.creatingThread -> "Wait for the current reply before starting voice."
         else -> null
     }
+    val model = state.speechModel
+    val needsModel = state.needsSpeechModel
+    val unsupported = state.speechUnsupported
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).testTag("voice.start"),
@@ -365,9 +376,14 @@ internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onSta
             VoiceIdentity(state)
             PreferenceRow("Conversation", state.openSession?.title?.ifBlank { "Untitled conversation" } ?: "New conversation")
             if (unavailable != null) StatusStrip(unavailable, tone = CompanionColor.Warn)
-            else Text("Choose the conversation before listening starts.", style = CompanionType.Body)
-            ActionButton(if (state.openSession != null) "Start voice here" else "Start a new voice conversation", onStart,
-                enabled = unavailable == null, kind = ActionKind.PRIMARY,
+            else if (!needsModel && !unsupported) Text("Choose the conversation before listening starts.", style = CompanionType.Body)
+            // The phone is the chosen listener but cannot run the model: say so. Nothing falls back to the host.
+            if (unsupported) StatusStrip(SpeechSupport.UNSUPPORTED_HERE, tone = CompanionColor.Warn, modifier = Modifier.testTag("voice.start.unsupported"))
+            // No model yet: the download replaces the start button, so a call can never begin without it.
+            if (needsModel) SpeechModelNeeded(model, speechModel, "voice.start")
+            else ActionButton(
+                if (state.openSession != null) "Start voice here" else "Start a new voice conversation", onStart,
+                enabled = unavailable == null && !unsupported, kind = ActionKind.PRIMARY,
                 modifier = Modifier.fillMaxWidth().testTag("voice.start.confirm"))
             ActionButton("Choose another conversation", onChoose,
                 modifier = Modifier.fillMaxWidth().testTag("voice.start.choose"))

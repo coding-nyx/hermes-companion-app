@@ -76,7 +76,8 @@ class CyberpunkChatControlsRenderTest {
 
     @Test fun voicePreviewDoesNotStartMicrophoneUntilConfirmed() {
         var starts = 0
-        rule.setContent { CompanionTheme { VoiceStartSheet(voice(), {}, { starts++ }, {}) } }
+        // The model is installed here: this test is about the microphone waiting for the user's confirmation.
+        rule.setContent { CompanionTheme { VoiceStartSheet(voice().copy(speechModel = app.hermes.companion.voice.stt.SpeechModelStatus.Ready), {}, { starts++ }, {}) } }
         rule.onNodeWithText("Host").assertExists()
         rule.onNodeWithText("Agent").assertExists()
         assertEquals(0, starts)

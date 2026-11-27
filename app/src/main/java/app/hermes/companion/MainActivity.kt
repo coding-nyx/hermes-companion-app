@@ -46,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import app.hermes.companion.device.LiveOverlay
 import app.hermes.companion.settings.CompanionAppTheme
+import app.hermes.companion.settings.SpeechModelDialog
 import app.hermes.companion.settings.CompanionSystemBars
 import app.hermes.companion.domain.DeviceLanePolicy
 import app.hermes.companion.domain.PrivilegePolicy
@@ -537,7 +538,8 @@ class MainActivity : FragmentActivity() {
                     onCheckUpdate = vm::checkUpdates,
                     onApplyUpdate = vm::applyUpdate,
                     onReadAloud = vm::readMessageAloud,
-                    onSpeechBackend = vm::setSpeechBackend,
+                    onSpeechChoice = vm::setSpeechChoice,
+                    speechModel = vm.speechModelActions,
                     onRefreshVoiceSettings = vm::loadVoiceSettings, onSaveVoiceSettings = vm::saveVoiceSettings,
                     onVoicePacing = vm::setVoicePacing, onStopVoicePlayback = vm::stopVoicePlayback, onLoadVoiceOptions = vm::loadVoiceOptions,
                     onVoiceClick = dictate,
@@ -592,6 +594,9 @@ class MainActivity : FragmentActivity() {
                         },
                     )
                 }
+                // Dictation or a voice start that needs the speech model asks here, over either shell.
+                if (state.speechModelPrompt && !state.appLocked) SpeechModelDialog(
+                    state.speechModel, vm.speechModelActions, onDismiss = vm::dismissSpeechModelPrompt)
                 }
             }
         }

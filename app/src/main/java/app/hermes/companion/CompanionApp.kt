@@ -19,6 +19,17 @@ class CompanionApp : Application() {
     internal var conversationState: MutableStateFlow<CompanionState>? = null
     internal var conversationChat: ChatSessionManager? = null
     internal var voiceController: app.hermes.companion.voice.VoiceSessionController? = null
+    /** The on-device speech model: its download state, and the transcriber a call or dictation opens. */
+    val speechModels: app.hermes.companion.voice.stt.SpeechModelManager by lazy {
+        app.hermes.companion.voice.stt.SpeechModelManager(java.io.File(noBackupFilesDir, "stt"), appScope,
+            memoryOk = {
+                // Loading takes about a gigabyte; do not start unless the phone has that much free right now.
+                val info = android.app.ActivityManager.MemoryInfo()
+                getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(info)
+                app.hermes.companion.voice.stt.SpeechSupport.enoughMemory(info.availMem, info.lowMemory)
+            },
+            isMetered = { getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered })
+    }
     val voiceJournal by lazy { app.hermes.companion.data.local.VoiceJournal.encrypted(this) }
     val nativeBotOperations by lazy { app.hermes.companion.data.local.NativeBotOperationStore.encrypted(this) }
     /** One DashboardClient per host (A8.5): token, cookies and sockets never cross hosts. */

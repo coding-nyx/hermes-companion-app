@@ -1,5 +1,6 @@
 package app.hermes.companion.speechlab
 
+
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -7,15 +8,11 @@ import android.os.BatteryManager
 import android.os.Debug
 import android.os.SystemClock
 import app.hermes.companion.data.remote.DashboardClient
-import com.k2fsa.sherpa.onnx.OfflineRecognizer
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlinx.coroutines.CoroutineDispatcher
+import app.hermes.companion.voice.stt.OnDeviceTranscriber
+import app.hermes.companion.voice.stt.SpeechModelSpec
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
 
 /** One engine the lab can score. On-device models and the host share this so results line up. */
 internal interface LabTranscriber : AutoCloseable {
@@ -25,28 +22,16 @@ internal interface LabTranscriber : AutoCloseable {
 }
 
 /**
- * sherpa-onnx offline recogniser for one installed [SpeechModelSpec]. Construction loads the
- * model (hundreds of MB); decodes run one at a time on [dispatcher], never on Main or IO.
+ * The same on-device transcriber the call loop uses, scored under the lab's engine name. Opening
+ * it loads the model (hundreds of MB); closing it frees the memory.
  */
 internal class OnDeviceLabTranscriber(
     spec: SpeechModelSpec,
-    dir: File,
-    threads: Int,
-    private val dispatcher: CoroutineDispatcher,
+    private val inner: OnDeviceTranscriber,
 ) : LabTranscriber {
     override val engine = spec.id
-    private val recognizer = OfflineRecognizer(null, spec.config(dir, threads))
-
-    override suspend fun transcribe(wav: ByteArray): String = withContext(dispatcher) {
-        val stream = recognizer.createStream()
-        try {
-            stream.acceptWaveform(pcm16ToFloat(wav), 16000)
-            recognizer.decode(stream)
-            recognizer.getResult(stream).text.trim()
-        } finally { stream.release() }
-    }
-
-    override fun close() = recognizer.release()
+    override suspend fun transcribe(wav: ByteArray): String = inner.transcribe(wav)
+    override fun close() = inner.close()
 }
 
 /** Today's path: the connected Hermes host transcribes the same WAV. Baseline only. */
@@ -60,14 +45,6 @@ internal class HostLabTranscriber(
         client.transcribeAudio(origin, profile, wav, "audio/wav").text.trim()
 }
 
-/** Strips a 44-byte PCM16 WAV header (as written by the lab and the call capture) and scales to -1..1. */
-internal fun pcm16ToFloat(wav: ByteArray): FloatArray {
-    val offset = if (wav.size >= 44 && String(wav, 0, 4) == "RIFF") 44 else 0
-    val buffer = ByteBuffer.wrap(wav, offset, wav.size - offset).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-    return FloatArray(buffer.remaining()) { buffer.get(it) / 32768f }
-}
-
-internal fun wavDurationMs(wav: ByteArray): Long = ((wav.size - 44).coerceAtLeast(0) / 2) * 1000L / 16000
 
 /** Peak native heap and PSS while [block] runs, sampled every 200 ms; PSS is the honest number. */
 internal class MemoryProbe {

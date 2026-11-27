@@ -23,6 +23,12 @@ import app.hermes.companion.domain.ProfileScope
 import app.hermes.companion.domain.SessionLists
 import app.hermes.companion.domain.ThreadSort
 import app.hermes.companion.model.ChatAttachment
+import app.hermes.companion.model.SpeechChoice
+import app.hermes.companion.settings.SpeechModelActions
+import app.hermes.companion.voice.stt.DictationInputs
+import app.hermes.companion.voice.stt.SpeechModelStatus
+import app.hermes.companion.voice.stt.SpeechSupport
+import app.hermes.companion.model.TranscriptionSource
 import app.hermes.companion.model.ChatBlockKind
 import app.hermes.companion.model.ChatMessage
 import app.hermes.companion.model.DeviceArm
@@ -74,7 +80,11 @@ class CompanionViewModel(
             keepA11yAvailable = false,
             threadSort = ThreadSort.parse(sticky.threadSort),
             showArchived = sticky.showArchived,
-            speechBackend = runCatching { SpeechBackend.valueOf(sticky.speechBackend.orEmpty()) }.getOrDefault(SpeechBackend.HOST),
+            speechBackend = sticky.storedSpeech().backend,
+            // An install that saved only a backend has no source of its own, and reads as the phone.
+            transcriptionSource = sticky.storedSpeech().source,
+            speechModel = runtime.speechModels.status.value,
+            onDeviceSpeechSupported = runtime.speechModels.supported,
             voicePacingMs = sticky.voicePacingMs,
             biometricLock = sticky.biometricLock,
             appLocked = sticky.biometricLock,
@@ -115,12 +125,12 @@ class CompanionViewModel(
         val profile = st.activeProfileId ?: error("Select a profile to use host speech")
         return NativeSpeechTransport(client(origin), origin, profile)
     }
-    private fun speechInput(st: CompanionState): SpeechInput = when (st.speechBackend) {
-        SpeechBackend.SYSTEM -> VoiceInputManager(runtime)
-        SpeechBackend.HOST -> {
-            HostSpeechInput(viewModelScope, AndroidSpeechCapture(runtime), transport(st))
-        }
+    /** Dictation follows the speech choice: the phone's own model, the host, or Android. The host is never touched unless chosen. */
+    private val dictationInputs by lazy {
+        DictationInputs(viewModelScope, { AndroidSpeechCapture(runtime) }, { VoiceInputManager(runtime) },
+            { transport(_state.value) }, runtime.speechModels)
     }
+    private fun speechInput(st: CompanionState): SpeechInput = dictationInputs.create(st.speechBackend, st.transcriptionSource)
     private fun speechOutput(st: CompanionState, cb: SpeechCallbacks): SpeechOutput = when (st.speechBackend) {
         SpeechBackend.SYSTEM -> TextToSpeechEngine(runtime, cb.onStart, cb.onCompleted, cb.onError, VoiceAudioSession.attributes)
         SpeechBackend.HOST -> {
@@ -129,9 +139,31 @@ class CompanionViewModel(
             } else HostSpeechOutput(viewModelScope, transport(st), AndroidSpeechPlayer(), cb)
         }
     }
-    fun setSpeechBackend(backend: SpeechBackend) {
-        sticky.speechBackend = backend.name
-        _state.update { it.copy(speechBackend = backend) }
+    fun setSpeechChoice(choice: SpeechChoice) {
+        sticky.saveSpeech(choice)
+        _state.update { it.copy(speechBackend = choice.backend,
+            transcriptionSource = if (choice == SpeechChoice.SYSTEM) it.transcriptionSource else choice.source) }
+    }
+    /** Downloads the speech model, asking first when the phone is on mobile data. */
+    fun downloadSpeechModel() = runtime.speechModels.download()
+    fun confirmSpeechModelOnMobileData() = runtime.speechModels.download(confirmedMobileData = true)
+    fun waitForWifiToDownloadSpeech() = runtime.speechModels.waitForWifi()
+    fun cancelSpeechModelDownload() = runtime.speechModels.cancelDownload()
+    fun removeSpeechModel() = runtime.speechModels.remove()
+    fun dismissSpeechModelPrompt() = _state.update { it.copy(speechModelPrompt = false) }
+    val speechModelActions by lazy {
+        SpeechModelActions(::downloadSpeechModel, ::cancelSpeechModelDownload, ::removeSpeechModel,
+            ::confirmSpeechModelOnMobileData, ::waitForWifiToDownloadSpeech)
+    }
+
+    /** Stops a voice start or dictation that the phone cannot do yet, saying why. True when it was stopped. */
+    private fun speechNotReady(): Boolean {
+        when (_state.value.speechBlocker()) {
+            SpeechBlocker.UNSUPPORTED -> noteError(SpeechSupport.UNSUPPORTED)
+            SpeechBlocker.NEEDS_MODEL -> _state.update { it.copy(speechModelPrompt = true) }
+            null -> return false
+        }
+        return true
     }
     fun stopVoicePlayback() = voiceStream.stopPlayback()
     fun setVoicePacing(ms: Int) {
@@ -336,6 +368,10 @@ class CompanionViewModel(
     }
 
     init {
+        viewModelScope.launch { runtime.speechModels.status.collect { status ->
+            // Once the model is ready the "download it" prompt has done its job.
+            _state.update { it.withSpeechModelStatus(status) }
+        } }
         if (!backendWorkspace.restore() && initialOrigin.isNullOrBlank()) backendWorkspace.show()
         for (gateway in operatorCreds.loadGateways()) if (gateway.kind == "hermes") {
             runCatching {
@@ -716,6 +752,8 @@ class CompanionViewModel(
 
     private fun beginDictation(studioTarget: StudioVoiceTarget?) {
         cancelDictation()
+        // Dictation uses the same speech choice as calls: no model yet means no recording, and a clear way to get it.
+        if (speechNotReady()) return
         studioDictationTarget = studioTarget
         readAloud.stop()
         voiceStream.stopStream()
@@ -888,6 +926,7 @@ class CompanionViewModel(
         readAloudHandoff.dismissNotice()
         _state.update { it.copy(error = null) }
         if (voiceStream.isActive) { voiceStream.stopStream(); return }
+        if (speechNotReady()) return
         cancelDictation(); readAloud.stop()
         try { VoiceCallService.start(runtime) }
         catch (e: Exception) { noteError(e.message ?: "Voice could not start") }

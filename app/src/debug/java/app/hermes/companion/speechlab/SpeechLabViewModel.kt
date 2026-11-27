@@ -1,5 +1,12 @@
 package app.hermes.companion.speechlab
 
+import app.hermes.companion.voice.stt.wavDurationMs
+
+import app.hermes.companion.voice.stt.ModelInstaller
+import app.hermes.companion.voice.stt.OnDeviceTranscriber
+import app.hermes.companion.voice.stt.SpeechModelSpec
+import app.hermes.companion.voice.stt.SpeechModels
+
 import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
@@ -150,12 +157,11 @@ internal class SpeechLabViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(running = true, run = run, loadMs = null, loadPssMb = null, baselinePssMb = null, progress = "Loading ${spec.label}…", notice = null) }
         work = viewModelScope.launch {
             val started = SystemClock.elapsedRealtime()
-            val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "speechlab-stt") }.asCoroutineDispatcher()
             try {
                 val probe = MemoryProbe()
                 val baseline = MemoryProbe().apply { sampleNow() }.peakPssMb
                 val (transcriber, loadMs) = timed {
-                    probe.during { kotlinx.coroutines.withContext(dispatcher) { loadOnDevice(spec, s.threads, dispatcher) } }
+                    probe.during { loadOnDevice(spec, s.threads) }
                 }
                 transcriber.use { engine ->
                     _state.update { it.copy(loadMs = loadMs, loadPssMb = probe.peakPssMb, baselinePssMb = baseline, progress = "Warming up…") }
@@ -179,15 +185,14 @@ internal class SpeechLabViewModel(app: Application) : AndroidViewModel(app) {
                 // UnsatisfiedLinkError (wrong CPU) and OOM are Errors, not Exceptions; show them instead of crashing.
                 _state.update { it.copy(progress = "", notice = "Benchmark failed: ${e.message ?: e.javaClass.simpleName}") }
             } finally {
-                dispatcher.close()
                 _state.update { it.copy(running = false) }
                 refresh()
             }
         }
     }
 
-    private fun loadOnDevice(spec: SpeechModelSpec, threads: Int, dispatcher: kotlinx.coroutines.CoroutineDispatcher): LabTranscriber = try {
-        OnDeviceLabTranscriber(spec, installer.directory(spec), threads, dispatcher)
+    private suspend fun loadOnDevice(spec: SpeechModelSpec, threads: Int): LabTranscriber = try {
+        OnDeviceLabTranscriber(spec, OnDeviceTranscriber.open(spec, installer.directory(spec), threads))
     } catch (e: UnsatisfiedLinkError) {
         throw IllegalStateException("sherpa-onnx native code is missing for this CPU. The speech lab runs on arm64 phones only.", e)
     }

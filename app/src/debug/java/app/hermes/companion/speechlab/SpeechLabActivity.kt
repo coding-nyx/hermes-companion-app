@@ -1,5 +1,8 @@
 package app.hermes.companion.speechlab
 
+import app.hermes.companion.voice.stt.ModelInstaller
+import app.hermes.companion.voice.stt.SpeechModels
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
