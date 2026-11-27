@@ -52,7 +52,8 @@ class HermesAgentBackendThreadsTest {
                                 else webSocket.send("""{"jsonrpc":"2.0","id":"$id","error":{"code":-32601,"message":"not supported"}}""")
                             }
                         })
-                        else -> MockResponse().setResponseCode(404)
+                        // The host's own route-missing answer: an older Hermes with no mutation-snapshot route.
+                        else -> MockResponse().setResponseCode(404).setBody("""{"detail":"Not Found"}""")
                     }
                 }
             }

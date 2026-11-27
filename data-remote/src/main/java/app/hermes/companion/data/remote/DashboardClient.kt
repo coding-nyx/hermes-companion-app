@@ -918,11 +918,12 @@ class DashboardClient internal constructor(
         ProfileScope.requireProfileId(profileId)
         fencedSessionWrite(origin, sessionId, profileId, operation = "delete", payloadKey = "", absent = { }) { fence, requestId ->
             val extra = if (fence != null && requestId != null) fence.query(requestId) else emptyMap()
-            // A session the host no longer has is already deleted: it must not come back as a failed delete.
             try {
                 delete(hostRest(origin, "/api/sessions/$sessionId", profileId, extra))
             } catch (e: DashboardException) {
-                if (e.code != "http_404") throw e
+                // Only a host that predates fencing answers 404 for "already gone". A fenced host also answers 404 for
+                // a row it cannot restore and for an unknown profile; those are settled by a fresh snapshot instead.
+                if (fence != null || e.code != "http_404") throw e
             }
         }
     }
@@ -934,7 +935,7 @@ class DashboardClient internal constructor(
             archived?.let { add("\"archived\":$it") }
         }
         require(fields.isNotEmpty())
-        val absent = { throw SessionWriteErrors.plain(DashboardException("http_404", "not_found")) }
+        val absent: () -> String = { throw DashboardException("http_404", SessionWriteErrors.GONE, rawDetail = "not_found") }
         val body = fencedSessionWrite(origin, session.id, session.profileId, operation = "update", payloadKey = fields.joinToString(","), absent = absent) { fence, requestId ->
             val members = fields + "\"profile\":${session.profileId.json()}" +
                 listOfNotNull(if (fence != null && requestId != null) fence.bodyFields(requestId) else null)
@@ -950,51 +951,62 @@ class DashboardClient internal constructor(
 
     private val pendingWrites = PendingWrites()
 
-    private suspend fun readFence(origin: String, sessionId: String, profileId: String): FenceRead = try {
-        get(hostRest(origin, "/api/sessions/$sessionId/mutation-snapshot", profileId)) { FenceRead.parse(it) }
-    } catch (e: DashboardException) {
-        // No snapshot route means an older Hermes that still takes unfenced writes.
-        if (e.code in setOf("http_404", "http_405", "http_501")) FenceRead.Unsupported else throw SessionWriteErrors.plain(e)
+    /**
+     * Reads the host's fence for a session. Only the host's own "route not found" answer means an older Hermes that
+     * takes unfenced writes; anything else that is not a usable snapshot (an HTML page from a proxy, a 200 without
+     * a revision, an unknown profile) is a failure, never a licence to write without a fence.
+     */
+    private suspend fun readFence(origin: String, sessionId: String, profileId: String): FenceRead {
+        val body = try {
+            get(hostRest(origin, "/api/sessions/$sessionId/mutation-snapshot", profileId)) { it }
+        } catch (e: DashboardException) {
+            if (FenceRead.routeMissing(e)) return FenceRead.Unsupported
+            throw SessionWriteErrors.unreachable("snapshot ${e.code}")
+        }
+        return FenceRead.parse(body) ?: throw SessionWriteErrors.unreachable("snapshot unreadable")
     }
 
     /**
-     * Sends one logical session write under the host's fence. A stale fence (409 conflict) is re-read and retried
-     * once with a new request id; busy and upgrade refusals are never retried. An uncertain outcome (dropped
-     * connection, cancellation, 5xx) is remembered so the next identical call replays the exact same request,
-     * which the host's receipt makes safe.
+     * Sends one logical session write under the host's fence. A stale fence (the host's own stale reasons) is re-read
+     * and retried once under a new request id; busy and upgrade refusals are never retried. An uncertain outcome
+     * (dropped connection, cancellation, 5xx) is remembered and replayed with the same request id only while the
+     * session's live fence is unchanged; any success forgets every uncertain request for that session.
      */
     private suspend fun <T> fencedSessionWrite(
         origin: String, sessionId: String, profileId: String, operation: String, payloadKey: String,
         absent: () -> T,
         send: suspend (SessionFence?, String?) -> T,
     ): T {
-        val key = listOf(origin, profileId, sessionId, operation, payloadKey).joinToString("\u0000")
-        var pending = pendingWrites.take(key)
+        val session = listOf(origin, profileId, sessionId).joinToString("\u0000")
+        val op = "$operation\u0000$payloadKey"
         var mayRetry = true
         while (true) {
-            val fence: SessionFence?
-            val requestId: String?
-            val replay = pending
-            if (replay != null) {
-                fence = replay.fence
-                requestId = replay.requestId
-            } else when (val read = readFence(origin, sessionId, profileId)) {
-                FenceRead.Unsupported -> { fence = null; requestId = null }
-                FenceRead.Absent -> return absent()
-                is FenceRead.Present -> { fence = read.fence; requestId = java.util.UUID.randomUUID().toString() }
+            var fence: SessionFence? = null
+            var requestId: String? = null
+            when (val read = readFence(origin, sessionId, profileId)) {
+                FenceRead.Unsupported -> Unit
+                FenceRead.Absent -> { pendingWrites.clear(session); return absent() }
+                is FenceRead.Present -> {
+                    fence = read.fence
+                    requestId = pendingWrites.take(session, op, read.fence) ?: java.util.UUID.randomUUID().toString()
+                }
             }
-            pending = null
             try {
-                return send(fence, requestId)
+                return send(fence, requestId).also { pendingWrites.clear(session) }
             } catch (e: DashboardException) {
-                if (fence != null && requestId != null && e.code.startsWith("http_5")) pendingWrites.remember(key, requestId, fence)
+                if (fence != null && requestId != null && e.code.startsWith("http_5")) pendingWrites.remember(session, op, requestId, fence)
+                // A 404 under a fence is only "gone" when a fresh snapshot says so; otherwise the host could not do it.
+                if (fence != null && e.code == "http_404" && readFence(origin, sessionId, profileId) === FenceRead.Absent) {
+                    pendingWrites.clear(session)
+                    return absent()
+                }
                 if (mayRetry && SessionWriteErrors.isConflict(e)) { mayRetry = false; continue }
                 throw SessionWriteErrors.plain(e)
             } catch (e: kotlinx.coroutines.CancellationException) {
-                if (fence != null && requestId != null) pendingWrites.remember(key, requestId, fence)
+                if (fence != null && requestId != null) pendingWrites.remember(session, op, requestId, fence)
                 throw e
             } catch (e: java.io.IOException) {
-                if (fence != null && requestId != null) pendingWrites.remember(key, requestId, fence)
+                if (fence != null && requestId != null) pendingWrites.remember(session, op, requestId, fence)
                 throw e
             }
         }
@@ -1976,7 +1988,8 @@ class DashboardClient internal constructor(
             val host = url.substringAfter("://").substringBefore("/").substringBefore(':')
             return DashboardException("host_dashboard_down", "start hermes dashboard on $host")
         }
-        val path = url.substringAfter("://").substringAfter("/", missingDelimiterValue = url)
+        // The query string can carry request ids, revisions and profile names: it is never part of the message.
+        val path = url.substringAfter("://").substringAfter("/", missingDelimiterValue = url).substringBefore('?')
         return DashboardException("http_$code", err?.take(512)?.takeIf { it.isNotBlank() } ?: "http $code · /$path")
     }
 
