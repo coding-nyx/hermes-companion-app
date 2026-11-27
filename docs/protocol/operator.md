@@ -131,7 +131,47 @@ marks an already-paged response. The preceding page need not contain the newer-p
 Legacy REST history that supports `before` remains a compatibility path.
 
 Session mutations use profile-scoped `PATCH /api/sessions/{id}` with title, pinned, or
-archived. A new native RPC session can be lazy until its first prompt; the app retains it on
+archived (the body also names the `profile`) and `DELETE /api/sessions/{id}`. Current Hermes
+hosts fence these writes: one that carries no `request_id`, `expected_revision` or
+`expected_generation` is refused with `409 client_upgrade_required`, and one that carries only
+some of them with `409 mutation_identity_required`. The app therefore first reads
+`GET /api/sessions/{id}/mutation-snapshot?profile=…`
+(`{exists, runtime_revision, runtime_generation}`) and sends `request_id` (a fresh UUID per
+operation), `expected_revision` and, when the host reports one, `expected_generation`: as query
+parameters on DELETE, as body fields on PATCH.
+
+- `exists: false` means the session is already gone: a delete is complete without a write, a
+  rename reports that the chat no longer exists. A `404` on a fenced DELETE or PATCH is only
+  "gone" when a fresh snapshot says `exists: false`; otherwise (a row the host cannot restore, an
+  unknown profile) it is an error and the row, its cache and its queued messages stay. Only a host
+  with no fencing at all answers `404` for a session it lacks, and there a `404` still counts as deleted.
+- Only the host's own stale reasons (`revision_conflict`, `stale_generation`, `stale_epoch`, all `409`)
+  mean the fence went stale: the app re-reads the snapshot and retries once under a new request id.
+  A second conflict stops with "This chat changed on the host. Pull down to refresh, then try again."
+  `session_busy`, `unknown_execution`, `runtime_coordination_required` and `admission_conflict` are
+  never retried and have their own plain wording.
+- An uncertain outcome (dropped connection, cancellation, `5xx`) is remembered per session and
+  replayed with the same request id only while the session's live revision and generation still equal
+  the ones it was sent under, and for at most ten minutes from the first failure. Any successful write
+  to the session forgets every remembered request for it, so a later change always gets its own id and
+  is never answered from an old receipt.
+- Only the host's own `404 {"detail":"Not Found"}` (or `405`) on the snapshot route means an older
+  Hermes, and then the write is sent unfenced as before. A proxy page, a snapshot without a numeric
+  `runtime_revision` or an unknown profile is a failure ("Couldn't reach Hermes. Try again."), never an
+  unfenced write.
+- Fence values are sent as plain integers, identically in the query and the body.
+- The host's own `400` sentence (for example "Title too long (80 chars, max 64)") is shown, with control
+  characters removed and its length capped; other refusals read as plain words (different versions, busy,
+  still working, changed, no permission, gone, host unavailable). Error messages never contain the query
+  string, request id or fence; the raw detail stays on `DashboardException.rawDetail` for diagnostics.
+
+Deleting the chat that is open and streaming first asks the host to stop the turn, waits briefly, and
+retries a `session_busy` refusal once after a second (deletes only).
+
+The chat list removes a deleted row first and reloads it from the host only if the write fails, so
+a retried delete does not flash the row back. A row whose own delete is still in flight is never
+restored by another delete's failure, and a row the fresh list no longer contains (another client
+deleted it, or the reply to our committed delete was lost) is cleaned up like a success. A new native RPC session can be lazy until its first prompt; the app retains it on
 the rail while waiting for the host catalog to include it.
 
 ## Rewind
