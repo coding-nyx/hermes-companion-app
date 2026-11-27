@@ -1,4 +1,4 @@
-package app.hermes.companion.speechlab
+package app.hermes.companion.voice.stt
 
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig

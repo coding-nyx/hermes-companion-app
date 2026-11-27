@@ -1,4 +1,4 @@
-package app.hermes.companion.speechlab
+package app.hermes.companion.voice.stt
 
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import java.io.File

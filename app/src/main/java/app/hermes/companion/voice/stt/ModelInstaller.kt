@@ -1,4 +1,4 @@
-package app.hermes.companion.speechlab
+package app.hermes.companion.voice.stt
 
 import java.io.File
 import java.io.IOException
@@ -104,6 +104,7 @@ internal class ModelInstaller(private val root: File) {
             }
             return digest.digest().joinToString("") { "%02x".format(it) }
         }
-        fun mb(bytes: Long) = "%.0f MB".format(bytes / 1_048_576.0)
+        /** Decimal megabytes, the way Android shows file sizes. */
+        fun mb(bytes: Long) = "%.0f MB".format(bytes / 1_000_000.0)
     }
 }
