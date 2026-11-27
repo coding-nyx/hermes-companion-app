@@ -59,6 +59,46 @@ Capture callbacks are posted to the main thread, never awaited, so a busy UI can
 overrun the recorder. A dead recorder after a route change is rebuilt up to three
 times before the call fails.
 
+### Where the caller is transcribed
+
+`SpeechBackend.HOST` ("Hermes voice") means the host speaks the replies. Who turns the caller's
+speech into text is a second, separate setting, `TranscriptionSource`, stored as
+`transcription_source` next to `speech_backend`:
+
+| Settings › Speech | Backend | Source | Audio of the caller goes to |
+| --- | --- | --- | --- |
+| On this phone (default) | `HOST` | `PHONE` | nowhere: it is transcribed on the phone |
+| Hermes host | `HOST` | `HOST` | `POST /api/audio/transcribe` on the host |
+| Android voice | `SYSTEM` | ignored | Android's own recogniser |
+
+A missing, unknown or old stored source reads as `PHONE`. Installs that predate on-device speech stored
+only `speech_backend`, so they move to the phone without a stored value of their own; the persisted backend
+values and their meaning are unchanged. The host is used only when the user chose it, never as a fallback.
+
+On the phone, each endpointed utterance (the same 16 kHz mono PCM16 WAV the host would receive) goes through
+an `UtteranceTranscriber`. The default model is NVIDIA Parakeet TDT 0.6B v2 (int8) run by sherpa-onnx. It is
+downloaded once, on request (about 661 MB, from a pinned Hugging Face revision, checked file by file against
+its SHA-256, resumable) into `noBackupFilesDir/stt/`, and removed from Settings › Speech.
+
+- **Starting a call** opens the transcriber before the microphone or audio focus: the model loads on its own
+  thread (a few seconds, "Getting speech ready…") and is warmed with one second of silence. If the phone is
+  the source and the model is not installed, the call does not start: the voice start sheet offers
+  "Download speech model", and a call started some other way (a notification, the wake word) ends with
+  "Speech isn't set up on this phone yet. Download the speech model in Settings, then start voice again."
+  No audio is sent to the host in either case.
+- **Decoding** runs one utterance at a time on a private thread, never Main or the IO pool. The model is
+  closed when the call ends (the release queues behind a decode in flight), so its roughly 1 GB is held only
+  during calls. Loading is refused while Android reports low memory.
+- **Failures** follow the host path: one retry after 400 ms, then "Couldn't understand that. Say it again."
+  and the call keeps listening. A model that cannot load ends the call with a message that says how to repair
+  it (remove it in Settings › Speech and download it again).
+- **Host readiness:** the host's `speech.available` flag also requires its own speech-to-text, so a host
+  without any recognition reports it as unavailable. When the phone transcribes, that flag no longer blocks
+  the call: only the replies need the host's voice, and they fall back to an installed offline Android voice.
+  With the host as the source the flag still gates the call.
+- **Privacy:** in the default mode the caller's audio never leaves the phone. The replies are still
+  synthesised by the host, from the reply text only.
+
 Speech detection (`ContinuousUtteranceDetector`):
 
 - The room floor is the minimum frame energy over the last 1.5 s of non-speech. Steady
