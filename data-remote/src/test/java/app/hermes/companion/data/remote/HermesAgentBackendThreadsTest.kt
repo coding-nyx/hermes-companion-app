@@ -72,8 +72,10 @@ class HermesAgentBackendThreadsTest {
                 backend.delete(thread)
                 val calls = rest.toList()
                 assertEquals(3, calls.size)
-                assertEquals("PATCH /api/sessions/stored-9 {\"title\":\"Release notes\"}", calls[0])
-                assertEquals("PATCH /api/sessions/stored-9 {\"pinned\":true}", calls[1])
+                // This fixture host has no mutation-snapshot route (an older Hermes), so the writes go unfenced;
+                // the body now names the profile as the host's rename route reads it from there.
+                assertEquals("PATCH /api/sessions/stored-9 {\"title\":\"Release notes\",\"profile\":\"knight\"}", calls[0])
+                assertEquals("PATCH /api/sessions/stored-9 {\"pinned\":true,\"profile\":\"knight\"}", calls[1])
                 assertTrue(calls[2].startsWith("DELETE /api/sessions/stored-9"))
                 // Group chats are host-scheduled and never go through the session endpoints.
                 val group = AgentThread("g", "g", "Group", group = true)

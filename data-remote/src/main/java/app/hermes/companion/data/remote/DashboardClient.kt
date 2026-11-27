@@ -90,7 +90,8 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 
-class DashboardException(val code: String, message: String) : RuntimeException(message)
+/** [rawDetail] is the host's own wording when [message] was rewritten in plain words; for diagnostics only. */
+class DashboardException(val code: String, message: String, val rawDetail: String? = null) : RuntimeException(message)
 
 class DashboardClient internal constructor(
     http: OkHttpClient,
@@ -915,7 +916,15 @@ class DashboardClient internal constructor(
 
     suspend fun deleteSession(origin: String, sessionId: String, profileId: String) {
         ProfileScope.requireProfileId(profileId)
-        delete(hostRest(origin, "/api/sessions/$sessionId", profileId))
+        fencedSessionWrite(origin, sessionId, profileId, operation = "delete", payloadKey = "", absent = { }) { fence, requestId ->
+            val extra = if (fence != null && requestId != null) fence.query(requestId) else emptyMap()
+            // A session the host no longer has is already deleted: it must not come back as a failed delete.
+            try {
+                delete(hostRest(origin, "/api/sessions/$sessionId", profileId, extra))
+            } catch (e: DashboardException) {
+                if (e.code != "http_404") throw e
+            }
+        }
     }
 
     suspend fun updateSession(origin: String, session: SessionRef, title: String? = null, pinned: Boolean? = null, archived: Boolean? = null): SessionRef {
@@ -925,13 +934,69 @@ class DashboardClient internal constructor(
             archived?.let { add("\"archived\":$it") }
         }
         require(fields.isNotEmpty())
-        return patch(hostRest(origin, "/api/sessions/${session.id}", session.profileId), "{${fields.joinToString(",")}}") { body ->
-            val result = DashboardJson.parseToJsonElement(body).jsonObject
-            session.copy(
-                title = title?.let { result.str("title").ifBlank { it } } ?: session.title,
-                pinned = pinned?.let { (result["pinned"] as? JsonPrimitive)?.booleanOrNull ?: it } ?: session.pinned,
-                archived = archived?.let { (result["archived"] as? JsonPrimitive)?.booleanOrNull ?: it } ?: session.archived,
-            )
+        val absent = { throw SessionWriteErrors.plain(DashboardException("http_404", "not_found")) }
+        val body = fencedSessionWrite(origin, session.id, session.profileId, operation = "update", payloadKey = fields.joinToString(","), absent = absent) { fence, requestId ->
+            val members = fields + "\"profile\":${session.profileId.json()}" +
+                listOfNotNull(if (fence != null && requestId != null) fence.bodyFields(requestId) else null)
+            patch(hostRest(origin, "/api/sessions/${session.id}", session.profileId), "{${members.joinToString(",")}}") { it }
+        }
+        val result = DashboardJson.parseToJsonElement(body).jsonObject
+        return session.copy(
+            title = title?.let { result.str("title").ifBlank { it } } ?: session.title,
+            pinned = pinned?.let { (result["pinned"] as? JsonPrimitive)?.booleanOrNull ?: it } ?: session.pinned,
+            archived = archived?.let { (result["archived"] as? JsonPrimitive)?.booleanOrNull ?: it } ?: session.archived,
+        )
+    }
+
+    private val pendingWrites = PendingWrites()
+
+    private suspend fun readFence(origin: String, sessionId: String, profileId: String): FenceRead = try {
+        get(hostRest(origin, "/api/sessions/$sessionId/mutation-snapshot", profileId)) { FenceRead.parse(it) }
+    } catch (e: DashboardException) {
+        // No snapshot route means an older Hermes that still takes unfenced writes.
+        if (e.code in setOf("http_404", "http_405", "http_501")) FenceRead.Unsupported else throw SessionWriteErrors.plain(e)
+    }
+
+    /**
+     * Sends one logical session write under the host's fence. A stale fence (409 conflict) is re-read and retried
+     * once with a new request id; busy and upgrade refusals are never retried. An uncertain outcome (dropped
+     * connection, cancellation, 5xx) is remembered so the next identical call replays the exact same request,
+     * which the host's receipt makes safe.
+     */
+    private suspend fun <T> fencedSessionWrite(
+        origin: String, sessionId: String, profileId: String, operation: String, payloadKey: String,
+        absent: () -> T,
+        send: suspend (SessionFence?, String?) -> T,
+    ): T {
+        val key = listOf(origin, profileId, sessionId, operation, payloadKey).joinToString("\u0000")
+        var pending = pendingWrites.take(key)
+        var mayRetry = true
+        while (true) {
+            val fence: SessionFence?
+            val requestId: String?
+            val replay = pending
+            if (replay != null) {
+                fence = replay.fence
+                requestId = replay.requestId
+            } else when (val read = readFence(origin, sessionId, profileId)) {
+                FenceRead.Unsupported -> { fence = null; requestId = null }
+                FenceRead.Absent -> return absent()
+                is FenceRead.Present -> { fence = read.fence; requestId = java.util.UUID.randomUUID().toString() }
+            }
+            pending = null
+            try {
+                return send(fence, requestId)
+            } catch (e: DashboardException) {
+                if (fence != null && requestId != null && e.code.startsWith("http_5")) pendingWrites.remember(key, requestId, fence)
+                if (mayRetry && SessionWriteErrors.isConflict(e)) { mayRetry = false; continue }
+                throw SessionWriteErrors.plain(e)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (fence != null && requestId != null) pendingWrites.remember(key, requestId, fence)
+                throw e
+            } catch (e: java.io.IOException) {
+                if (fence != null && requestId != null) pendingWrites.remember(key, requestId, fence)
+                throw e
+            }
         }
     }
 

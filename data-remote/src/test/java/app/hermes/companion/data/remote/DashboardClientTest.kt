@@ -102,17 +102,26 @@ class DashboardClientTest {
     @Test
     fun deleteSessionSendsProfileAndSurfacesForbidden() = runBlocking {
         MockWebServer().use { server ->
+            // The host fences session writes: the delete is preceded by a read of the session's revision.
+            server.enqueue(MockResponse().setBody("""{"session_id":"sess-cod-1","exists":true,"runtime_revision":4,"runtime_generation":null}"""))
             server.enqueue(MockResponse().setBody("""{"ok":true}"""))
             val client = DashboardClient(server.toOkHttp())
             val origin = server.url("/").toString().trimEnd('/')
             client.deleteSession(origin, "sess-cod-1", "coder")
+            val snapshot = server.takeRequest()
+            assertEquals("GET", snapshot.method)
+            assertEquals("/api/sessions/sess-cod-1/mutation-snapshot?profile=coder", snapshot.path)
             val recorded = server.takeRequest()
             assertEquals("DELETE", recorded.method)
-            assertEquals("/api/sessions/sess-cod-1?profile=coder", recorded.path)
-            server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"profile_mismatch"}"""))
+            assertTrue(recorded.path!!.startsWith("/api/sessions/sess-cod-1?profile=coder&request_id="))
+            assertEquals("4", recorded.requestUrl!!.queryParameter("expected_revision"))
+            assertEquals(null, recorded.requestUrl!!.queryParameter("expected_generation"))
+            server.enqueue(MockResponse().setBody("""{"session_id":"sess-ops-1","exists":true,"runtime_revision":1,"runtime_generation":null}"""))
+            server.enqueue(MockResponse().setResponseCode(403).setBody("""{"detail":"profile_mismatch"}"""))
             val forbidden = runCatching { client.deleteSession(origin, "sess-ops-1", "coder") }.exceptionOrNull()
             assertTrue(forbidden is DashboardException)
             assertEquals("http_403", (forbidden as DashboardException).code)
+            assertEquals("profile_mismatch", forbidden.rawDetail)
         }
     }
 
