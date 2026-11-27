@@ -42,6 +42,8 @@ import app.hermes.companion.model.HermesUpdateUi
 import app.hermes.companion.model.PairingPhase
 import app.hermes.companion.model.SavedGateway
 import app.hermes.companion.model.UpdateCommit
+import app.hermes.companion.model.UpdateNotice
+import app.hermes.companion.model.UpdateNoticeCommand
 import app.hermes.companion.model.UpdateProbeItem
 import app.hermes.companion.model.UpdateProbeReport
 import java.io.File
@@ -81,6 +83,11 @@ class HermesUpdateRenderTest {
         UpdateProbeItem("schedules", "Schedules", UpdateProbeItem.Result.FAILED, "This version of Hermes doesn't offer it."),
         UpdateProbeItem("voice", "Voice settings", UpdateProbeItem.Result.FAILED, "Couldn't reach the host.")))
 
+    private val sha = "3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70"
+    /** What the host's autostash notice becomes: the sentence, then each git command on its own line. */
+    private val stashNotice = UpdateNotice("stashed 2 local modification(s) and did NOT restore them. Stash ref stash@{0} ($sha).", listOf(
+        UpdateNoticeCommand("Review with", "git stash show --stat $sha"), UpdateNoticeCommand("Re-apply with", "git stash show -p $sha | git apply --3way")))
+
     private val gallery = linkedMapOf<String, HermesUpdateUi>(
         "unknown" to HermesUpdateUi.Unknown,
         "checking" to HermesUpdateUi.Checking(),
@@ -97,9 +104,11 @@ class HermesUpdateRenderTest {
         "updated-problems" to HermesUpdateUi.Updated("0.23.0", false, problems),
         "failed" to HermesUpdateUi.Failed("Merge conflict in cron/jobs.py", listOf("Fetching…", "Merge conflict in cron/jobs.py", "Aborting update"), "hermes update"),
         "interrupted" to HermesUpdateUi.Failed("The update was interrupted.", listOf("Fetching…", "Installing 12 packages"), "hermes update"),
-        "partial" to HermesUpdateUi.Updated("0.23.0", false, allOk, listOf("Restart the gateway to finish.", "Re-enable the Companion add-on for the ash profile."), "hermes gateway restart"),
+        "partial" to HermesUpdateUi.Updated("0.23.0", false, allOk, listOf(UpdateNotice("Restart the gateway to finish."), UpdateNotice("Re-enable the Companion add-on for the ash profile."))),
+        "partial-stash" to HermesUpdateUi.Updated("0.23.0", false, allOk, listOf(stashNotice)),
         "updated-noversion" to HermesUpdateUi.Updated("", false, allOk),
         "unconfirmed" to HermesUpdateUi.Unconfirmed(0L),
+        "unconfirmed-stopped" to HermesUpdateUi.Unconfirmed(0L, stopped = true),
         "rollback" to available.copy(behind = -1, rollbackTo = "0.22.9", message = "0.23.1 was withdrawn. Updating moves Hermes back."),
         "held" to available.copy(held = true, message = "Held back by the host until the next release."),
         "steward" to HermesUpdateUi.ManagedElsewhere("0.22.5", "Updates come from the desktop app. Manage updates from within the desktop app", "", false),
@@ -295,16 +304,37 @@ class HermesUpdateRenderTest {
         rule.onNodeWithTag("update.copy").assertDoesNotExist()
     }
 
-    @Test fun aPartialUpdateIsNeverPlainSuccessAndOffersTheHostsStepsToCopy() {
+    @Test fun aPartialUpdateIsNeverPlainSuccessAndShowsTheHostsSteps() {
         mountSection(); show(gallery.getValue("partial"))
         rule.onNode(hasText("Hermes updated to 0.23.0")).assertIsDisplayed()
         rule.onNode(hasText("A few more steps")).assertIsDisplayed()
         rule.onNode(hasText("Restart the gateway to finish.")).assertIsDisplayed()
         rule.onNode(hasText("Re-enable the Companion add-on for the ash profile.")).assertIsDisplayed()
-        click("update.copy")
-        assertEquals("hermes gateway restart", (rule.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString())
-        show(HermesUpdateUi.Updated("0.23.0", false, allOk, listOf("Restart the gateway to finish.")))
+        rule.onNodeWithTag("update.copy").assertDoesNotExist() // the host named no command here
+        show(HermesUpdateUi.Updated("0.23.0", false, allOk, listOf(UpdateNotice("Restart the gateway to finish."))))
         rule.onNode(hasText("One more step")).assertIsDisplayed()
+    }
+
+    @Test fun theStashNoticeShowsEachGitCommandOnItsOwnLineWithItsOwnCopyButton() {
+        mountSection(); show(gallery.getValue("partial-stash"))
+        rule.onNode(hasText("stashed 2 local modification(s) and did NOT restore them.", substring = true)).assertIsDisplayed()
+        rule.onNode(hasText("Review with")).assertIsDisplayed(); rule.onNode(hasText("Re-apply with")).assertIsDisplayed()
+        rule.onNode(hasText("git stash show --stat $sha")).assertIsDisplayed()
+        rule.onNode(hasText("git stash show -p $sha | git apply --3way")).assertIsDisplayed()
+        val copies = rule.onAllNodesWithTag("update.copy")
+        assertEquals(2, copies.fetchSemanticsNodes().size)
+        copies[0].assertHeightIsAtLeast(48.dp); copies[1].assertHeightIsAtLeast(48.dp)
+        copies[1].performClick(); rule.mainClock.advanceTimeBy(300)
+        assertEquals("git stash show -p $sha | git apply --3way", (rule.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString())
+        copies[0].performClick(); rule.mainClock.advanceTimeBy(300)
+        assertEquals("git stash show --stat $sha", (rule.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString())
+        rule.onNodeWithTag("update.dismiss").assertIsDisplayed()
+    }
+
+    @Test fun aNoticeWithNoRecognisedCommandsIsJustItsSentence() {
+        mountSection(); show(HermesUpdateUi.Updated("0.23.0", false, allOk, listOf(UpdateNotice("Reinstall the add-on from the host."))))
+        rule.onNode(hasText("Reinstall the add-on from the host.")).assertIsDisplayed()
+        rule.onNodeWithTag("update.copy").assertDoesNotExist()
     }
 
     @Test fun anUpdateWithNoKnownVersionSaysJustUpdated() {
@@ -320,6 +350,14 @@ class HermesUpdateRenderTest {
         rule.onNode(hasText("We stopped waiting. Check again to see whether it finished.")).assertIsDisplayed()
         click("update.check"); assertEquals(listOf("check"), calls)
         rule.onNodeWithTag("update.apply").assertDoesNotExist()
+        show(gallery.getValue("unconfirmed-stopped"))
+        rule.onNode(hasText("The update stopped, but Hermes didn't say how it ended. Check the host.")).assertIsDisplayed()
+    }
+
+    @Test fun theConfirmationNamesTheHostItWasOpenedFor() {
+        mountSection(); show(available)
+        click("update.apply")
+        rule.onNode(hasText("Update Hermes on Primary Host?")).assertIsDisplayed()
     }
 
     @Test fun doneWaitsForTheCompatibilityCheckToFinish() {
@@ -356,7 +394,7 @@ class HermesUpdateRenderTest {
     @Test fun everyButtonIsAtLeast48dpTall() {
         mountSection()
         mapOf("available" to listOf("update.apply", "update.check"), "uptodate" to listOf("update.check"), "managed" to listOf("update.copy", "update.check"),
-            "updated-ok" to listOf("update.dismiss"), "unconfirmed" to listOf("update.check"), "partial" to listOf("update.copy", "update.dismiss"), "failed" to listOf("update.details", "update.dismiss", "update.copy")).forEach { (state, tags) ->
+            "updated-ok" to listOf("update.dismiss"), "unconfirmed" to listOf("update.check"), "partial-stash" to listOf("update.dismiss"), "failed" to listOf("update.details", "update.dismiss", "update.copy")).forEach { (state, tags) ->
             show(gallery.getValue(state)); tags.forEach { rule.onNodeWithTag(it).assertHeightIsAtLeast(48.dp) }
         }
     }
