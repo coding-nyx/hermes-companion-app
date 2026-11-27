@@ -33,7 +33,11 @@ fun GatewayScreen(
     modelOverride: String = "",
     savedGateways: List<SavedGateway> = emptyList(),
     hostHealth: Map<String, HostHealth> = emptyMap(),
-    updateStatus: HermesUpdateStatus? = null,
+    /** Hermes update state per host, keyed by [GatewayBook.key]. */
+    hermesUpdates: Map<String, HermesUpdateUi> = emptyMap(),
+    /** Why updating right now would interrupt something (a running reply or call); null when nothing is running. */
+    updateBusyReason: String? = null,
+    updateActions: HermesUpdateActions = HermesUpdateActions(),
     ntfyTopic: String = "",
     stayConnected: Boolean = false,
     onNtfyTopicChange: (String) -> Unit = {},
@@ -43,11 +47,8 @@ fun GatewayScreen(
     onOpenModelPicker: () -> Unit = {},
     onSelectGateway: (SavedGateway) -> Unit = {},
     onAddGateway: (String, String) -> Unit = { _, _ -> },
-    onCheckUpdate: () -> Unit = {},
-    onApplyUpdate: () -> Unit = {},
     hostLoading: Boolean = false,
     modelLoading: Boolean = false,
-    updateLoading: Boolean = false,
     /** Origin a host switch is connecting to right now; that row shows SWITCHING and the others lock. */
     switchingOrigin: String? = null,
     /** Cross-host rooms (A22.11): relays this host can ask for agent turns. */
@@ -76,7 +77,6 @@ fun GatewayScreen(
     var origin by rememberSaveable { mutableStateOf("") }
     var formError by remember { mutableStateOf<String?>(null) }
     var pendingUnlink by remember { mutableStateOf<String?>(null) }
-    var confirmUpdate by remember { mutableStateOf(false) }
     val current = savedGateways.firstOrNull { it.isActive }
     val dismissKeyboard = rememberDismissKeyboard()
     fun save() {
@@ -89,8 +89,21 @@ fun GatewayScreen(
         onAddGateway(name.trim().ifBlank { uri!!.host }, address)
         name = ""; origin = ""; formError = null; detail = null; dismissKeyboard()
     }
+    // Software normally sits with the host it describes; it moves to the top when there is something to do or watch, so it is never hidden.
+    val currentUpdate = current?.origin?.let { hermesUpdates[GatewayBook.key(it)] } ?: HermesUpdateUi.Unknown
+    // Decided when the screen opens and kept while it stays open, so a result arriving mid-scroll never moves things under the finger.
+    val updateNeedsAttention = remember {
+        currentUpdate.offersUpdateBadge() || currentUpdate is HermesUpdateUi.Updating || currentUpdate is HermesUpdateUi.Updated ||
+            currentUpdate is HermesUpdateUi.Failed || currentUpdate is HermesUpdateUi.Unconfirmed
+    }
+    // Saved hosts that are not connected: ask the ones with an old answer, so a badge is never older than a day.
+    LaunchedEffect(savedGateways.map { it.origin }) { savedGateways.filterNot { it.isActive }.forEach { updateActions.onRowSeen(it.origin) } }
+    val software: @Composable () -> Unit = {
+        HermesSoftwareSection(ui = currentUpdate, hostName = current?.name ?: "this host", busyReason = updateBusyReason, actions = updateActions, origin = current?.origin.orEmpty())
+    }
     Column(modifier.fillMaxSize().background(CompanionColor.Void).verticalScroll(rememberScrollState()).padding(16.dp).testTag("gateway.surface"),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        if (updateNeedsAttention) software()
         ConnectionModePreference(relayHealth?.mode.orEmpty(), relayHealth?.connectionSettings == true, paired,
             connectionModeBusy, connectionModeError, onConnectionMode, checking = relayHealthChecking)
         GroupedSection("Connections", padded = true) {
@@ -120,14 +133,15 @@ fun GatewayScreen(
                 value = "Review", onClick = onOpenDevice, modifier = Modifier.testTag("gateway.notifications.outgoing"))
         }
         GroupedSection("Current connection") {
-            PreferenceRow(current?.name ?: "Hermes host", current?.origin ?: "Connected host", value = "Current", selected = true,
+            PreferenceRow(current?.name ?: "Hermes host", hostSummary(current?.origin ?: "Connected host", current?.origin?.let { hermesUpdates[GatewayBook.key(it)] }), value = "Current", selected = true,
                 onClick = { detail = "Connection" }, modifier = Modifier.testTag("gateway.current"))
         }
+        if (!updateNeedsAttention) software()
         GroupedSection("Saved hosts", trailing = { ActionButton("Add host", { detail = "Add host" }, modifier = Modifier.testTag("gateway.add")) }) {
             if (savedGateways.isEmpty()) PreferenceRow("No saved hosts", "Add a host to switch connections here", onClick = { detail = "Add host" }, modifier = Modifier.testTag("gateway.fleet.empty"))
             savedGateways.forEach { host ->
                 val target = switchingOrigin != null && GatewayBook.key(host.origin) == GatewayBook.key(switchingOrigin)
-                PreferenceRow(host.name, host.origin, value = if (target) "Connecting…" else if (host.isActive) "Current" else "Connect",
+                PreferenceRow(host.name, hostSummary(host.origin, hermesUpdates[GatewayBook.key(host.origin)]), value = if (target) "Connecting…" else if (host.isActive) "Current" else "Connect",
                     selected = host.isActive, enabled = switchingOrigin == null,
                     onClick = { if (host.isActive) detail = "Connection" else onSelectGateway(host) },
                     modifier = Modifier.testTag("gateway.fleet.${GatewayBook.chipId(host.origin)}"))
@@ -139,8 +153,6 @@ fun GatewayScreen(
                 onClick = onOpenModelPicker, modifier = Modifier.testTag("gateway.model.all"))
             PreferenceRow("Health & services", "Resources, connection and uptime", onClick = { detail = "Host health" }, modifier = Modifier.testTag("gateway.health.open"))
             PreferenceRow("Linked hosts", "${peers.size} linked · their agents can join rooms", onClick = { detail = "Linked hosts" }, modifier = Modifier.testTag("gateway.peers.open"))
-            PreferenceRow("Updates", updateStatus?.let { if (it.updateAvailable) "Update available" else "Up to date" } ?: "Not checked yet",
-                onClick = { detail = "Updates" }, modifier = Modifier.testTag("gateway.updates.open"))
             PreferenceRow("Background connection", if (stayConnected) "On" else "Off", onClick = { detail = "Background connection" }, modifier = Modifier.testTag("gateway.background.open"))
         }
     }
@@ -212,19 +224,6 @@ fun GatewayScreen(
                     }
                     Text("Linking lets these hosts trust each other so their agents can join the same rooms.", style = CompanionType.Caption)
                 }
-                "Updates" -> GroupedSection("Hermes host", padded = true) {
-                    when {
-                        updateLoading -> FetchRow("Checking host…", padded = false, modifier = Modifier.testTag("gateway.update.loading"))
-                        updateStatus == null -> Text("Check for an update on this host.", style = CompanionType.Body)
-                        updateStatus.updateAvailable -> {
-                            Text("${updateStatus.currentVersion} · ${updateStatus.behind} commits behind", style = CompanionType.Body)
-                            if (updateStatus.summary.isNotBlank()) Text(updateStatus.summary, style = CompanionType.Caption)
-                            ActionButton("Update Hermes", { confirmUpdate = true }, kind = ActionKind.PRIMARY, modifier = Modifier.testTag("gateway.update.apply"))
-                        }
-                        else -> Text("Hermes is up to date · ${updateStatus.currentVersion}", style = CompanionType.Body)
-                    }
-                    ActionButton("Check for updates", onCheckUpdate, enabled = !updateLoading, modifier = Modifier.testTag("gateway.update.check"))
-                }
                 "Background connection" -> {
                     GroupedSection("Connection") { PreferenceToggle("Stay connected", stayConnected, onToggleStay,
                         summary = "Stay connected to Hermes while the app is in the background", modifier = Modifier.testTag("gateway.stay")) }
@@ -243,10 +242,6 @@ fun GatewayScreen(
         title = { Text("Unlink ${pendingUnlink}?") }, text = { Text("Existing room history is kept. New turns from this host will stop.") },
         confirmButton = { androidx.compose.material3.TextButton(onClick = { val peer = pendingUnlink!!; pendingUnlink = null; onUnlinkPeer(peer) }) { Text("Unlink") } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingUnlink = null }) { Text("Cancel") } })
-    if (confirmUpdate) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmUpdate = false },
-        title = { Text("Update this host?") }, text = { Text("Hermes will restart. After it reconnects, check whether any running work finished before trying it again.") },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmUpdate = false; onApplyUpdate() }) { Text("Update") } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmUpdate = false }) { Text("Later") } })
 }
 
 @Composable

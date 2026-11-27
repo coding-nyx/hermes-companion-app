@@ -98,7 +98,7 @@ private fun NavigationItem(state: CompanionState, destination: NavigationDestina
         .selectable(active, role = Role.Tab, onClick = { destination.tab?.let(onTab) ?: onMore() })
         .semantics { contentDescription = destination.label; if (status != null) stateDescription = status },
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        NavigationIconSlot(active, status != null, if (destination == NavigationDestination.CHATS) CompanionColor.Signal else CompanionColor.Warn) { NavigationIcon(destination, color) }
+        NavigationIconSlot(active, status != null, if (destination == NavigationDestination.CHATS || destination == NavigationDestination.MORE) CompanionColor.Signal else CompanionColor.Warn) { NavigationIcon(destination, color) }
         NavigationLabel(destination.label, color, showLabel, active)
     }
 }
@@ -111,6 +111,8 @@ internal fun navigationStatus(state: CompanionState, destination: NavigationDest
         state.externalHandsArmed || state.arm != DeviceArm.DISARMED -> "Hands control on"
         else -> null
     }
+    // A host is behind on Hermes: announced as state, drawn as the same ringed badge, never colour alone.
+    NavigationDestination.MORE -> if (state.hostUpdates.values.any { it.offersUpdateBadge() }) "Hermes update available" else null
     else -> null
 }
 
@@ -234,7 +236,7 @@ private fun RailDestination(state: CompanionState, destination: NavigationDestin
         }
         .padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val status = navigationStatus(state, destination)
-        NavigationIconSlot(active, status != null, if (destination == NavigationDestination.CHATS) CompanionColor.Signal else CompanionColor.Warn) { NavigationIcon(destination, color) }
+        NavigationIconSlot(active, status != null, if (destination == NavigationDestination.CHATS || destination == NavigationDestination.MORE) CompanionColor.Signal else CompanionColor.Warn) { NavigationIcon(destination, color) }
         NavigationLabel(destination.label, color, true, active)
     }
 }
@@ -265,7 +267,8 @@ internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit
             app.hermes.companion.design.SheetHeading("More", onDismiss, modifier = Modifier.padding(horizontal = CompanionSpace.Page))
             @Composable fun DestinationRow(item: MoreDestination) {
                 val selected = state.tab == item.tab && state.openSessionId == null && !state.inRoom
-                MoreRow(item.label, item.description, "nav.${item.tab.name.lowercase()}", selected) { onDismiss(); onTab(item.tab) }
+                val behind = item.tab == MainTab.GATEWAY && state.hostUpdates.values.any { it.offersUpdateBadge() }
+                MoreRow(item.label, item.description, "nav.${item.tab.name.lowercase()}", selected, trailing = if (behind) "Update available" else "") { onDismiss(); onTab(item.tab) }
             }
             MoreGroup("Tools")
             moreDestinations.forEach { DestinationRow(it) }
@@ -289,7 +292,7 @@ private fun MoreGroup(title: String) {
 }
 
 @Composable
-private fun MoreRow(label: String, description: String, tag: String, selected: Boolean, onClick: () -> Unit) {
+private fun MoreRow(label: String, description: String, tag: String, selected: Boolean, trailing: String = "", onClick: () -> Unit) {
     val icon = when (tag) {
         "nav.appearance" -> "palette"
         "nav.gateway" -> "computer"
@@ -309,6 +312,7 @@ private fun MoreRow(label: String, description: String, tag: String, selected: B
         }
         if (tag == "nav.appearance") Text(app.hermes.companion.settings.LocalAppearancePreferences.current.mode.wireValue.replaceFirstChar { it.titlecase() },
             style = CompanionType.Meta)
+        else if (trailing.isNotBlank()) Text(trailing, style = CompanionType.Meta, color = CompanionColor.Text, modifier = Modifier.testTag("$tag.trailing"))
         else if (selected) MaterialSymbol("check", CompanionColor.Text)
     }
 }

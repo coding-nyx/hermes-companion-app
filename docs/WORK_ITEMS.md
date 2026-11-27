@@ -28,7 +28,7 @@
 | **P14** | Host Machine Console & Remote Terminal Access | A14.1 – A14.5 | ⚠️ **40%** (2/5 done) | P1 | v0.8.0 |
 | **P15** | Code Review, Diff Inspector & Git Workspace | A15.1 – A15.5 | ⚠️ **45%** (1 done, 3 partial) | P1 | v0.8.0 |
 | **P16** | Host Workspace Files, Artifacts & Skill Hub | A16.1 – A16.4 | ⚠️ **10%** (0.5/4 done) | P2 | v0.9.0 |
-| **P17** | App & Host Update Lifecycle | A17.1 – A17.3 | ⚠️ **65%** (2/3 done) | P1 | v0.3.0 |
+| **P17** | App & Host Update Lifecycle | A17.1 – A17.4 | ⚠️ **75%** (3/4 done; U5 live acceptance open) | P1 | v0.3.0 |
 | **P18** | Threads & Chat Polish (keyboard, history bug, loading, rich text, bottom bar, delete, gateway picker, rail ordering + sort/filter) | A18.1 – A18.13 | ⚠️ **95%** (A18.9–A18.13 done 2026-09-08; S22 pass on lab + hub-11 + raj-13766) | P1 | v0.3.0 |
 | **P20** | Dashboard-Independent Operator Lane (plugin serves the operator API) | A20.1 – A20.3 | ✅ **100%** (A20.1–A20.3 done 2026-09-05; standalone default ON) | P2 | v0.9.0 |
 | **P19** | OpenClaw Gateway Support (second host kind) | A19.1 – A19.4 | 🔲 **Planned (last)** | P2 | v1.0.0 |
@@ -70,7 +70,7 @@ Remediates critical security vulnerabilities, architectural bottlenecks, and pla
   - `DeviceNodeCoordinator` (551 lines) — application singleton on `CompanionApp.appScope`: arm/disarm, idle timer, `HandsService` start/stop, device WSS lane + backoff, command policy/execution, audit line, pairing, custom denylist. `HandsBridge.onDisarm` now points here for the life of the process.
   - `ChatSessionManager` (509) — open/close session, paging, approvals, outbox flush/backoff, rewind, interrupt, `applyEvent`/`finishStream`.
   - `SyncManager` (201) — ntfy wake stream, HUD poll, operator WS watch/heartbeat/reconnect, `sessions.changed` bus.
-  - `HostToolsController` (194) — metrics, cron, git, terminal, model catalog, Hermes update, gateway book.
+  - `HostToolsController` (194) — metrics, cron, git, terminal, model catalog, gateway book (Hermes update lives in `HermesUpdateController`).
   - `CompanionState.kt` (104) — state class, `MainTab`, `DeepLinkRequest`, `mirror()` from device-node state.
   - `CompanionViewModel` (443) — connect flow, profile selection, wake/deep-link handling and one-line delegates. The remaining 43 lines over target are the 117-line `connect()` orchestration; splitting it further would be artificial.
 - **Verified**: full unit suite + debug/release compile green; idle timer now runs in `appScope` (survives `onCleared`). Needs one S22 arm → background → 5-min auto-disarm check before beta.
@@ -504,14 +504,21 @@ Manages updates for both the host Hermes Agent installation and the companion An
 
 ### Work Items
 
-#### A17.1 · ~~Hermes Host Update Check & Apply~~ ✅ DONE
-- **Resolution**: `DashboardClient.checkHermesUpdate()` (GET `/api/hermes/update/check`) returns `HermesUpdateStatus` with current version, commits behind, and latest commit message. `DashboardClient.applyHermesUpdate()` (POST `/api/hermes/update`) triggers host update.
-- **UI**: `GatewayScreen.kt` has `UpdateSection` showing current version, commits behind, latest commit, `[CHECK NOW]` and `[APPLY UPDATE]` buttons.
-- **Verified**: Live on S22 — shows `current version 0.20.6`, `behind 1262 commits`.
+#### A17.1 · ~~Hermes Host Update Check & Apply~~ ✅ DONE (reworked, see A17.4)
+- **Resolution**: typed client in `DashboardClient` (`checkHermesUpdate`, `startHermesUpdate`, `hermesUpdateProgress`); refusals (HTTP 200 `ok:false`), `already_running` and a missing progress route are typed results, not swallowed.
+- **Verified**: Live on S22 — shows `current version 0.20.6`, `behind 1262 commits` (original version, before A17.4).
 
-#### A17.2 · ~~Hermes Host Update UI~~ ✅ DONE
-- **Resolution**: Integrated in HOST tab with real-time update status display.
-- **Verified**: Live on S22.
+#### A17.2 · ~~Hermes Host Update UI~~ ✅ DONE (reworked, see A17.4)
+- **Resolution**: the old Updates row and sheet are replaced by a "Software" section on the host screen.
+
+#### A17.4 · Hermes update in Companion — U1–U4 ✅ CODE DONE, U5 live acceptance 🔲 PENDING
+- **Plan**: `docs/design/hermes-update-plan.md`. Protocol: `docs/protocol/operator.md` (Hermes update).
+- **U1** client and model: `core-model/HermesUpdate.kt`, `data-remote/HermesUpdateJson.kt`, `DashboardClient` update calls.
+- **U2** `HermesUpdateController` (per-host state, receipt-based verdict, reconnect backoff, resume after process death, daily throttle) and `HermesUpdateStore`.
+- **U3** UI: Software section on the host screen, confirm dialog with an extra "Update anyway" step while a chat or call is active, progress and result views, badge on More and the host row, TalkBack live regions, 48 dp targets. Render tests in light, dark and 1.5× text.
+- **U4** read-only compatibility checks after an update; `mock-dashboard/server.py` update modes with `mock-dashboard/tests/test_update.py`.
+- **Review fixes (B1, B2)**: the receipt shapes were taken from the host's source (not guessed): a receipt only counts when its `action_id` equals the update's, outcome words decide (running keeps waiting, partial becomes "Updated" plus the host's next step), timing out is "Couldn't confirm the update" rather than failure, and the version is only a fallback on hosts with no status route. See `docs/protocol/operator.md`.
+- **U5 still needed (Nyx present)**: one real update on a throwaway or snapshotted host; confirm the real receipt and marker against what the host source says (they are covered by fixtures only); confirm the status route comes back after the restart; run the Software section on the S22 with TalkBack on; check a managed (Docker/apt) host if one exists; check the backend-workspace shell reaches the host screen from the More badge.
 
 #### A17.3 · Companion App Self-Update Mechanism 🔲 PENDING
 - **Deliverable**: Companion app checks for new APK versions from a configured source (GitHub releases, custom server, or Hermes host plugin). In-app download and `ACTION_INSTALL_PACKAGE` intent. Version comparison and changelog display.

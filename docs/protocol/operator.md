@@ -102,6 +102,37 @@ Do **not** call from the phone in v1: `cli.exec`, `config.set`, `reload.env`, an
 | `POST /api/sessions/{id}/approval?profile=` | `{request_id, decision}` (`once`/`deny`). JSON-RPC `approval.respond` is the live Hermes equivalent. |
 | `GET /api/ws?profile=` | JSON-RPC. First event `gateway.ready` (`change_events`, `heartbeat`, `instance_id`). Gated mode: mint `POST /api/auth/ws-ticket` and pass `?ticket=`. |
 
+### Hermes update (per host, REST only)
+
+Read by `HermesUpdateController`; nothing here uses the JSON-RPC socket, so it keeps working while Hermes restarts. Shapes are the host's own (its actions router and update receipt), not guesses.
+
+| Call | Why |
+|---|---|
+| `GET /api/hermes/update/check[?force=true]` | `install_method`, `current_version`, `behind` (`n`, `-1` update available with the count unknown, `null` could not check or not applicable), `update_available`, `can_apply`, `update_command`, `message`, `commits[]` (`sha` 7 chars, `summary`, `author`, `at` epoch **seconds**), and optionally `rollback_to` (updating moves Hermes **back** to that release), `held`, `channel`, `branch`, `source_version`. No `latest_version`. docker, apt, commit-build, managed-runtime and desktop-app installs answer `behind: null, can_apply: false` with a `message`; `update_command` is `""` for a commit build or managed runtime and words ("Manage updates from within the desktop app", "update via <steward>") for a steward, so it is only a command to copy when it looks like one. |
+| `POST /api/hermes/update` | Spawns `hermes update`. `{ok:true,pid,name,action_id}`, or `already_running:true` (attach, never start a second). A refusal is **HTTP 200** `{ok:false,pid:null,name,error,message,update_command}` with `error` one of `commit-build`, `dashboard_update_managed_externally`, `docker_update_unsupported`, `apt_update_required`, `nix_update_unsupported`, `update_not_in_place`. |
+| `GET /api/actions/hermes-update/status?lines=N` | `{name, running, exit_code, pid, lines[], action_id?, receipt?}`. 404/405 means no progress route: Companion waits and re-checks. |
+
+`receipt` = `{outcome, started_at, finished_at, action_id, pre_sha, post_sha, post_version, fleet_states[], followups[{step,reason}], user_action{}|null}` with `outcome` one of `running | success | partial | failed | refused | interrupted`. There is no `message`, `error`, `reason` or `version` field: the words come from `followups[].reason` and `user_action`, the version from `post_version`.
+
+Traps the host sets, and what Companion does about each:
+
+- **The receipt is only ours when `receipt.action_id` equals the `action_id` from the start answer.** When this action has no receipt of its own the host falls back to the LATEST receipt of ANY run, so `action_id` can be another run's or `null` (CLI and desktop runs, refusals). A null or foreign id is "not ours", never a verdict, in either direction.
+- **`action_id` on the status itself is present only when the durable completion marker matched this action.** The marker `=== hermes-update completed <32 hex> ===` is printed for ANY completion, failures included, so it is never a verdict. Companion prefers the marker whose id is ours; a marker with no receipt of ours after a few polls ends as "unconfirmed".
+- **After the dashboard restarts itself mid-update** its registries are gone: it answers `running:false, exit_code:null` with `receipt.outcome:"running"` until the CLI finalizes. `running` outcome means keep waiting, whatever `running` says. The old dashboard also reports the OLD version until it restarts (the version string is cached per process), so a changed or unchanged version is never a verdict on a host that has a status route.
+- `exit_code` is non-null only for success and partial; a non-zero code only breaks a tie against a success receipt.
+
+Outcome rules:
+
+- `success` and `partial` → "Hermes updated" (to `post_version`; just "Hermes updated" when unknown, never the old version). `partial`, or any receipt with `followups` or a `user_action`, shows a "One more step" card with the host's words, copyable; it is never plain success.
+- `failed` → "The update didn't finish" with the host's followup or `user_action` wording and the log tail; `refused` → the host's wording; `interrupted` → "The update was interrupted."
+- A dropped connection is "reconnecting", never failure. Backoff 2, 3, 5, 8, 10 s. Following gives up after 20 minutes (monotonic clock) as **"Couldn't confirm the update"**, not as failure; the pending update is kept so the next connect or "Check now" looks again. A pending update older than a day is dropped.
+- Only a host with no status route (404/405) falls back to the version: a changed `current_version` with nothing left to update reads as success; it never reads as failure, and is checked on the first poll and then every third.
+- One update per host at a time; no automatic retry; the pending update is stored so a restarted app resumes following it.
+- After success Companion runs read-only compatibility checks (status, chat mutation snapshot, voice settings, schedules, add-on health). A check that cannot run is reported as skipped, and the update is still reported as done.
+- The daily background check is throttled to once per 24 h per host; a badge is only shown for a check made within 7 days.
+
+The mock (`mock-dashboard/server.py`) serves all three routes with these shapes and traps. Pick its behaviour with `MOCK_UPDATE_MODE` (`available`, `current`, `docker`, `apt`, `commit_build`, `steward`, `nix`, `refuse`, `rollback`, `held`, `check_fail`, `partial`, `apply_fail`, `refused_receipt`, `interrupted`, `drop`, `cached_version`, `silent`, `no_status`) and `MOCK_UPDATE_STEP_SECONDS`, or switch live with `POST /__mock/update {"mode":"drop","prior":"refused","step_seconds":2}` (`prior` is the earlier run's receipt the status falls back to: `success`, `refused`, `failed`, `none`).
+
 Gateway start/stop is **not** M1.
 
 ## Session timestamps

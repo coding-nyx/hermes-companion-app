@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Host-side tools reached over the dashboard REST surface (A7.4): metrics, cron, git review,
- * terminal, model catalog, Hermes update and the saved-gateway book. Pure request/response;
+ * terminal, model catalog and the saved-gateway book. Pure request/response;
  * nothing here holds a socket.
  */
 class HostToolsController(
@@ -226,23 +226,6 @@ class HostToolsController(
 
     fun clearTerminalLogs() {
         _state.update { it.copy(terminalLogs = emptyList()) }
-    }
-
-    fun checkUpdates() {
-        val origin = _state.value.origin ?: return
-        scope.launch {
-            _state.update { it.copy(updateLoading = true) }
-            val status = runCatching { client(origin).checkHermesUpdate(origin) }.getOrNull()
-            _state.update { it.copy(updateStatus = status ?: it.updateStatus, updateLoading = false) }
-        }
-    }
-
-    fun applyUpdate() {
-        val origin = _state.value.origin ?: return
-        scope.launch {
-            runCatching { client(origin).applyHermesUpdate(origin) }
-            checkUpdates()
-        }
     }
 
     fun loadSavedGateways() {

@@ -333,7 +333,7 @@ class MainActivity : FragmentActivity() {
 
                 Box(Modifier.fillMaxSize()) {
                 if (backendState.visible) BackendWorkspaceScreen(backendState,vm.backendWorkspace,
-                    onExit = { if (state.origin == null) finish() else vm.backendWorkspace.hide() },onHermesTools = vm::openHermesControls,
+                    onExit = { if (state.origin == null) finish() else vm.backendWorkspace.hide() },onHermesTools = vm::openHermesControls, onHermesSoftware = vm::openHermesSoftware,
                     companionState = state,
                     onStartOrOpenVoice = {
                         if (vm.state.value.isVoiceStreamActive || !vm.speechBlocked()) withStudioMicrophonePermission { vm.startStudioVoice() }
@@ -539,8 +539,7 @@ class MainActivity : FragmentActivity() {
                     onConnectionMode = vm::setConnectionMode,
                     onBackendConnections = vm::showBackendConnections,
                     onExploreSample = vm.backendWorkspace::sample,
-                    onCheckUpdate = vm::checkUpdates,
-                    onApplyUpdate = vm::applyUpdate,
+                    hermesUpdate = vm.hermesUpdateActions,
                     onReadAloud = vm::readMessageAloud,
                     onSpeechChoice = vm::setSpeechChoice,
                     speechModel = vm.speechModelActions,
