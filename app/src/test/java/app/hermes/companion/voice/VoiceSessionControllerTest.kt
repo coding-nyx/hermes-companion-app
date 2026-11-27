@@ -3,6 +3,9 @@ package app.hermes.companion.voice
 import android.app.Application
 import app.hermes.companion.*
 import app.hermes.companion.model.*
+import app.hermes.companion.voice.stt.HostTranscriber
+import app.hermes.companion.voice.stt.TranscriberProvider
+import app.hermes.companion.voice.stt.UtteranceTranscriber
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -296,8 +299,158 @@ class VoiceSessionControllerTest {
         }
     }
 
+    // --- On-device speech: the phone listens, the host only speaks. -----------------------------------------------
+
+    @Test fun speechUnderstoodOnThePhoneBecomesATurnAndNeverReachesTheHostsTranscriber() = runBlocking {
+        val model = FakeTranscriber("check the gateway logs")
+        Fixture(source = TranscriptionSource.PHONE, transcriber = model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (f.chat.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("check the gateway logs"), f.chat.texts)
+            assertEquals(1, model.calls.get())
+            assertTrue("audio must not go to the host's transcriber", f.paths.none { "transcribe" in it })
+        }
+    }
+
+    @Test fun anEmptyOnDeviceTranscriptStartsNoTurnAndKeepsListening() = runBlocking {
+        val model = FakeTranscriber("")
+        Fixture(source = TranscriptionSource.PHONE, transcriber = model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (model.calls.get() < 1) delay(10) }
+            withTimeout(10000) { while (f.state.value.voiceStreamState == VoiceStreamState.TRANSCRIBING) delay(10) }
+            assertTrue(f.chat.sent.isEmpty())
+            assertTrue(f.voice.isActive)
+            assertNull(f.state.value.error)
+            assertEquals(VoiceStreamState.LISTENING, f.state.value.voiceStreamState)
+            assertEquals("", f.state.value.voiceTurnNotice)
+        }
+    }
+
+    @Test fun anOnDeviceFailureSaysSoAndTheNextTurnStillWorks() = runBlocking {
+        // One retry, then the notice: both attempts fail. The following utterance succeeds.
+        val model = FakeTranscriber(IllegalStateException("decode failed"), IllegalStateException("decode failed"))
+        Fixture(source = TranscriptionSource.PHONE, transcriber = model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (f.state.value.voiceTurnNotice.isBlank()) { delay(10); f.main.scheduler.advanceTimeBy(100) } }
+            assertEquals("Couldn't understand that. Say it again.", f.state.value.voiceTurnNotice)
+            assertEquals(2, model.calls.get())
+            assertTrue(f.voice.isActive)
+            assertNull(f.state.value.error)
+            assertTrue(f.chat.sent.isEmpty())
+            model.enqueue("restart the gateway")
+            f.mic.utterance(byteArrayOf(2))
+            withTimeout(10000) { while (f.chat.sent.isEmpty()) { delay(10); f.main.scheduler.advanceTimeBy(100) } }
+            assertEquals(listOf("restart the gateway"), f.chat.texts)
+            assertEquals("", f.state.value.voiceTurnNotice)
+            assertTrue(f.paths.none { "transcribe" in it })
+        }
+    }
+
+    @Test fun aMissingModelStopsTheCallWithAClearNoticeAndNeverUsesTheHost() = runBlocking {
+        Fixture(source = TranscriptionSource.PHONE, transcriber = null).use { f ->
+            f.voice.start()
+            withTimeout(10000) { f.state.first { it.error != null } }
+            val reason = f.state.value.error.orEmpty()
+            assertTrue(reason, reason.startsWith("Speech isn't set up on this phone yet."))
+            assertTrue(reason, "Download the speech model" in reason)
+            assertEquals(reason, f.state.value.voicePauseReason)
+            assertEquals(NativeCallPhase.FAILED, f.state.value.voiceCallPhase)
+            assertFalse(f.voice.isActive)
+            assertEquals("the microphone is never opened", 0, f.mic.starts)
+            assertFalse("audio focus is never taken", f.audio.held)
+            assertTrue("no audio can have gone to the host", f.paths.none { "transcribe" in it })
+        }
+    }
+
+    @Test fun aModelThatCannotLoadEndsTheCallAndSaysHowToRepairIt() = runBlocking {
+        Fixture(source = TranscriptionSource.PHONE, openError = java.io.IOException("corrupt model")).use { f ->
+            f.voice.start()
+            withTimeout(10000) { f.state.first { it.error != null } }
+            val reason = f.state.value.error.orEmpty()
+            assertTrue(reason, reason.startsWith("Couldn't load the speech model."))
+            assertEquals(0, f.mic.starts)
+        }
+    }
+
+    @Test fun lowMemoryIsReportedAsItIsAndNeverFallsBackToTheHost() = runBlocking {
+        val low = IllegalStateException("The phone is low on memory. Close some apps, then start voice again.")
+        Fixture(source = TranscriptionSource.PHONE, openError = low).use { f ->
+            f.voice.start()
+            withTimeout(10000) { f.state.first { it.error != null } }
+            assertEquals(low.message, f.state.value.error)
+            assertTrue(f.paths.none { "transcribe" in it })
+        }
+    }
+
+    @Test fun theModelIsReleasedWhenTheCallEnds() = runBlocking {
+        val model = FakeTranscriber()
+        Fixture(source = TranscriptionSource.PHONE, transcriber = model).use { f ->
+            f.start()
+            assertFalse(model.closed)
+            f.voice.stopStream()
+            assertTrue("the model's memory is freed with the call", model.closed)
+        }
+    }
+
+    @Test fun aHostWithoutRecognitionDoesNotBlockACallThatListensOnThePhone() = runBlocking {
+        // The host's speech flag needs its own speech-to-text. Replies only need the host's voice.
+        Fixture(source = TranscriptionSource.PHONE, transcriber = FakeTranscriber("hello there"), speechAvailable = false).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (f.chat.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("hello there"), f.chat.texts)
+            assertNull(f.state.value.error)
+        }
+    }
+
+    @Test fun aHostWithoutRecognitionStillBlocksACallThatListensOnTheHost() = runBlocking {
+        Fixture(source = TranscriptionSource.HOST, speechAvailable = false).use { f ->
+            f.voice.start()
+            withTimeout(10000) { f.state.first { it.error != null } }
+            assertTrue(f.state.value.error.orEmpty().startsWith("Configure an available recognition and speech provider"))
+            assertEquals(0, f.mic.starts)
+        }
+    }
+
+    @Test fun choosingTheHostUsesTheHostsTranscriberAndNotThePhonesModel() = runBlocking {
+        val phoneModel = FakeTranscriber("from the phone")
+        Fixture(source = TranscriptionSource.HOST, transcriber = phoneModel, transcript = "from the host").use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (f.chat.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("from the host"), f.chat.texts)
+            assertEquals(0, phoneModel.calls.get())
+            assertTrue(f.paths.any { "transcribe" in it })
+        }
+    }
+
+    /** Stands in for the on-device model: hands back queued transcripts, or throws queued failures. */
+    private class FakeTranscriber(vararg results: Any) : UtteranceTranscriber {
+        private val queue = java.util.ArrayDeque<Any>(results.toList())
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile var closed = false
+        override val failureNotice = "Couldn't understand that. Say it again."
+        fun enqueue(result: Any) = synchronized(queue) { queue.add(result) }
+        override suspend fun transcribe(wav: ByteArray): String {
+            calls.incrementAndGet()
+            val next = synchronized(queue) { queue.poll() } ?: ""
+            if (next is Throwable) throw next
+            return next as String
+        }
+        override fun close() { closed = true }
+    }
+
+    /**
+     * [source] is how the call listens. The default is the host so the older tests keep exercising the
+     * host path; the phone tests pass a [transcriber], or null to stand in for a model that is not installed.
+     */
     private class Fixture(transcriptionDelay: Long = 0, settingsDelay: Long = 0, transcript: String = "hello",
-        transcriptionStatus: Int = 200) : AutoCloseable {
+        transcriptionStatus: Int = 200, source: TranscriptionSource = TranscriptionSource.HOST,
+        transcriber: UtteranceTranscriber? = null, speechAvailable: Boolean? = null, openError: Exception? = null) : AutoCloseable {
+        val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
         val server = MockWebServer()
         val app: CompanionApp
         val state: MutableStateFlow<CompanionState>
@@ -313,15 +466,24 @@ class VoiceSessionControllerTest {
             app = CompanionApp()
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
-                    if (request.requestUrl?.encodedPath == "/api/audio/settings") MockResponse().setBody("""{"ok":true,"version":1,"fields":[],"live":{"mode":"chained","available":false},"streaming":true}""").setBodyDelay(settingsDelay, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    if (request.requestUrl?.encodedPath?.also { paths += it } == "/api/audio/settings") {
+                        val speech = speechAvailable?.let { ""","speech":{"available":$it,"stt_provider":"none","tts_provider":"edge","reason":"Configure an available recognition and speech provider in the Hermes profile"}""" }.orEmpty()
+                        MockResponse().setBody("""{"ok":true,"version":1,"fields":[],"live":{"mode":"chained","available":false},"streaming":true$speech}""").setBodyDelay(settingsDelay, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    }
                     else if (transcriptionStatus != 200 && queued.isEmpty()) MockResponse().setResponseCode(transcriptionStatus).setBody("""{"ok":false,"error":"unavailable"}""")
                     else MockResponse().setBody("""{"ok":true,"transcript":"${queued.poll() ?: transcript}","provider":"fixture"}""").setBodyDelay(transcriptionDelay, java.util.concurrent.TimeUnit.MILLISECONDS)
             }
             server.start()
             state = MutableStateFlow(CompanionState(origin = server.url("/").toString().trimEnd('/'), activeProfileId = "fixture",
-                openSessionId = "s", openSessionRef = SessionRef("s", "fixture", "Voice", 0), speechBackend = SpeechBackend.HOST))
+                openSessionId = "s", openSessionRef = SessionRef("s", "fixture", "Voice", 0), speechBackend = SpeechBackend.HOST,
+                transcriptionSource = source))
+            // Mirrors SpeechModelManager.open: the host only when chosen, the phone's model only when installed.
+            val provider = TranscriberProvider { chosen, host ->
+                openError?.let { throw it }
+                if (chosen == TranscriptionSource.HOST) HostTranscriber(host) else transcriber
+            }
             voice = VoiceSessionController(app, state, chat, audioFactory = { audio }, captureFactory = { mic },
-                speechOutputFactory = { _, _, cb, _ -> Output(cb).also(outputs::add) })
+                speechOutputFactory = { _, _, cb, _ -> Output(cb).also(outputs::add) }, transcribers = provider)
         }
         suspend fun start() { voice.start(); withTimeout(10000) { state.first { it.voiceMicrophoneReady } } }
         /** A spoken request reaching Hermes, without going through transcription. */

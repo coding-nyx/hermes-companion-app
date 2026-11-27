@@ -6,6 +6,8 @@ import app.hermes.companion.data.remote.DashboardException
 import app.hermes.companion.data.local.VoiceCallRecord
 import app.hermes.companion.domain.VoiceTextFilter
 import app.hermes.companion.model.*
+import app.hermes.companion.voice.stt.TranscriberProvider
+import app.hermes.companion.voice.stt.UtteranceTranscriber
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -21,6 +23,8 @@ class VoiceSessionController(
     private val audioFactory: () -> VoiceAudioSessionControl = { VoiceAudioSession(app) },
     private val captureFactory: (Int) -> CallSpeechCapture = { ContinuousSpeechCapture(it) },
     private val speechOutputFactory: ((CoroutineScope, StreamingSpeechTransport, SpeechCallbacks, Boolean) -> SpeechOutput)? = null,
+    /** How this call turns the caller's speech into text. Resolved when a call starts, never per turn. */
+    private val transcribers: TranscriberProvider = TranscriberProvider { source, host -> app.speechModels.open(source, host) },
 ) {
     private val scope = app.appScope
     private data class Request(val text: String, val turn: String, val context: String, val inputEpoch: Long)
@@ -32,6 +36,7 @@ class VoiceSessionController(
     private var capture: CallSpeechCapture? = null
     private var output: SpeechOutput? = null
     private var system: VoiceStreamEngine? = null
+    private var transcriber: UtteranceTranscriber? = null
     private var peer: NativeWebRtcPeer? = null
     private var audio: VoiceAudioSessionControl? = null
     private var inputGeneration = 0L
@@ -136,13 +141,22 @@ class VoiceSessionController(
                     callSettings = settings
                     update { it.copy(hostVoiceSettings = settings ?: it.hostVoiceSettings,
                         voiceModeLabel = if (settings?.realtime == true) "Realtime voice" else if (selected.speechBackend == SpeechBackend.SYSTEM) "Android speech" else "Hermes speech",
-                        voiceDescription = settings?.description ?: "Android recognition and text-to-speech") }
+                        voiceDescription = when {
+                            selected.speechBackend == SpeechBackend.SYSTEM -> "Android recognition and text-to-speech"
+                            settings == null -> "Android recognition and text-to-speech"
+                            selected.transcriptionSource == TranscriptionSource.PHONE && !settings.realtime ->
+                                "On this phone → ${settings.ttsProvider.ifBlank { settings.value("tts.provider").ifBlank { "Host TTS" } }}"
+                            else -> settings.description
+                        }) }
                     if (settings?.realtime == true) {
                         check(settings.live.available == true) { settings.live.reason.ifBlank { "Realtime voice is not configured on this profile" } }
                         runRealtime(selected, session, epoch)
                     } else if (selected.speechBackend == SpeechBackend.SYSTEM) runSystem(selected)
                     else {
-                        check(settings?.speechAvailable != false) { settings?.speechReason?.ifBlank { "Configure host speech before starting voice" }.orEmpty() }
+                        // The host's flag also needs its speech-to-text. When the phone listens, only replies need the
+                        // host, and those have an offline voice, so a host without recognition must not block the call.
+                        check(selected.transcriptionSource == TranscriptionSource.PHONE || settings?.speechAvailable != false) {
+                            settings?.speechReason?.ifBlank { "Configure host speech before starting voice" }.orEmpty() }
                         runSpeech(selected, settings ?: HostVoiceSettings(), epoch)
                     }
                     awaitCancellation()
@@ -174,6 +188,21 @@ class VoiceSessionController(
         val token = if (settings.snapshots) app.clientFor(origin).beginSpeechSnapshot(origin, profile) else ""
         if (token.isNotBlank()) speechLease = Triple(origin, profile, token)
         val transport = NativeSpeechTransport(app.clientFor(origin), origin, profile, token)
+        // Resolve how the caller is understood before touching the microphone. When the phone is chosen and its
+        // model is missing, say so and stop: audio never goes to the host unless the user picked the host.
+        val phone = selected.transcriptionSource == TranscriptionSource.PHONE
+        if (phone) update { it.copy(voiceTurnNotice = GETTING_SPEECH_READY) }
+        val opened = try { transcribers.open(selected.transcriptionSource, transport) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            android.util.Log.w("VoiceCall", "Speech model unavailable: ${e.javaClass.simpleName}")
+            if (generation == epoch) fail(e.message?.takeIf { e is IllegalStateException } ?: SPEECH_MODEL_BROKEN)
+            return
+        }
+        if (generation != epoch) { opened?.close(); return }
+        if (opened == null) { fail(SPEECH_MODEL_MISSING); return }
+        transcriber = opened
+        if (phone) update { it.copy(voiceTurnNotice = "") }
         audio = audioFactory().also { session ->
             check(session.acquire { scope.launch { if (generation == epoch) fail("Voice ended because another app needs the microphone or speaker") } }) { "Another call owns audio" }
             check(session.useSpeaker(selected.voiceSpeaker)) { "The selected audio route is unavailable" }
@@ -220,11 +249,11 @@ class VoiceSessionController(
                     try {
                         timings.utterance()
                         update { it.copy(voiceStreamState = VoiceStreamState.TRANSCRIBING, voiceHearing = false) }
-                        val text = transcribe(transport, wav)
+                        val text = transcribe(opened, wav)
                         timings.transcribed()
                         if (generation != epoch || utterance.inputEpoch != inputGeneration || isMicrophoneMuted) continue
                         when {
-                            text == null -> { output?.duck(false); update { it.copy(voiceTurnNotice = "Couldn't reach the host's speech service. Say that again.") } }
+                            text == null -> { output?.duck(false); update { it.copy(voiceTurnNotice = opened.failureNotice) } }
                             text.isBlank() -> output?.duck(false)
                             utterance.overAudio && isEcho(text) -> {
                                 android.util.Log.i("VoiceCall", "Ignored speaker echo transcript")
@@ -265,10 +294,10 @@ class VoiceSessionController(
             onLevel = { value -> if (generation == epoch) level.value = value }) }
     }
 
-    /** Host STT with one retry for transient failures. Null means the host could not transcribe. */
-    private suspend fun transcribe(transport: StreamingSpeechTransport, wav: ByteArray): String? {
+    /** One retry for transient failures. Null means the transcriber could not understand this utterance. */
+    private suspend fun transcribe(transcriber: UtteranceTranscriber, wav: ByteArray): String? {
         repeat(2) { attempt ->
-            try { return withTimeout(45_000) { transport.transcribe(wav) }.trim() }
+            try { return withTimeout(45_000) { transcriber.transcribe(wav) }.trim() }
             catch (e: TimeoutCancellationException) { android.util.Log.w("VoiceCall", "Transcription timed out") }
             catch (e: CancellationException) { throw e }
             catch (e: DashboardException) {
@@ -513,6 +542,8 @@ class VoiceSessionController(
         requests?.cancel(); requests = null
         callJob?.cancel(); callJob = null; callScope = null
         val stoppedInput = capture?.stop(); capture = null
+        // Frees the speech model's memory. Closing waits behind any decode still running.
+        transcriber?.close(); transcriber = null
         system?.shutdown(); system = null
         output?.shutdown(); output = null
         val oldPeer = peer; peer = null
@@ -542,6 +573,9 @@ class VoiceSessionController(
 
     private companion object {
         const val SEND_STALLED = "The previous message is still sending. Try again in a moment."
+        const val GETTING_SPEECH_READY = "Getting speech ready…"
+        const val SPEECH_MODEL_MISSING = "Speech isn't set up on this phone yet. Download the speech model in Settings, then start voice again."
+        const val SPEECH_MODEL_BROKEN = "Couldn't load the speech model. Remove it in Settings › Speech, download it again, then start voice again."
         /** Every non-reasoning assistant segment after the caller's latest message, joined as spoken. */
         fun turnText(messages: List<ChatMessage>): String {
             val lastUser = messages.indexOfLast { it.role == MessageRole.USER }
