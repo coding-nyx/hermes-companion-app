@@ -26,7 +26,7 @@ import app.hermes.companion.model.GatewayHello
 import app.hermes.companion.model.GatewayHud
 import app.hermes.companion.model.GitDiffSummary
 import app.hermes.companion.model.GitStatus
-import app.hermes.companion.model.HermesUpdateStatus
+import app.hermes.companion.model.HermesUpdateUi
 import app.hermes.companion.model.HostMetrics
 import app.hermes.companion.model.ModelCatalog
 import app.hermes.companion.model.NativeVoiceStatus
@@ -61,7 +61,6 @@ data class CompanionState(
     val historySource: String = "",
     val hostLoading: Boolean = false,
     val modelLoading: Boolean = false,
-    val updateLoading: Boolean = false,
     val error: String? = null,
     val profiles: List<ProfileRef> = emptyList(),
     val botMode: BotModeState = BotModeState(),
@@ -193,7 +192,8 @@ data class CompanionState(
     val savedGateways: List<SavedGateway> = emptyList(),
     /** Per-origin `/api/status` classification (A8.4), keyed by [app.hermes.companion.domain.GatewayBook.key]. */
     val hostHealth: Map<String, HostHealth> = emptyMap(),
-    val updateStatus: HermesUpdateStatus? = null,
+    /** Hermes update state per host, keyed by [app.hermes.companion.domain.GatewayBook.key]. Hosts are independent, so a host switch leaves it alone. */
+    val hostUpdates: Map<String, HermesUpdateUi> = emptyMap(),
     val awakeOnVoice: Boolean = false,
     val lockedAccess: Boolean = false,
     val biometricLock: Boolean = false,
@@ -356,7 +356,6 @@ data class CompanionState(
         openAgent = null,
         agentPane = AgentPane(),
         agentTranscript = AgentTranscriptState(),
-        updateStatus = null,
         hostLoading = true,
         modelLoading = true,
         cronLoading = true,

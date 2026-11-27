@@ -252,8 +252,7 @@ fun CompanionShell(
     onAddGateway: (String, String) -> Unit = { _, _ -> },
     onConnectionMode: (String) -> Unit = {},
     onBackendConnections: () -> Unit = {},
-    onCheckUpdate: () -> Unit = {},
-    onApplyUpdate: () -> Unit = {},
+    hermesUpdate: app.hermes.companion.gateway.HermesUpdateActions = app.hermes.companion.gateway.HermesUpdateActions(),
     onToggleAttach: () -> Unit = {},
     onPickPhoto: () -> Unit = {},
     onPickCamera: () -> Unit = {},
@@ -764,7 +763,13 @@ fun CompanionShell(
                     modelOverride = state.modelOverride,
                     savedGateways = state.savedGateways,
                     hostHealth = state.hostHealth,
-                    updateStatus = state.updateStatus,
+                    hermesUpdates = state.hostUpdates,
+                    updateBusyReason = when {
+                        state.isVoiceStreamActive -> "A voice call is running"
+                        state.streaming -> "A chat is replying"
+                        else -> null
+                    },
+                    updateActions = hermesUpdate,
                     ntfyTopic = state.ntfyTopic,
                     stayConnected = state.stayConnected,
                     onNtfyTopicChange = onNtfyTopicChange,
@@ -774,11 +779,8 @@ fun CompanionShell(
                     onOpenModelPicker = { showModelSheet = true },
                     onSelectGateway = { host -> changeConversation { onSelectGateway(host) } },
                     onAddGateway = onAddGateway,
-                    onCheckUpdate = onCheckUpdate,
-                    onApplyUpdate = onApplyUpdate,
                     hostLoading = state.hostLoading,
                     modelLoading = state.modelLoading,
-                    updateLoading = state.updateLoading,
                     switchingOrigin = if (state.loading) state.originInput else null,
                     peers = state.peers,
                     peersLoading = state.peersLoading,

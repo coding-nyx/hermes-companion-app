@@ -264,6 +264,14 @@ class CompanionViewModel(
     fun retryReadAloud() = readAloudHandoff.retry()
 
     private val host = HostToolsController(clients, operatorCreds, _state, viewModelScope) { origin -> connect(origin) }
+    /** Hermes update per host: check, update, follow, and the compatibility check afterwards. */
+    private val updates = HermesUpdateController(
+        remote = DashboardUpdateRemote(clients), store = app.hermes.companion.data.local.PrefsHermesUpdateStore(runtime), scope = viewModelScope,
+        probeSession = { origin ->
+            _state.value.takeIf { it.origin == origin }?.let { s ->
+                s.openSession?.let { session -> ProbeSession(session.id, session.profileId.ifBlank { s.activeProfileId.orEmpty() }) }
+            }?.takeIf { it.sessionId.isNotBlank() && it.profileId.isNotBlank() }
+        })
     private val sync = SyncManager(clients, cache, sticky, operatorCreds, runtime, chat, _state, viewModelScope)
     private val bots = BotModeController(_state, viewModelScope,
         app.hermes.companion.data.remote.DashboardNativeBotsApi(clients), runtime.nativeBotOperations, runtime.drafts)
@@ -411,6 +419,8 @@ class CompanionViewModel(
         }
         refreshConnectChoices()
         host.loadSavedGateways()
+        updates.seed(operatorCreds.loadGateways().map { it.origin })
+        viewModelScope.launch { updates.hosts.collect { hosts -> _state.update { it.copy(hostUpdates = hosts) } } }
         sync.startFleetHealth()
         if (!voiceStream.isActive) {
             if (!initialOrigin.isNullOrBlank()) connect(initialOrigin) else probeConnectChoices()
@@ -705,7 +715,7 @@ class CompanionViewModel(
                 host.loadVoiceStatus()
                 host.refreshHostMetrics()
                 host.loadModelCatalog()
-                host.checkUpdates()
+                _state.value.origin?.let(updates::onHostScreenOpened)
                 host.loadSavedGateways()
             }
             else -> {}
@@ -1121,8 +1131,14 @@ class CompanionViewModel(
     fun commitGit(message: String) = host.commitGit(message)
     fun executeTerminal(command: String) = host.executeTerminal(command)
     fun clearTerminalLogs() = host.clearTerminalLogs()
-    fun checkUpdates() = host.checkUpdates()
-    fun applyUpdate() = host.applyUpdate()
+    /** The host screen's update actions, all for the host the app is connected to. */
+    val hermesUpdateActions by lazy {
+        app.hermes.companion.gateway.HermesUpdateActions(
+            onCheck = { _state.value.origin?.let { updates.check(it, force = true) } },
+            onUpdate = { _state.value.origin?.let(updates::startUpdate) },
+            onDismiss = { _state.value.origin?.let(updates::dismiss) },
+        )
+    }
     fun loadSavedGateways() = host.loadSavedGateways()
     fun addSavedGateway(name: String, origin: String) {
         host.addSavedGateway(name, origin)
@@ -1276,6 +1292,7 @@ class CompanionViewModel(
                 host.loadCronJobs()
                 host.loadVoiceStatus()
                 host.loadSavedGateways()
+                updates.onConnected(origin)
                 StayConnectedService.refresh(runtime)
                 openPendingWake(origin)
             } catch (t: Throwable) {
