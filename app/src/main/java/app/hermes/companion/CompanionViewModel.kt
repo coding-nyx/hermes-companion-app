@@ -45,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -126,8 +127,10 @@ class CompanionViewModel(
         return NativeSpeechTransport(client(origin), origin, profile)
     }
     /** Dictation follows the speech choice: the phone's own model, the host, or Android. The host is never touched unless chosen. */
+    // viewModelScope cannot take a handler, so the speech code launches on this: the same scope plus the app's backstop.
+    private val speechScope = viewModelScope + AppCoroutineGuard
     private val dictationInputs by lazy {
-        DictationInputs(viewModelScope, { AndroidSpeechCapture(runtime) }, { VoiceInputManager(runtime) },
+        DictationInputs(speechScope, { AndroidSpeechCapture(runtime) }, { VoiceInputManager(runtime) },
             { transport(_state.value) }, runtime.speechModels)
     }
     private fun speechInput(st: CompanionState): SpeechInput = dictationInputs.create(st.speechBackend, st.transcriptionSource)
@@ -155,6 +158,12 @@ class CompanionViewModel(
         SpeechModelActions(::downloadSpeechModel, ::cancelSpeechModelDownload, ::removeSpeechModel,
             ::confirmSpeechModelOnMobileData, ::waitForWifiToDownloadSpeech)
     }
+
+    /**
+     * True, after saying why, when voice or dictation cannot start yet: the phone's model is missing, or the phone cannot
+     * run it. Asked BEFORE the microphone permission, so nobody is asked for a microphone they cannot use yet.
+     */
+    fun speechBlocked(): Boolean = speechNotReady()
 
     /** Stops a voice start or dictation that the phone cannot do yet, saying why. True when it was stopped. */
     private fun speechNotReady(): Boolean {
@@ -368,7 +377,7 @@ class CompanionViewModel(
     }
 
     init {
-        viewModelScope.launch { runtime.speechModels.status.collect { status ->
+        speechScope.launch { runtime.speechModels.status.collect { status ->
             // Once the model is ready the "download it" prompt has done its job.
             _state.update { it.withSpeechModelStatus(status) }
         } }
