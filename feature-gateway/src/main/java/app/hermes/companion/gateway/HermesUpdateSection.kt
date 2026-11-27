@@ -1,10 +1,8 @@
 package app.hermes.companion.gateway
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -239,7 +237,7 @@ fun HermesSoftwareSection(
 private fun CommandRow(command: String) {
     val clipboard = LocalClipboardManager.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SelectionContainer { Text(command, style = CompanionType.Mono, modifier = Modifier.horizontalScroll(rememberScrollState()).testTag("update.command")) }
+        SelectionContainer { Text(command, style = CompanionType.Mono, modifier = Modifier.testTag("update.command")) } // wraps, so the whole command is readable without scrolling
         ActionButton("Copy command", { clipboard.setText(AnnotatedString(command)) }, modifier = Modifier.testTag("update.copy"))
     }
 }
