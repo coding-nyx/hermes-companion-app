@@ -407,6 +407,8 @@ class VoiceSessionControllerTest {
                 assertFalse(f.voice.isActive)
                 assertEquals("the microphone is never opened", 0, f.mic.starts)
                 assertTrue("no silent switch to the host", f.paths.none { "transcribe" in it })
+                delay(300)
+                assertTrue("an Error escaped to the uncaught handler: ${f.uncaught.toList()}", f.uncaught.isEmpty())
             }
         }
     }
@@ -417,6 +419,22 @@ class VoiceSessionControllerTest {
             withTimeout(10000) { f.state.first { it.error != null } }
             assertEquals(SpeechSupport.UNSUPPORTED, f.state.value.error)
             assertEquals(0, f.mic.starts)
+        }
+    }
+
+    @Test fun anUnexpectedErrorInsideTheCallEndsItWithAMessageAndNeverCrashesTheApp() = runBlocking {
+        // Not a failed decode that the loop handles: an Error that nothing in the utterance loop expects. It fails the
+        // loop, which fails the call's scope, which used to leave the call job with an uncaught Error on appScope.
+        val model = FakeTranscriber(InternalError("vm state corrupted"))
+        Fixture(source = TranscriptionSource.PHONE, transcriber = model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { f.state.first { it.error != null } }
+            assertEquals(SpeechSupport.BROKEN, f.state.value.error)
+            assertFalse(f.voice.isActive)
+            assertTrue("the model is released", model.closed)
+            delay(300)
+            assertTrue("an Error escaped to the uncaught handler: ${f.uncaught.toList()}", f.uncaught.isEmpty())
         }
     }
 
@@ -572,7 +590,11 @@ class VoiceSessionControllerTest {
         val queued = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val voice: VoiceSessionController
         val main = UnconfinedTestDispatcher()
+        /** Anything that escapes every catch reaches here; on a phone that ends the app. */
+        val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        private val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         init {
+            Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
             Dispatchers.setMain(main)
             app = CompanionApp()
             server.dispatcher = object : Dispatcher() {
@@ -604,7 +626,7 @@ class VoiceSessionControllerTest {
             mic.utterance(byteArrayOf(7))
             withTimeout(10000) { while (chat.sent.size == before) delay(10) }
         }
-        override fun close() { voice.stopStream(); app.appScope.cancel(); server.close(); Dispatchers.resetMain() }
+        override fun close() { voice.stopStream(); app.appScope.cancel(); server.close(); Dispatchers.resetMain(); Thread.setDefaultUncaughtExceptionHandler(previousHandler) }
     }
     private class Conversation : VoiceConversation {
         override val conversationEpoch = 0L
