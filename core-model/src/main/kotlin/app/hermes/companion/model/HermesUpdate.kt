@@ -30,8 +30,36 @@ sealed interface HermesUpdateStart {
 /** One thing the host says is still to do after an update (`followups[]` of the receipt). */
 data class UpdateFollowUp(val step: String, val reason: String)
 
-/** What the host asks the person to do next (`user_action` of the receipt): plain text, and a command when it gave one. */
-data class UpdateUserAction(val text: String, val command: String = "")
+/**
+ * What the host asks the person to do next (`user_action` of the receipt): one object `{step, reason}`, null when there is nothing to do.
+ * [text] is blank when the object has no reason we know how to read.
+ */
+data class UpdateUserAction(val text: String, val step: String = "")
+
+/** A command inside a notice, with the host's own label for it ("Review with", "Re-apply with"). */
+data class UpdateNoticeCommand(val label: String, val command: String)
+
+/**
+ * One thing the host wants done after an update, split so each command it names can be shown on its own line and copied.
+ * If the text has no commands we know how to find, [commands] is empty and the whole sentence stays in [text].
+ */
+data class UpdateNotice(val text: String, val commands: List<UpdateNoticeCommand> = emptyList()) {
+    companion object {
+        private val labelled = Regex("""(Review with|Re-apply with):\s*(git stash show\b.*?)(?=\s+(?:Review with|Re-apply with):|$)""", RegexOption.IGNORE_CASE)
+
+        /** The leftover sentence stays as text; only `git stash show …` segments after "Review with:" or "Re-apply with:" are lifted out. */
+        fun parse(raw: String): UpdateNotice {
+            val found = labelled.findAll(raw).toList()
+            if (found.isEmpty()) return UpdateNotice(raw.trim())
+            val lead = raw.substring(0, found.first().range.first).trim()
+            val rest = raw.replace(labelled, " ").replace(Regex("\\s+"), " ").trim()
+            return UpdateNotice(
+                text = (lead.ifBlank { rest }).trim(),
+                commands = found.map { UpdateNoticeCommand(it.groupValues[1].replaceFirstChar(Char::uppercase), it.groupValues[2].trim()) },
+            )
+        }
+    }
+}
 
 /**
  * The host's durable record of an update run (`receipt` of the status route). It survives the dashboard restarting itself mid-update.
@@ -131,12 +159,15 @@ sealed interface HermesUpdateUi {
         val version: String,
         val probing: Boolean,
         val probe: UpdateProbeReport?,
-        val followUps: List<String> = emptyList(),
-        val followUpCommand: String = "",
+        val followUps: List<UpdateNotice> = emptyList(),
     ) : HermesUpdateUi
     data class Failed(val reason: String, val logTail: List<String>, val command: String?) : HermesUpdateUi
     /** Companion stopped waiting without a verdict from the host. The update may still have finished; Check now looks again. */
-    data class Unconfirmed(val startedAtMs: Long) : HermesUpdateUi
+    /**
+     * Companion stopped waiting without a verdict from the host. The update may still have finished; Check now looks again.
+     * [stopped] means the run is certainly over (a non-zero exit, or its completion marker) but the host never said how it ended.
+     */
+    data class Unconfirmed(val startedAtMs: Long, val stopped: Boolean = false) : HermesUpdateUi
 
     /**
      * A host that is behind gets the badge, whether Companion can apply the update or the user must do it by hand,

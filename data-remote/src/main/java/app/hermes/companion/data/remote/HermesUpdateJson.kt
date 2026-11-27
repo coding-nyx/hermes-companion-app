@@ -118,11 +118,13 @@ internal object HermesUpdateJson {
         userAction = (r["user_action"] as? JsonObject)?.let(::userAction),
     )
 
-    /** The shape of `user_action` is the host's own: read the words and the command out of whatever keys carry them. */
+    /**
+     * The host's `user_action` is one `{step, reason}` object. A reason we cannot find is left blank, never guessed from other values:
+     * the screen then says generically that one more step is needed.
+     */
     private fun userAction(o: JsonObject): UpdateUserAction? {
-        val command = o.text("command", "cmd", "run").orEmpty()
-        val text = o.text("message", "reason", "text", "instruction", "instructions", "description", "detail", "summary", "title", "step")
-            ?: o.values.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }.filter { it != command }.joinToString(". ")
-        return UpdateUserAction(text, command).takeIf { it.text.isNotBlank() || it.command.isNotBlank() }
+        if (o.isEmpty()) return null
+        val text = o.text("reason", "message", "text", "instruction", "instructions", "description", "detail", "summary").orEmpty()
+        return UpdateUserAction(text, o.text("step").orEmpty())
     }
 }

@@ -1,10 +1,8 @@
 package app.hermes.companion.gateway
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -86,6 +84,7 @@ fun HermesSoftwareSection(
     var confirm by remember { mutableIntStateOf(0) } // 0 closed, 1 first question, 2 "something is running"
     // The host this question was asked about: taken when the dialog opens, so a host switch behind it can't redirect the update.
     var confirmOrigin by remember { mutableStateOf("") }
+    var confirmHost by remember { mutableStateOf("") }
     LaunchedEffect(ui) { if (ui !is HermesUpdateUi.Available) confirm = 0 }
     val check = { actions.onCheck(origin) }
 
@@ -114,7 +113,7 @@ fun HermesSoftwareSection(
                 if (ui.message.isNotBlank()) Text(ui.message, style = CompanionType.Secondary, modifier = Modifier.testTag("update.message"))
                 if (ui.summary.isNotBlank() && !rollback) Text("Newest: ${ui.summary}", style = CompanionType.Caption)
                 checkedAgo(ui.checkedAtMs, nowMs)?.let { Text(it, style = CompanionType.Caption, modifier = Modifier.testTag("update.checked")) }
-                ActionButton(if (rollback) "Move Hermes back" else "Update Hermes", { confirmOrigin = origin; confirm = 1 }, kind = ActionKind.PRIMARY, modifier = Modifier.testTag("update.apply"))
+                ActionButton(if (rollback) "Move Hermes back" else "Update Hermes", { confirmOrigin = origin; confirmHost = hostName; confirm = 1 }, kind = ActionKind.PRIMARY, modifier = Modifier.testTag("update.apply"))
                 ActionButton("Check now", check, modifier = Modifier.testTag("update.check"))
             }
             is HermesUpdateUi.CantCheck -> Column(Modifier.testTag("update.state.cantcheck"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -145,10 +144,16 @@ fun HermesSoftwareSection(
             is HermesUpdateUi.Updated -> Column(Modifier.testTag("update.state.updated"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (ui.version.isBlank()) "Hermes updated" else "Hermes updated to ${ui.version}", style = CompanionType.BodyEmphasis,
                     modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
-                if (ui.followUps.isNotEmpty()) Column(Modifier.testTag("update.followup"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (ui.followUps.isNotEmpty()) Column(Modifier.testTag("update.followup"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(if (ui.followUps.size == 1) "One more step" else "A few more steps", style = CompanionType.RowTitle, modifier = Modifier.semantics { heading() })
-                    SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ui.followUps.forEach { Text(it, style = CompanionType.Secondary) } } }
-                    if (ui.followUpCommand.isNotBlank()) CommandRow(ui.followUpCommand)
+                    ui.followUps.forEach { notice ->
+                        // The sentence is always selectable; each command the host names gets its own mono line and Copy button.
+                        if (notice.text.isNotBlank()) SelectionContainer { Text(notice.text, style = CompanionType.Secondary) }
+                        notice.commands.forEach { c ->
+                            Text(c.label, style = CompanionType.Caption)
+                            CommandRow(c.command)
+                        }
+                    }
                 }
                 val probe = ui.probe
                 when {
@@ -165,7 +170,11 @@ fun HermesSoftwareSection(
             }
             is HermesUpdateUi.Unconfirmed -> Column(Modifier.testTag("update.state.unconfirmed"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Couldn't confirm the update", style = CompanionType.BodyEmphasis, modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
-                Text("We stopped waiting. Check again to see whether it finished.", style = CompanionType.Secondary)
+                Text(
+                    if (ui.stopped) "The update stopped, but Hermes didn't say how it ended. Check the host."
+                    else "We stopped waiting. Check again to see whether it finished.",
+                    style = CompanionType.Secondary, modifier = Modifier.testTag("update.unconfirmed.reason"),
+                )
                 ActionButton("Check now", check, modifier = Modifier.testTag("update.check"))
             }
             is HermesUpdateUi.Failed -> Column(Modifier.testTag("update.state.failed"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -195,7 +204,7 @@ fun HermesSoftwareSection(
         AlertDialog(
             onDismissRequest = { confirm = 0 },
             containerColor = CompanionColor.VoidElevated, titleContentColor = CompanionColor.Text, textContentColor = CompanionColor.Text,
-            title = { Text(if (second) "Something is running right now" else if (back.isNotBlank()) "Move Hermes back on $hostName?" else "Update Hermes on $hostName?") },
+            title = { Text(if (second) "Something is running right now" else if (back.isNotBlank()) "Move Hermes back on $confirmHost?" else "Update Hermes on $confirmHost?") },
             text = {
                 Text(
                     if (second) "$busyReason. ${if (back.isNotBlank()) "Moving back" else "Updating"} now will interrupt it."
@@ -228,7 +237,7 @@ fun HermesSoftwareSection(
 private fun CommandRow(command: String) {
     val clipboard = LocalClipboardManager.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(command, style = CompanionType.Mono, modifier = Modifier.horizontalScroll(rememberScrollState()).testTag("update.command"))
+        SelectionContainer { Text(command, style = CompanionType.Mono, modifier = Modifier.testTag("update.command")) } // wraps, so the whole command is readable without scrolling
         ActionButton("Copy command", { clipboard.setText(AnnotatedString(command)) }, modifier = Modifier.testTag("update.copy"))
     }
 }
