@@ -45,6 +45,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.hermes.companion.voice.stt.SpeechModelSize
+import app.hermes.companion.voice.stt.SpeechModelStatus
 import app.hermes.companion.design.*
 
 internal enum class VoiceControlGlyph { WAVE, MIC, MUTED, END, SPEAKER, AUTO }
@@ -349,7 +351,8 @@ private fun VoiceIdentity(state: CompanionState) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onStart: () -> Unit, onChoose: () -> Unit) {
+internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onStart: () -> Unit, onChoose: () -> Unit,
+    onDownloadSpeechModel: () -> Unit = {}, onCancelSpeechModelDownload: () -> Unit = {}) {
     val unavailable = when {
         state.loading -> "Wait for the host connection to finish."
         state.activeProfileId == null -> "Select a profile before starting voice."
@@ -357,6 +360,8 @@ internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onSta
         state.streaming || state.submitting || state.creatingThread -> "Wait for the current reply before starting voice."
         else -> null
     }
+    val model = state.speechModel
+    val needsModel = state.needsSpeechModel
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).testTag("voice.start"),
@@ -365,14 +370,41 @@ internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onSta
             VoiceIdentity(state)
             PreferenceRow("Conversation", state.openSession?.title?.ifBlank { "Untitled conversation" } ?: "New conversation")
             if (unavailable != null) StatusStrip(unavailable, tone = CompanionColor.Warn)
-            else Text("Choose the conversation before listening starts.", style = CompanionType.Body)
-            ActionButton(if (state.openSession != null) "Start voice here" else "Start a new voice conversation", onStart,
-                enabled = unavailable == null, kind = ActionKind.PRIMARY,
-                modifier = Modifier.fillMaxWidth().testTag("voice.start.confirm"))
+            else if (!needsModel) Text("Choose the conversation before listening starts.", style = CompanionType.Body)
+            if (needsModel) SpeechModelNeeded(model, onCancelSpeechModelDownload)
+            ActionButton(
+                when {
+                    needsModel && model is SpeechModelStatus.Downloading -> "Downloading speech model… ${model.percent}%"
+                    needsModel -> "Download speech model"
+                    state.openSession != null -> "Start voice here"
+                    else -> "Start a new voice conversation"
+                },
+                if (needsModel) onDownloadSpeechModel else onStart,
+                // Downloading needs no connection to the host; starting does.
+                enabled = if (needsModel) model !is SpeechModelStatus.Downloading else unavailable == null,
+                kind = ActionKind.PRIMARY,
+                modifier = Modifier.fillMaxWidth().testTag(if (needsModel) "voice.start.download" else "voice.start.confirm"))
             ActionButton("Choose another conversation", onChoose,
                 modifier = Modifier.fillMaxWidth().testTag("voice.start.choose"))
             Text("The microphone starts only after you confirm. Voice ends when the app leaves the foreground.",
                 style = CompanionType.Caption)
+        }
+    }
+}
+
+/** Why voice can't start yet: the model that understands you on this phone isn't downloaded. */
+@Composable
+internal fun SpeechModelNeeded(status: SpeechModelStatus, onCancel: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("voice.start.model")) {
+        Text("Hermes needs a speech model on this phone to understand you. It's $SpeechModelSize, so use Wi-Fi if you can. " +
+            "You only do this once, and nothing you say leaves your phone.", style = CompanionType.Body)
+        when (status) {
+            is SpeechModelStatus.Downloading -> {
+                app.hermes.companion.settings.SpeechModelProgress(status, Modifier.padding(horizontal = 0.dp))
+                ActionButton("Cancel download", onCancel, modifier = Modifier.fillMaxWidth().testTag("voice.start.model.cancel"))
+            }
+            is SpeechModelStatus.Failed -> StatusStrip(status.message, tone = CompanionColor.Warn)
+            else -> Unit
         }
     }
 }

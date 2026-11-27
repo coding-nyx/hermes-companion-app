@@ -23,6 +23,8 @@ import app.hermes.companion.domain.ProfileScope
 import app.hermes.companion.domain.SessionLists
 import app.hermes.companion.domain.ThreadSort
 import app.hermes.companion.model.ChatAttachment
+import app.hermes.companion.model.SpeechChoice
+import app.hermes.companion.model.TranscriptionSource
 import app.hermes.companion.model.ChatBlockKind
 import app.hermes.companion.model.ChatMessage
 import app.hermes.companion.model.DeviceArm
@@ -74,7 +76,10 @@ class CompanionViewModel(
             keepA11yAvailable = false,
             threadSort = ThreadSort.parse(sticky.threadSort),
             showArchived = sticky.showArchived,
-            speechBackend = runCatching { SpeechBackend.valueOf(sticky.speechBackend.orEmpty()) }.getOrDefault(SpeechBackend.HOST),
+            speechBackend = sticky.storedSpeech().backend,
+            // An install that saved only a backend has no source of its own, and reads as the phone.
+            transcriptionSource = sticky.storedSpeech().source,
+            speechModel = runtime.speechModels.status.value,
             voicePacingMs = sticky.voicePacingMs,
             biometricLock = sticky.biometricLock,
             appLocked = sticky.biometricLock,
@@ -129,10 +134,14 @@ class CompanionViewModel(
             } else HostSpeechOutput(viewModelScope, transport(st), AndroidSpeechPlayer(), cb)
         }
     }
-    fun setSpeechBackend(backend: SpeechBackend) {
-        sticky.speechBackend = backend.name
-        _state.update { it.copy(speechBackend = backend) }
+    fun setSpeechChoice(choice: SpeechChoice) {
+        sticky.saveSpeech(choice)
+        _state.update { it.copy(speechBackend = choice.backend,
+            transcriptionSource = if (choice == SpeechChoice.SYSTEM) it.transcriptionSource else choice.source) }
     }
+    fun downloadSpeechModel() = runtime.speechModels.download()
+    fun cancelSpeechModelDownload() = runtime.speechModels.cancelDownload()
+    fun removeSpeechModel() = runtime.speechModels.remove()
     fun stopVoicePlayback() = voiceStream.stopPlayback()
     fun setVoicePacing(ms: Int) {
         sticky.voicePacingMs = ms
@@ -336,6 +345,7 @@ class CompanionViewModel(
     }
 
     init {
+        viewModelScope.launch { runtime.speechModels.status.collect { status -> _state.update { it.copy(speechModel = status) } } }
         if (!backendWorkspace.restore() && initialOrigin.isNullOrBlank()) backendWorkspace.show()
         for (gateway in operatorCreds.loadGateways()) if (gateway.kind == "hermes") {
             runCatching {

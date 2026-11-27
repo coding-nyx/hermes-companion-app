@@ -35,7 +35,7 @@ class GroupedDesignRenderTest {
         rule.activity.actionBar?.hide()
         rule.setContent { CompanionTheme { CompositionLocalProvider(LocalDensity provides Density(2f, font)) {
             if (settings) SettingsBottomSheet(state, {}, { _, _ -> }, {}, {},
-                onSpeechBackend = { actions += "speech:$it" },
+                onSpeechChoice = { actions += "speech:$it" },
                 onToggleStay = { actions += "stay"; state = state.copy(stayConnected = !state.stayConnected) },
                 onNtfyTopicChange = { state = state.copy(ntfyTopic = it) }, onSaveNtfy = { actions += "topic:${state.ntfyTopic}" },
                 onDisconnect = { actions += "disconnect" }, onDismiss = {})

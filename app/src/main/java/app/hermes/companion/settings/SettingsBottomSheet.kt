@@ -18,7 +18,8 @@ import app.hermes.companion.CompanionState
 import app.hermes.companion.MainTab
 import app.hermes.companion.design.*
 import app.hermes.companion.device.BatteryBackgroundPolicy
-import app.hermes.companion.model.SpeechBackend
+import app.hermes.companion.model.SpeechChoice
+import app.hermes.companion.voice.stt.SpeechModelStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -28,7 +29,10 @@ fun SettingsBottomSheet(
     onSwitchModel: (model: String, provider: String) -> Unit,
     onOpenModelPicker: () -> Unit,
     onTab: (MainTab) -> Unit,
-    onSpeechBackend: (app.hermes.companion.model.SpeechBackend) -> Unit = {},
+    onSpeechChoice: (app.hermes.companion.model.SpeechChoice) -> Unit = {},
+    onDownloadSpeechModel: () -> Unit = {},
+    onCancelSpeechModelDownload: () -> Unit = {},
+    onRemoveSpeechModel: () -> Unit = {},
     onRefreshVoiceSettings: () -> Unit = {},
     onSaveVoiceSettings: (Map<String, String>) -> Unit = {},
     onVoicePacing: (Int) -> Unit = {},
@@ -80,7 +84,7 @@ fun SettingsBottomSheet(
                     GroupedSection("Conversation") {
                         PreferenceRow("Model", state.modelOverride.ifBlank { state.modelCatalog?.currentModel.orEmpty() }.ifBlank { "Host default" },
                             onClick = onOpenModelPicker, modifier = Modifier.testTag("settings.model.change"))
-                        PreferenceRow("Speech", if (state.speechBackend == SpeechBackend.HOST) "Host speech" else "System speech",
+                        PreferenceRow("Speech", speechSummary(state),
                             onClick = { page = "Speech" }, modifier = Modifier.testTag("settings.speech.open"))
                     }
                     GroupedSection("App & privacy") {
@@ -104,15 +108,16 @@ fun SettingsBottomSheet(
                     }
                 }
                 "Speech" -> {
-                    GroupedSection("Speech source") {
-                        SpeechBackend.entries.forEach { backend ->
-                            PreferenceRow(if (backend == SpeechBackend.HOST) "Hermes voice" else "Android voice",
-                                if (backend == SpeechBackend.HOST) "Natural back-and-forth using your Hermes profile’s voice" else "Uses Android’s built-in speech. You take turns speaking.",
-                                selected = state.speechBackend == backend,
-                                value = if (state.speechBackend == backend) "Selected" else null,
-                                onClick = { onSpeechBackend(backend) }, modifier = Modifier.testTag("settings.speech.${backend.name.lowercase()}"))
+                    GroupedSection("Who understands you") {
+                        SpeechChoice.entries.forEach { choice ->
+                            PreferenceRow(speechChoiceTitle(choice), speechChoiceSummary(choice),
+                                selected = state.speechChoice == choice,
+                                value = if (state.speechChoice == choice) "Selected" else null,
+                                onClick = { onSpeechChoice(choice) }, modifier = Modifier.testTag("settings.speech.${choice.name.lowercase()}"))
                         }
                     }
+                    if (state.speechChoice == SpeechChoice.PHONE || state.speechModel != SpeechModelStatus.NotInstalled)
+                        SpeechModelSection(state.speechModel, onDownloadSpeechModel, onCancelSpeechModelDownload, onRemoveSpeechModel)
                     VoiceSettingsControls(state, onRefreshVoiceSettings, onSaveVoiceSettings, onVoicePacing, onLoadVoiceOptions)
                     GroupedSection("Voice behavior") {
                         PreferenceRow("Spoken replies", "Complete conversational answers; code and formatting stay in chat")
@@ -200,11 +205,13 @@ fun SettingsBottomSheet(
                     PreferenceRow("Version", app.hermes.companion.BuildConfig.VERSION_NAME)
                     PreferenceRow("Host", state.hostName.ifBlank { state.origin.orEmpty() })
                     PreferenceRow("Profile", state.activeProfile?.displayName ?: state.activeProfileId.orEmpty())
-                    PreferenceRow("Open-source licences", "Geist, Geist Mono and Material Symbols", onClick = { page = "Open-source licences" })
+                    PreferenceRow("Open-source licences", "Geist, Geist Mono, Material Symbols and on-device speech", onClick = { page = "Open-source licences" })
                 }
                 "Open-source licences" -> {
                     listOf("Geist" to "OFL-Geist.txt", "Geist Mono" to "OFL-GeistMono.txt",
-                        "Material Symbols (Outlined and Rounded)" to "Apache-2.0-MaterialSymbols.txt").forEach { (name, asset) ->
+                        "Material Symbols (Outlined and Rounded)" to "Apache-2.0-MaterialSymbols.txt",
+                        "Speech recognition: NVIDIA Parakeet TDT 0.6B v2" to "CC-BY-4.0-Parakeet.txt",
+                        "sherpa-onnx and ONNX Runtime" to "Apache-2.0-MIT-SherpaOnnx.txt").forEach { (name, asset) ->
                         val licence = remember(asset) { context.assets.open("licenses/$asset").bufferedReader().use { it.readText() } }
                         GroupedSection(name, padded = true) { Text(licence, style = CompanionType.Caption) }
                     }
@@ -217,4 +224,23 @@ fun SettingsBottomSheet(
         text = { Text("Any voice call ends. Your chats and drafts stay saved with this host.") },
         confirmButton = { TextButton(onClick = { confirmDisconnect = false; onDisconnect() }) { Text("Disconnect", color = CompanionColor.Danger) } },
         dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Keep connected") } })
+}
+
+/** What the Speech row says under its title. */
+internal fun speechSummary(state: CompanionState): String = when (state.speechChoice) {
+    SpeechChoice.PHONE -> if (state.speechModel == SpeechModelStatus.Ready) "On this phone" else "On this phone · not downloaded"
+    SpeechChoice.HOST -> "Hermes host"
+    SpeechChoice.SYSTEM -> "Android voice"
+}
+
+internal fun speechChoiceTitle(choice: SpeechChoice) = when (choice) {
+    SpeechChoice.PHONE -> "On this phone"
+    SpeechChoice.HOST -> "Hermes host"
+    SpeechChoice.SYSTEM -> "Android voice"
+}
+
+internal fun speechChoiceSummary(choice: SpeechChoice) = when (choice) {
+    SpeechChoice.PHONE -> "Understands you on this phone. Nothing you say leaves it."
+    SpeechChoice.HOST -> "Your Hermes host turns speech into text."
+    SpeechChoice.SYSTEM -> "Android's built-in speech. You take turns speaking."
 }

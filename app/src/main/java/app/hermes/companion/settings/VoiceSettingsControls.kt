@@ -53,7 +53,9 @@ internal fun VoiceSettingsControls(state: CompanionState, refresh: () -> Unit,
             Text(if (live.available == true) "Realtime credentials are configured on the host. Device conversation validation is separate."
                 else "Realtime unavailable: ${live.reason.ifBlank { "Check the host’s voice configuration" }}", style = CompanionType.Caption)
         }
-        if (settings?.speechAvailable == false) Text("Hermes speech unavailable: ${settings.speechReason}", style = CompanionType.Caption)
+        // The host's flag also needs its speech-to-text. When this phone listens it only matters for the host as the source.
+        if (settings?.speechAvailable == false && state.speechChoice != app.hermes.companion.model.SpeechChoice.PHONE)
+            Text("Hermes speech unavailable: ${settings.speechReason}", style = CompanionType.Caption)
         ActionButton("Refresh speech settings", refresh, enabled = !state.voiceSettingsLoading)
     }
     GroupedSection("Speaking pace") {

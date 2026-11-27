@@ -210,6 +210,10 @@ data class CompanionState(
     val voiceSessionTitle: String = "",
     val voiceSpeaker: Boolean = true,
     val speechBackend: app.hermes.companion.model.SpeechBackend = app.hermes.companion.model.SpeechBackend.HOST,
+    /** Who transcribes the caller in Hermes voice. The phone unless the user picked the host. */
+    val transcriptionSource: app.hermes.companion.model.TranscriptionSource = app.hermes.companion.model.TranscriptionSource.PHONE,
+    /** Download state of the on-device speech model, mirrored from the app-owned manager. */
+    val speechModel: app.hermes.companion.voice.stt.SpeechModelStatus = app.hermes.companion.voice.stt.SpeechModelStatus.NotInstalled,
     val readAloudMessageId: String? = null,
     val readAloudPendingMessageId: String? = null,
     /** Operator-visible explanation when reading a message ends the live call. */
@@ -253,6 +257,13 @@ data class CompanionState(
     val pendingAttachments: List<ChatAttachment> = emptyList(),
     val attachOpen: Boolean = false,
 ) {
+    /** The speech choice shown in Settings: on this phone, the Hermes host, or Android voice. */
+    val speechChoice: app.hermes.companion.model.SpeechChoice
+        get() = app.hermes.companion.model.SpeechChoice.of(speechBackend, transcriptionSource)
+    /** Voice would listen on this phone but the model is not installed, so a call cannot start. */
+    val needsSpeechModel: Boolean
+        get() = speechChoice == app.hermes.companion.model.SpeechChoice.PHONE && speechModel != app.hermes.companion.voice.stt.SpeechModelStatus.Ready
+
     val isVoiceStreamActive: Boolean
         get() = voiceStreamState != VoiceStreamState.IDLE
     /** Profile-scoped rail, room backers and drafts removed, in the operator's chosen [threadSort]. */
