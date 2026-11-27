@@ -43,7 +43,8 @@ After installing on the S22 the user reported that Companion's icons and layout 
 | --- | --- | --- |
 | `builder/release-revamp` | `../hca-wt-revamp` | Integration. Round 1 + round-2 spec + STT research + Speech lab (WP-S0, debug only) merged; suites green |
 | `revamp/r2-icons` | `../hca-wt-r2i` | **Merged** (`e1d781c`): weight-400 vector symbols, cream launcher pair, app status-bar silhouettes for Companion and Hands, review fixes done; suites, lint and builds green |
-| `revamp/r2-shell` | `../hca-wt-r2s` | Classic-shell fixes. Reviewed: no blockers; coder is applying the review fixes (room long-press delete confirm, Device lane status, ThreadTime 24h/zone tests, Console + on Shell, failed-refresh keeps list, Edit bot in chat menu). Then re-record shared goldens and merge |
+| `revamp/r2-shell` | `../hca-wt-r2s` | **Merged** (`ddd6880`/`ffda940`): classic-shell fixes with review fixes (room delete confirm, Device lane status, ThreadTime 24h/zone, Console +, failed refresh keeps list, Edit bot in chat menu); shared goldens re-recorded |
+| `revamp/stt-ondevice` | `../hca-wt-stt2` | **Merged** (`0757b37`, `5ebe279`): on-device Parakeet transcription for calls and dictation (default "On this phone"), model download, ABI gate, no host STT in the default mode; two independent reviews, all blockers fixed. Release APK 88.7 MB |
 
 ### Next steps, in order
 
@@ -52,3 +53,10 @@ After installing on the S22 the user reported that Companion's icons and layout 
 3. Install on the S22 (`-PhermesDeviceAbi=arm64-v8a`): check the launcher and themed icons, the classic shell in light, dark and 1.5×, and the status-bar icons.
 4. The user records the 40 Speech lab utterances (More › Settings › Developer › Speech lab; steps in `docs/design/on-device-stt-probe.md`) and exports the zip. Go/no-go for Parakeet, then WP-S1–S4.
 5. After the S22 pass, merge into `builder/companion-studio` and remove the temporary worktrees (`git worktree list`).
+
+## 2026-11-27 update
+
+- Lab no longer runs speech models: its Whisper models were purged and `stt.enabled: false` is set for the default, ash, coder and knight profiles (backups `config.yaml.bak-before-stt-off-20261127`). The three `s22-*` profiles have no config and still read as enabled. Telegram voice notes are therefore not transcribed.
+- `builder/release-revamp` at `5ebe279`+ passes every unit suite, lint, debug and release builds and the androidTest compile. **Not yet on the S22** (wireless debugging dropped; reconnect with `adb connect <ip:port>`; never kill the adb server).
+- S22 checks still owed: launcher and themed icons, classic shell in light/dark/1.5×, status-bar icons, TalkBack Refresh action, then the speech model download on Wi-Fi, call latency/memory/heat, accuracy on Nyx's voice, dictation, and the **release** build (R8). The Speech lab (More › Settings › Developer) records and benchmarks.
+- After the S22 pass: merge `builder/release-revamp` into `builder/companion-studio` and remove the worktrees (`git worktree list`).
