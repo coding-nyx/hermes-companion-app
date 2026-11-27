@@ -33,7 +33,7 @@ import app.hermes.companion.voice.stt.SpeechModelStatus
 
 /** Download, progress and removal of the speech model that understands you on this phone. */
 @Composable
-internal fun SpeechModelSection(status: SpeechModelStatus, actions: SpeechModelActions) {
+internal fun SpeechModelSection(status: SpeechModelStatus, actions: SpeechModelActions, inUse: Boolean = true) {
     GroupedSection("Speech on this phone") {
         when (status) {
             SpeechModelStatus.NotInstalled -> PreferenceRow("Download speech model",
@@ -47,7 +47,10 @@ internal fun SpeechModelSection(status: SpeechModelStatus, actions: SpeechModelA
                     onClick = actions.cancel, modifier = Modifier.testTag("settings.speech.model.cancel"))
             }
             SpeechModelStatus.Ready -> {
-                PreferenceRow("Speech model downloaded", "Used when you talk to Hermes. Your voice stays on your phone; only the words go to Hermes.",
+                // The privacy line is a promise about the phone choice, so it is only made while that choice is on.
+                PreferenceRow("Speech model downloaded",
+                    if (inUse) "Used when you talk to Hermes. Your voice stays on your phone; only the words go to Hermes."
+                    else "Choose On this phone to use it.",
                     modifier = Modifier.testTag("settings.speech.model.ready"))
                 PreferenceRow("Remove speech model", "Frees about $SpeechModelSize. You'd download it again to use this phone for speech.",
                     onClick = actions.remove, modifier = Modifier.testTag("settings.speech.model.remove"))

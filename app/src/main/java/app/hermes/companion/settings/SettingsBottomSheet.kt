@@ -117,8 +117,10 @@ fun SettingsBottomSheet(
                                 onClick = { onSpeechChoice(choice) }, modifier = Modifier.testTag("settings.speech.${choice.name.lowercase()}"))
                         }
                     }
+                    // Not a promise about this setting: the wake-word listener is separate, and uses Android's recogniser.
+                    Text(SpeechSupport.WAKE_WORD_NOTE, style = CompanionType.Caption, modifier = Modifier.testTag("settings.speech.wakeword"))
                     if (state.onDeviceSpeechSupported && (state.speechChoice == SpeechChoice.PHONE || state.speechModel != SpeechModelStatus.NotInstalled))
-                        SpeechModelSection(state.speechModel, speechModel)
+                        SpeechModelSection(state.speechModel, speechModel, inUse = state.speechChoice == SpeechChoice.PHONE)
                     VoiceSettingsControls(state, onRefreshVoiceSettings, onSaveVoiceSettings, onVoicePacing, onLoadVoiceOptions)
                     GroupedSection("Voice behavior") {
                         PreferenceRow("Spoken replies", "Complete conversational answers; code and formatting stay in chat")
