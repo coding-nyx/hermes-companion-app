@@ -123,4 +123,12 @@ class TranscriptionSettingsTest {
         // A prompt that was not showing never starts showing because a download finished.
         assertFalse(CompanionState().withSpeechModelStatus(SpeechModelStatus.Downloading(1, 2)).speechModelPrompt)
     }
+
+    @Test fun gettingSpeechReadyIsProgressNotAWarning() {
+        // Loading takes seconds at the start of every call; it must not look like something went wrong.
+        assertTrue(isProgressNotice(app.hermes.companion.voice.stt.SpeechSupport.GETTING_READY))
+        assertTrue(isProgressNotice(app.hermes.companion.voice.OFFLINE_REPLY_NOTICE))
+        listOf(app.hermes.companion.voice.stt.SpeechSupport.MISSING, app.hermes.companion.voice.stt.SpeechSupport.UNSUPPORTED,
+            "Couldn't understand that. Say it again.", "").forEach { assertFalse(it, isProgressNotice(it)) }
+    }
 }
