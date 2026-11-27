@@ -109,12 +109,22 @@ class HermesUpdateWireTest {
         assertEquals("the pending update is kept so the next connect looks again", 1, store.pend.size)
     }
 
-    @Test fun aPartialReceiptCarriesTheHostsStepsIntoTheResult() {
-        val partial = receipt("partial", id, "0.23.0").replace(""""followups":[]""", """"followups":[{"step":"restart-gateway","reason":"Restart the gateway to finish."}]""")
-            .replace(""""user_action":null""", """"user_action":{"message":"Run hermes gateway restart","command":"hermes gateway restart"}""")
-        val (seen, _) = run(listOf(status(false, 0, listOf("=== hermes-update completed $id ==="), partial, actionId = id))) { it is HermesUpdateUi.Updated && !it.probing }
+    @Test fun aPartialReceiptWithAnExitCodeOfOneIsUpdatedWithTheHostsStashCommands() {
+        val stash = "stashed 2 local modification(s) and did NOT restore them. Stash ref stash@{0} (3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70). Review with: git stash show --stat 3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70 Re-apply with: git stash show -p 3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70 | git apply --3way"
+        val partial = receipt("partial", id, "0.23.0").replace(""""followups":[]""", """"followups":[{"step":"None","reason":"Restart the gateway to finish."}]""")
+            .replace(""""user_action":null""", """"user_action":{"step":"local_changes","reason":"$stash"}""")
+        val (seen, _) = run(listOf(status(false, 1, listOf("=== hermes-update completed $id ==="), partial, actionId = id))) { it is HermesUpdateUi.Updated && !it.probing }
+        assertTrue(seen.none { it is HermesUpdateUi.Failed })
         val done = seen.last() as HermesUpdateUi.Updated
-        assertEquals(listOf("Restart the gateway to finish.", "Run hermes gateway restart"), done.followUps)
-        assertEquals("hermes gateway restart", done.followUpCommand)
+        assertEquals("Restart the gateway to finish.", done.followUps.first().text)
+        assertEquals(listOf("Review with", "Re-apply with"), done.followUps.last().commands.map { it.label })
+        assertEquals("git stash show -p 3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70 | git apply --3way", done.followUps.last().commands.last().command)
+    }
+
+    @Test fun aRunThatStoppedWithANonZeroExitAndNoReceiptOfOursEndsUnconfirmedAfterThreePolls() {
+        val (seen, store) = run(listOf(status(false, 2, listOf("preflight refused"), receipt("refused", "ffffffffffffffffffffffffffffffff")))) { it is HermesUpdateUi.Unconfirmed }
+        assertTrue((seen.last() as HermesUpdateUi.Unconfirmed).stopped)
+        assertTrue(seen.none { it is HermesUpdateUi.Updated || it is HermesUpdateUi.Failed })
+        assertEquals(1, store.pend.size)
     }
 }

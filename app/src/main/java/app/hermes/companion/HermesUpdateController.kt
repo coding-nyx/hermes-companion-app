@@ -11,6 +11,7 @@ import app.hermes.companion.model.HermesUpdateUi
 import app.hermes.companion.model.UpdateProbeItem
 import app.hermes.companion.model.UpdateProbeReport
 import app.hermes.companion.model.UpdateCommandText
+import app.hermes.companion.model.UpdateNotice
 import app.hermes.companion.model.UpdateReceipt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +45,7 @@ internal object UpdateWords {
     const val DIDNT_FINISH = "The update didn't finish."
     const val INTERRUPTED = "The update was interrupted."
     const val REFUSED = "Hermes refused the update."
-    const val ENDED_WITH_ERROR = "The update ended with an error."
+    const val ONE_MORE_STEP = "Hermes needs one more step. Check the host."
     const val PARTIAL_UNSPECIFIED = "Hermes says one more step is needed. Check the host."
     const val CONNECTION_LOST_ON_START = "Companion lost the connection while starting the update. Hermes may still be updating, so check before trying again."
 
@@ -218,6 +219,7 @@ class HermesUpdateController(
         var attempt = 0
         var polls = 0
         var markerWithoutReceipt = 0
+        var stoppedPolls = 0
         var lastLine = ""
         var tail: List<String> = emptyList()
         var canFollow = true
@@ -235,7 +237,7 @@ class HermesUpdateController(
                         canFollow = false
                         val status = if (polls % CHECK_EVERY_POLLS == 1) checkQuietly(origin) else null
                         if (status != null && versionChanged(status.currentVersion, from) && !status.updateAvailable) {
-                            return succeed(origin, k, status.currentVersion, emptyList(), "")
+                            return succeed(origin, k, status.currentVersion, emptyList())
                         }
                         set(k, HermesUpdateUi.Updating(actionId, UpdateWords.WAITING_NO_LOG, reconnecting = status == null && polls % CHECK_EVERY_POLLS == 1, canFollow = false, startedAtMs = startedAt))
                     }
@@ -250,18 +252,23 @@ class HermesUpdateController(
                         // A receipt is ours only when its id is ours. Null or another run's id means "not ours", whatever it says.
                         val receipt = p.receipt?.takeIf { actionId.isNotBlank() && it.actionId == actionId }
                         when (receipt?.outcome) {
-                            UpdateReceipt.Outcome.SUCCESS, UpdateReceipt.Outcome.PARTIAL ->
-                                return if (p.exitCode != null && p.exitCode != 0) fail(k, UpdateWords.ENDED_WITH_ERROR, p.log) else finish(origin, k, receipt)
+                            // The host's outcome decides. A partial run exits with 1 by design, so the exit code never demotes it.
+                            UpdateReceipt.Outcome.SUCCESS, UpdateReceipt.Outcome.PARTIAL -> return finish(origin, k, receipt)
                             UpdateReceipt.Outcome.FAILED -> return fail(k, hostWords(receipt) ?: UpdateWords.DIDNT_FINISH, p.log)
                             UpdateReceipt.Outcome.REFUSED -> return fail(k, hostWords(receipt) ?: UpdateWords.REFUSED, p.log)
                             UpdateReceipt.Outcome.INTERRUPTED -> return fail(k, UpdateWords.INTERRUPTED, p.log)
                             // Still running, or a word we do not know: not a verdict.
                             UpdateReceipt.Outcome.RUNNING, UpdateReceipt.Outcome.UNKNOWN, null -> Unit
                         }
+                        // No usable outcome of ours: a run that is certainly over (not running, non-zero exit) only breaks the tie
+                        // toward "stop waiting", never toward failed.
+                        val overWithoutVerdict = p.running == false && p.exitCode != null && p.exitCode != 0
+                        stoppedPolls = if (overWithoutVerdict) stoppedPolls + 1 else 0
+                        if (stoppedPolls >= STOPPED_POLLS) return unconfirmed(k, startedAt, stopped = true)
                         // The host says this run finished but its receipt is not there yet: give it a few polls, then stop guessing.
                         val markerIsOurs = actionId.isNotBlank() && (p.actionId == actionId || actionId in p.markerIds)
                         if (markerIsOurs) markerWithoutReceipt++
-                        if (markerWithoutReceipt >= MARKER_WITHOUT_RECEIPT_POLLS) return unconfirmed(k, startedAt)
+                        if (markerWithoutReceipt >= MARKER_WITHOUT_RECEIPT_POLLS) return unconfirmed(k, startedAt, stopped = true)
                         working(reconnecting = false)
                     }
                 }
@@ -275,25 +282,29 @@ class HermesUpdateController(
 
     /** A success or partial receipt: updated, plus the host's own "one more step" when it has one. */
     private suspend fun finish(origin: String, k: String, receipt: UpdateReceipt) {
-        val steps = (receipt.followUps.map { it.reason.ifBlank { it.step } } + listOfNotNull(receipt.userAction?.text))
-            .map { plainLine(it, STEP_MAX) }.filter(String::isNotBlank).distinct()
-        val command = receipt.userAction?.command?.takeIf(UpdateCommandText::isRunnable).orEmpty()
+        val words = receipt.followUps.mapNotNull { f -> meaningful(f.reason) ?: meaningful(f.step) } + listOfNotNull(
+            receipt.userAction?.let { meaningful(it.text) ?: UpdateWords.ONE_MORE_STEP },
+        )
+        val notices = words.distinct().map { UpdateNotice.parse(plainLine(it, STEP_MAX)) }.filter { it.text.isNotBlank() || it.commands.isNotEmpty() }
         // A partial receipt always asks for something, even when the host did not say what.
-        val withFallback = if (receipt.outcome == UpdateReceipt.Outcome.PARTIAL && steps.isEmpty()) listOf(UpdateWords.PARTIAL_UNSPECIFIED) else steps
-        succeed(origin, k, receipt.postVersion, withFallback, command)
+        val withFallback = if (receipt.outcome == UpdateReceipt.Outcome.PARTIAL && notices.isEmpty()) listOf(UpdateNotice(UpdateWords.PARTIAL_UNSPECIFIED)) else notices
+        succeed(origin, k, receipt.postVersion, withFallback)
     }
 
-    private suspend fun succeed(origin: String, k: String, version: String?, followUps: List<String>, followUpCommand: String) {
+    /** A host's word counted only when it says something: blank and the literal "None" (a step that was never set) are absent. */
+    private fun meaningful(raw: String?): String? = raw?.trim()?.takeIf { it.isNotEmpty() && !it.equals("none", ignoreCase = true) }
+
+    private suspend fun succeed(origin: String, k: String, version: String?, followUps: List<UpdateNotice>) {
         runCatching { store.clearPending(k); store.clearCheck(k) }
         // The old dashboard reports the old version until it restarts, so what it says now is not trusted: the next open asks again.
         lastStatus.remove(k); verified -= k
         val shown = version?.trim().orEmpty()
-        set(k, HermesUpdateUi.Updated(shown, probing = true, probe = null, followUps = followUps, followUpCommand = followUpCommand))
+        set(k, HermesUpdateUi.Updated(shown, probing = true, probe = null, followUps = followUps))
         val report = try { remote.probe(origin, probeSession(origin)) } catch (c: CancellationException) { throw c } catch (_: Throwable) {
             // A probe that cannot run says so; it never turns a finished update into a failed one.
             UpdateProbeReport(listOf(UpdateProbeItem("probe", "Compatibility check", UpdateProbeItem.Result.FAILED, "Couldn't run the check.")))
         }
-        set(k, HermesUpdateUi.Updated(shown, probing = false, probe = report, followUps = followUps, followUpCommand = followUpCommand))
+        set(k, HermesUpdateUi.Updated(shown, probing = false, probe = report, followUps = followUps))
     }
 
     private fun fail(k: String, reason: String, log: List<String>) {
@@ -303,10 +314,10 @@ class HermesUpdateController(
     }
 
     /** We stopped waiting without a verdict. The update may have finished, so the pending record stays and the next connect looks again. */
-    private fun unconfirmed(k: String, startedAt: Long) = set(k, HermesUpdateUi.Unconfirmed(startedAt))
+    private fun unconfirmed(k: String, startedAt: Long, stopped: Boolean = false) = set(k, HermesUpdateUi.Unconfirmed(startedAt, stopped))
 
     private fun hostWords(r: UpdateReceipt): String? =
-        (r.userAction?.text ?: r.followUps.firstNotNullOfOrNull { it.reason.takeIf(String::isNotBlank) })?.let { plainLine(it, STEP_MAX) }?.takeIf(String::isNotBlank)
+        (meaningful(r.userAction?.text) ?: r.followUps.firstNotNullOfOrNull { meaningful(it.reason) })?.let { plainLine(it, STEP_MAX) }?.takeIf(String::isNotBlank)
 
     private suspend fun checkQuietly(origin: String): HermesUpdateStatus? =
         try { remote.check(origin, true).takeUnless { it.couldNotCheck } } catch (c: CancellationException) { throw c } catch (_: Throwable) { null }
@@ -351,8 +362,9 @@ class HermesUpdateController(
         /** On a host with no status route, the version is read on the first poll and then every third. */
         private const val CHECK_EVERY_POLLS = 3
         private const val MARKER_WITHOUT_RECEIPT_POLLS = 3
+        private const val STOPPED_POLLS = 3
         private const val LOG_TAIL = 30
-        private const val STEP_MAX = 300
+        private const val STEP_MAX = 600
         private val BACKOFF_MS = listOf(2_000L, 3_000L, 5_000L, 8_000L, 10_000L)
         private val ansi = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]")
         private val whitespace = Regex("\\s+")

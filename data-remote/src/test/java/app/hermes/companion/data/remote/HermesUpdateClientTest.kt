@@ -234,18 +234,26 @@ class HermesUpdateClientTest {
         assertEquals(UpdateReceipt.Outcome.UNKNOWN, progress("""{"running":false,"receipt":{"action_id":"u1","phase":"verify"}}""").receipt?.outcome)
     }
 
-    @Test fun aPartialReceiptCarriesItsFollowUpsAndTheUserAction() {
-        val r = progress("""{"running":false,"exit_code":0,"receipt":{"outcome":"partial","action_id":"p1","post_version":"0.23.0",
-            "followups":[{"step":"restart-gateway","reason":"Restart the gateway to finish."},{"step":"plugins","reason":""},{}],
-            "user_action":{"message":"Run the migration.","command":"hermes migrate"}}}""").receipt!!
+    private val stashNotice = "stashed 2 local modification(s) and did NOT restore them. Stash ref stash@{0} (3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70). Review with: git stash show --stat 3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70 Re-apply with: git stash show -p 3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70 | git apply --3way"
+
+    @Test fun aPartialReceiptCarriesItsFollowUpsAndTheHostsOneUserActionObject() {
+        val p = progress("""{"running":false,"exit_code":1,"receipt":{"outcome":"partial","action_id":"p1","post_version":"0.23.0",
+            "followups":[{"step":"restart-gateway","reason":"Restart the gateway to finish."},{"step":"None","reason":"Plugins were not re-enabled."},{"step":"plugins","reason":""},{}],
+            "user_action":{"step":"local_changes","reason":"$stashNotice"}}}""")
+        val r = p.receipt!!
+        assertEquals(1, p.exitCode) // a partial run exits with 1, like the CLI
         assertEquals(UpdateReceipt.Outcome.PARTIAL, r.outcome)
-        assertEquals(listOf("restart-gateway" to "Restart the gateway to finish.", "plugins" to ""), r.followUps.map { it.step to it.reason })
-        assertEquals("Run the migration.", r.userAction?.text); assertEquals("hermes migrate", r.userAction?.command)
+        assertEquals(listOf("restart-gateway" to "Restart the gateway to finish.", "None" to "Plugins were not re-enabled.", "plugins" to ""), r.followUps.map { it.step to it.reason })
+        assertEquals(stashNotice, r.userAction?.text); assertEquals("local_changes", r.userAction?.step)
+        assertTrue("about 295 characters, under the host's 500 cap", r.userAction!!.text.length in 250..500)
     }
 
-    @Test fun aUserActionWithOtherKeysStillYieldsItsWords() {
-        val r = progress("""{"receipt":{"outcome":"partial","action_id":"p1","user_action":{"kind":"manual","instruction":"Reinstall the add-on."}}}""").receipt!!
-        assertEquals("Reinstall the add-on.", r.userAction?.text)
+    @Test fun aUserActionIsNullWhenThereIsNothingToDoAndBlankWhenItHasNoReasonWeKnow() {
+        assertNull(progress("""{"receipt":{"outcome":"success","action_id":"s1","user_action":null,"followups":[]}}""").receipt?.userAction)
+        assertNull(progress("""{"receipt":{"outcome":"success","action_id":"s1","user_action":{}}}""").receipt?.userAction)
+        // Nothing is joined together from other values: the screen says generically that one more step is needed.
+        val odd = progress("""{"receipt":{"outcome":"partial","action_id":"p1","user_action":{"kind":"manual","note":"Reinstall the add-on."}}}""").receipt!!.userAction!!
+        assertEquals("", odd.text)
     }
 
     @Test fun aReceiptOfAnotherRunOrWithNoIdIsReturnedAsIsForTheCallerToJudge() {

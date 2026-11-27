@@ -11,6 +11,8 @@ import app.hermes.companion.model.HermesUpdateStatus
 import app.hermes.companion.model.HermesUpdateUi
 import app.hermes.companion.model.UpdateCommit
 import app.hermes.companion.model.UpdateFollowUp
+import app.hermes.companion.model.UpdateNotice
+import app.hermes.companion.model.UpdateNoticeCommand
 import app.hermes.companion.model.UpdateProbeItem
 import app.hermes.companion.model.UpdateProbeReport
 import app.hermes.companion.model.UpdateReceipt
@@ -61,6 +63,10 @@ class HermesUpdateControllerTest {
         running: Boolean? = true, exitCode: Int? = null, lines: List<String> = listOf("Fetching…"), receipt: UpdateReceipt? = null,
         markers: List<String> = emptyList(), statusId: String? = null,
     ) = HermesUpdateProgressResult.Progress(HermesUpdateProgress(running, exitCode, lines, receipt, markers, statusId))
+
+    /** The autostash notice the host really sends as `user_action.reason` (about 295 characters, whitespace-collapsed). */
+    private val stash = "stashed 2 local modification(s) and did NOT restore them. Stash ref stash@{0} (3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70). Review with: git stash show --stat 3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70 Re-apply with: git stash show -p 3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70 | git apply --3way"
+    private val sha = "3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70"
 
     private fun marker(of: String = id) = "=== hermes-update completed $of ==="
 
@@ -459,30 +465,55 @@ class HermesUpdateControllerTest {
         assertEquals(1, r.history.count { it is HermesUpdateUi.Updated && it.probing })
     }
 
-    @Test fun aPartialReceiptIsUpdatedWithTheHostsOwnOneMoreStep() = runTest {
+    @Test fun aPartialReceiptWithTheRealStashNoticeIsUpdatedWithTheHostsCommandsEvenThoughItExitedWithOne() = runTest {
         val r = rig(); r.controller.check(origin)
-        r.fake.progressScript.then(finished(Outcome.PARTIAL, r = receipt(Outcome.PARTIAL,
-            followUps = listOf(UpdateFollowUp("restart-gateway", "Restart the gateway to finish."), UpdateFollowUp("plugins", "")),
-            userAction = UpdateUserAction("Run the migration.", "hermes migrate"))))
+        r.fake.progressScript.then(finished(Outcome.PARTIAL, exit = 1, r = receipt(Outcome.PARTIAL,
+            followUps = listOf(UpdateFollowUp("restart-gateway", "Restart the gateway to finish."), UpdateFollowUp("None", ""), UpdateFollowUp("plugins", "")),
+            userAction = UpdateUserAction(stash, "local_changes"))))
         r.controller.startUpdate(origin)
         val done = r.ui() as HermesUpdateUi.Updated
         assertEquals("0.23.0", done.version)
-        assertEquals(listOf("Restart the gateway to finish.", "plugins", "Run the migration."), done.followUps)
-        assertEquals("hermes migrate", done.followUpCommand)
+        assertTrue("a partial run exits with 1 by design: it is Updated, never Failed", r.history.none { it is HermesUpdateUi.Failed })
+        // "None" and blank steps are absent; a step with no reason stands in for it.
+        assertEquals(listOf("Restart the gateway to finish.", "plugins"), done.followUps.take(2).map { it.text })
+        val notice = done.followUps.last()
+        assertEquals("stashed 2 local modification(s) and did NOT restore them. Stash ref stash@{0} ($sha).", notice.text)
+        assertEquals(listOf(
+            UpdateNoticeCommand("Review with", "git stash show --stat $sha"),
+            UpdateNoticeCommand("Re-apply with", "git stash show -p $sha | git apply --3way"),
+        ), notice.commands)
+    }
+
+    @Test fun aStashNoticeSurvivesWholeAtItsFullLength() = runTest {
+        val long = stash + " " + "x".repeat(150) // still within the host's 500-character cap
+        assertTrue(long.length <= 500)
+        val r = rig(); r.controller.check(origin)
+        r.fake.progressScript.then(finished(Outcome.PARTIAL, exit = 1, r = receipt(Outcome.PARTIAL, userAction = UpdateUserAction(long, "local_changes"))))
+        r.controller.startUpdate(origin)
+        val notice = (r.ui() as HermesUpdateUi.Updated).followUps.single()
+        assertFalse(notice.commands.last().command.endsWith("…"))
+        assertTrue(notice.commands.last().command.endsWith("x".repeat(150)))
+    }
+
+    @Test fun aUserActionWithNoReasonWeCanReadIsTheGenericOneMoreStepNotAGuess() = runTest {
+        val r = rig(); r.controller.check(origin)
+        r.fake.progressScript.then(finished(Outcome.PARTIAL, exit = 1, r = receipt(Outcome.PARTIAL, userAction = UpdateUserAction("", "local_changes"))))
+        r.controller.startUpdate(origin)
+        assertEquals(listOf(UpdateNotice(UpdateWords.ONE_MORE_STEP)), (r.ui() as HermesUpdateUi.Updated).followUps)
     }
 
     @Test fun aSuccessThatCarriesFollowUpsIsNeverPlainSuccess() = runTest {
         val r = rig(); r.controller.check(origin)
         r.fake.progressScript.then(finished(r = receipt(Outcome.SUCCESS, followUps = listOf(UpdateFollowUp("plugins", "Re-enable the add-on.")))))
         r.controller.startUpdate(origin)
-        assertEquals(listOf("Re-enable the add-on."), (r.ui() as HermesUpdateUi.Updated).followUps)
+        assertEquals(listOf(UpdateNotice("Re-enable the add-on.")), (r.ui() as HermesUpdateUi.Updated).followUps)
     }
 
     @Test fun aPartialReceiptThatSaysNothingStillAsksForACheck() = runTest {
         val r = rig(); r.controller.check(origin)
-        r.fake.progressScript.then(finished(Outcome.PARTIAL, r = receipt(Outcome.PARTIAL)))
+        r.fake.progressScript.then(finished(Outcome.PARTIAL, exit = 1, r = receipt(Outcome.PARTIAL)))
         r.controller.startUpdate(origin)
-        assertEquals(listOf(UpdateWords.PARTIAL_UNSPECIFIED), (r.ui() as HermesUpdateUi.Updated).followUps)
+        assertEquals(listOf(UpdateNotice(UpdateWords.PARTIAL_UNSPECIFIED)), (r.ui() as HermesUpdateUi.Updated).followUps)
     }
 
     @Test fun aFailedReceiptEndsFailedWithTheLogAndNoRetry() = runTest {
@@ -517,7 +548,7 @@ class HermesUpdateControllerTest {
 
     @Test fun aRefusedReceiptFailsWithTheHostsWording() = runTest {
         val r = rig(); r.controller.check(origin)
-        r.fake.progressScript.then(finished(Outcome.REFUSED, exit = null, r = receipt(Outcome.REFUSED, userAction = UpdateUserAction("Commit or stash your changes first."))))
+        r.fake.progressScript.then(finished(Outcome.REFUSED, exit = null, r = receipt(Outcome.REFUSED, userAction = UpdateUserAction("Commit or stash your changes first.", "preflight"))))
         r.controller.startUpdate(origin)
         assertEquals("Commit or stash your changes first.", (r.ui() as HermesUpdateUi.Failed).reason)
         val r2 = rig(); r2.controller.check(origin)
@@ -533,11 +564,65 @@ class HermesUpdateControllerTest {
         assertEquals("The update was interrupted.", (r.ui() as HermesUpdateUi.Failed).reason)
     }
 
-    @Test fun aNonZeroExitCodeBreaksATieAgainstASuccessReceipt() = runTest {
+    @Test fun theOutcomeDecidesWhateverTheExitCodeSays() = runTest {
+        for ((outcome, exit) in listOf(Outcome.SUCCESS to 0, Outcome.PARTIAL to 1, Outcome.SUCCESS to 2, Outcome.PARTIAL to 0, Outcome.SUCCESS to null)) {
+            val r = rig(); r.controller.check(origin)
+            r.fake.progressScript.then(finished(outcome, exit = exit, r = receipt(outcome, followUps = if (outcome == Outcome.PARTIAL) listOf(UpdateFollowUp("x", "Do the thing.")) else emptyList())))
+            r.controller.startUpdate(origin)
+            assertTrue("$outcome with exit $exit is Updated, got ${r.ui()}", r.ui() is HermesUpdateUi.Updated)
+        }
+    }
+
+    @Test fun aFailedReceiptStaysFailedEvenWithAZeroExitCode() = runTest {
         val r = rig(); r.controller.check(origin)
-        r.fake.progressScript.then(finished(Outcome.SUCCESS, exit = 2))
+        r.fake.progressScript.then(finished(Outcome.FAILED, exit = 0, r = receipt(Outcome.FAILED)))
         r.controller.startUpdate(origin)
-        assertEquals(UpdateWords.ENDED_WITH_ERROR, (r.ui() as HermesUpdateUi.Failed).reason)
+        assertTrue(r.ui() is HermesUpdateUi.Failed)
+    }
+
+    // ---- a run that is certainly over but never said how it ended ----
+
+    @Test fun aRunThatStoppedWithANonZeroExitAndNoReceiptOfOursIsUnconfirmedEarlyNotFailedAndNotAfterTwentyMinutes() = runTest {
+        val r = rig(slow = true); track(r); r.controller.check(origin)
+        val over = { prog(running = false, exitCode = 2, lines = listOf("preflight refused"), receipt = receipt(Outcome.REFUSED, actionId = "ffffffffffffffffffffffffffffffff")) }
+        r.fake.progressDefault = over
+        val monoStart = r.mono
+        r.controller.startUpdate(origin); advanceUntilIdle()
+        val ui = r.ui() as HermesUpdateUi.Unconfirmed
+        assertTrue("says it stopped", ui.stopped)
+        assertEquals("three polls, not twenty minutes", 3, r.fake.progressCalls)
+        assertTrue(r.mono - monoStart < 60_000)
+        r.neverFailed(); r.neverSaidUpdated()
+        assertEquals("the pending update is kept", id, r.store.pending(r.controller.key(origin))?.actionId)
+    }
+
+    @Test fun theEarlyStopNeedsThreeConsecutivePollsAndEveryOtherAnswerResetsIt() = runTest {
+        val r = rig(slow = true); track(r); r.controller.check(origin)
+        val over = prog(running = false, exitCode = 2, lines = listOf("x"), receipt = null)
+        r.fake.progressScript.then(over); r.fake.progressScript.then(over)
+        r.fake.progressScript.then(prog(running = true))        // runs again: the count starts over
+        r.fake.progressScript.then(over); r.fake.progressScript.then(over)
+        r.fake.progressScript.then(finished())                  // a real receipt arrives before the third
+        r.controller.startUpdate(origin); advanceUntilIdle()
+        assertTrue(r.ui() is HermesUpdateUi.Updated)
+        assertEquals(6, r.fake.progressCalls)
+    }
+
+    @Test fun aZeroOrMissingExitCodeNeverEndsItEarly() = runTest {
+        for (exit in listOf(0, null)) {
+            val r = rig(slow = true); r.controller.check(origin)
+            r.fake.progressDefault = { prog(running = false, exitCode = exit, lines = listOf("x"), receipt = null) }
+            r.controller.startUpdate(origin); advanceUntilIdle()
+            assertFalse("exit $exit", (r.ui() as HermesUpdateUi.Unconfirmed).stopped) // only the 20-minute limit ended it
+            assertTrue(r.fake.progressCalls > 30)
+        }
+    }
+
+    @Test fun aRunThatIsStillRunningNeverStopsEarlyWhateverTheExitCode() = runTest {
+        val r = rig(slow = true); r.controller.check(origin)
+        r.fake.progressDefault = { prog(running = true, exitCode = 2) }
+        r.controller.startUpdate(origin); advanceUntilIdle()
+        assertFalse((r.ui() as HermesUpdateUi.Unconfirmed).stopped)
     }
 
     @Test fun aReceiptWordTheAppDoesNotKnowIsNotAVerdict() = runTest {
@@ -596,7 +681,7 @@ class HermesUpdateControllerTest {
         val r = rig(slow = true); track(r); r.controller.check(origin)
         r.fake.progressDefault = { prog(running = false, lines = listOf(marker()), receipt = null, markers = listOf(id), statusId = id) }
         r.controller.startUpdate(origin); advanceUntilIdle()
-        assertTrue(r.ui() is HermesUpdateUi.Unconfirmed)
+        assertTrue((r.ui() as HermesUpdateUi.Unconfirmed).stopped)
         r.neverSaidUpdated(); r.neverFailed()
         assertEquals("the pending update is kept so the next connect looks again", id, r.store.pending(r.controller.key(origin))?.actionId)
     }
@@ -861,7 +946,7 @@ class HermesUpdateControllerTest {
 
     @Test fun everyOutcomeHasPlainCopyWithNoJargon() {
         val words = listOf(UpdateWords.STARTING, UpdateWords.WORKING, UpdateWords.RESUMING, UpdateWords.WAITING_NO_LOG, UpdateWords.MANAGED,
-            UpdateWords.HOST_COULD_NOT_CHECK, UpdateWords.DIDNT_FINISH, UpdateWords.INTERRUPTED, UpdateWords.REFUSED, UpdateWords.ENDED_WITH_ERROR,
+            UpdateWords.HOST_COULD_NOT_CHECK, UpdateWords.DIDNT_FINISH, UpdateWords.INTERRUPTED, UpdateWords.REFUSED, UpdateWords.ONE_MORE_STEP,
             UpdateWords.PARTIAL_UNSPECIFIED, UpdateWords.CONNECTION_LOST_ON_START)
         words.forEach { w ->
             listOf("git", "commit-build", "HTTP", "http_", "action_id", "receipt", "MCP", "endpoint", "exit code").forEach { jargon -> assertFalse("'$w' says $jargon", w.contains(jargon, ignoreCase = false)) }
