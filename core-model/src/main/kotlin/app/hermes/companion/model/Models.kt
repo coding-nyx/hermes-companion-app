@@ -515,7 +515,8 @@ data class HermesUpdateStatus(
     @SerialName("can_apply") val canApply: Boolean = false,
     val behind: Int = 0,
     val summary: String = "",
-    @SerialName("update_command") val updateCommand: String = "hermes update",
+    /** Verbatim from the host: blank when there is nothing to run, and sometimes words (a steward's name) rather than a command. */
+    @SerialName("update_command") val updateCommand: String = "",
     /** `git`, `docker`, `apt`, `nix`, `managed-runtime`, `desktop-app`... Blank on hosts that do not say. */
     @SerialName("install_method") val installMethod: String = "",
     /** The host's own guidance for installs it cannot update in place. */
@@ -523,6 +524,10 @@ data class HermesUpdateStatus(
     val commits: List<UpdateCommit> = emptyList(),
     /** The host answered but could not run its check (`behind: null`). */
     val couldNotCheck: Boolean = false,
+    /** Updating moves Hermes back to this release (`rollback_to`). Blank for a normal update. */
+    val rollbackTo: String = "",
+    /** The host is holding the update back (`held`). */
+    val held: Boolean = false,
 )
 
 @Serializable

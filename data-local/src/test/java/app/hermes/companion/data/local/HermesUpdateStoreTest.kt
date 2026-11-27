@@ -51,6 +51,16 @@ class HermesUpdateStoreTest {
         assertEquals(1L, s.lastCheck("lab")?.atMs)
     }
 
+    @Test fun aClearedCheckIsForgottenAndOtherHostsAndPendingAreKept() {
+        val s = PrefsHermesUpdateStore(context)
+        s.saveCheck("lab", UpdateCheckRecord(1L, true, 1, "v", "s")); s.saveCheck("hub", UpdateCheckRecord(2L, false, 0, "v", ""))
+        s.savePending("lab", PendingUpdate("a", 2L, "v"))
+        s.clearCheck("lab")
+        assertNull(PrefsHermesUpdateStore(context).lastCheck("lab"))
+        assertEquals(2L, s.lastCheck("hub")?.atMs)
+        assertEquals("a", s.pending("lab")?.actionId)
+    }
+
     @Test fun aWronglyTypedValueIsIgnoredNotACrash() {
         prefs.edit().putString("lab.check.at", "oops").putString("lab.pending.at", "oops").commit()
         val s = PrefsHermesUpdateStore(context)

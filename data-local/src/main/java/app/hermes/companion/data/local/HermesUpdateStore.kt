@@ -18,6 +18,8 @@ data class PendingUpdate(val actionId: String, val startedAtMs: Long, val fromVe
 interface HermesUpdateStore {
     fun lastCheck(hostKey: String): UpdateCheckRecord?
     fun saveCheck(hostKey: String, record: UpdateCheckRecord)
+    /** Forget the last check, e.g. after an update, so the next open asks the host instead of trusting an old answer. */
+    fun clearCheck(hostKey: String)
     fun pending(hostKey: String): PendingUpdate?
     fun savePending(hostKey: String, pending: PendingUpdate)
     fun clearPending(hostKey: String)
@@ -47,6 +49,11 @@ class PrefsHermesUpdateStore(context: Context) : HermesUpdateStore {
             .putLong("$hostKey.check.at", record.atMs).putBoolean("$hostKey.check.available", record.updateAvailable)
             .putInt("$hostKey.check.behind", record.behind).putString("$hostKey.check.version", record.version)
             .putString("$hostKey.check.summary", record.summary).apply()
+    }
+
+    override fun clearCheck(hostKey: String) {
+        prefs.edit().remove("$hostKey.check.at").remove("$hostKey.check.available").remove("$hostKey.check.behind")
+            .remove("$hostKey.check.version").remove("$hostKey.check.summary").apply()
     }
 
     override fun pending(hostKey: String): PendingUpdate? {

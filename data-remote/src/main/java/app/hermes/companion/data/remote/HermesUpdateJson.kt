@@ -4,7 +4,9 @@ import app.hermes.companion.model.HermesUpdateProgress
 import app.hermes.companion.model.HermesUpdateStart
 import app.hermes.companion.model.HermesUpdateStatus
 import app.hermes.companion.model.UpdateCommit
+import app.hermes.companion.model.UpdateFollowUp
 import app.hermes.companion.model.UpdateReceipt
+import app.hermes.companion.model.UpdateUserAction
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -14,15 +16,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
- * Wire parsing for the Hermes update routes. Pure functions, so every shape the host can send is
- * covered by plain unit tests. Nothing here throws: an unreadable body becomes a typed failure.
+ * Wire parsing for the Hermes update routes, from the shapes the host really sends (its actions router and update receipt).
+ * Pure functions, so every shape is covered by plain unit tests. Nothing here throws: an unreadable body becomes a typed failure.
  *
- * The check and start shapes are from the host's documented contract. The progress route and its
- * receipt are read tolerantly (several field names, text or list tails) because the receipt is the
- * host's own structure: the completion marker in the log tail and a version re-check back it up.
+ * Two traps the host sets, both handled by the caller and recorded here so they are not forgotten:
+ * the status route falls back to the latest receipt of ANY run when this action has none, and its completion marker is
+ * printed for any completion, failed ones included. Neither is a verdict on its own.
  */
 internal object HermesUpdateJson {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -46,17 +49,20 @@ internal object HermesUpdateJson {
             canApply = o.flag("can_apply") ?: false,
             behind = (behindElement as? JsonPrimitive)?.intOrNull ?: if (behindElement is JsonNull) -1 else 0,
             summary = commits.firstOrNull()?.summary.orEmpty(),
-            updateCommand = o.text("update_command") ?: "hermes update",
+            // Verbatim: "" means there is nothing to run, and a steward's words are not a command.
+            updateCommand = (o["update_command"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim(),
             installMethod = o.text("install_method").orEmpty(),
             message = o.text("message").orEmpty(),
             commits = commits,
             couldNotCheck = behindElement is JsonNull,
+            rollbackTo = o.text("rollback_to").orEmpty(),
+            held = (o["held"] as? JsonPrimitive)?.let { it.booleanOrNull ?: !it.contentOrNull.isNullOrBlank() } ?: false,
         )
     }
 
     private fun JsonObject.toCommit() = UpdateCommit(
         sha = text("sha").orEmpty(), summary = text("summary", "message", "title").orEmpty(),
-        author = text("author").orEmpty(), at = text("at", "date").orEmpty(),
+        author = text("author").orEmpty(), atSec = (this["at"] as? JsonPrimitive)?.let { it.longOrNull ?: it.contentOrNull?.toLongOrNull() } ?: 0,
     )
 
     fun parseStart(body: String): HermesUpdateStart {
@@ -74,21 +80,21 @@ internal object HermesUpdateJson {
     }
 
     private val completedMarker = Regex("""^===\s*hermes-update completed\s+([0-9A-Za-z-]+)\s*===$""")
-    private val receiptKeys = listOf("update_receipt", "receipt", "update_receipt_summary", "action_receipt_summary")
-    private val successWords = setOf("ok", "success", "succeeded", "completed", "complete", "done", "updated", "applied")
-    private val failureWords = setOf("failed", "failure", "error", "errored", "aborted", "refused", "rolled_back", "rollback", "timeout", "timed_out")
+    private val outcomes = mapOf(
+        "running" to UpdateReceipt.Outcome.RUNNING, "success" to UpdateReceipt.Outcome.SUCCESS, "partial" to UpdateReceipt.Outcome.PARTIAL,
+        "failed" to UpdateReceipt.Outcome.FAILED, "refused" to UpdateReceipt.Outcome.REFUSED, "interrupted" to UpdateReceipt.Outcome.INTERRUPTED,
+    )
 
     fun parseProgress(body: String): HermesUpdateProgress? {
         val o = obj(body) ?: return null
         val lines = tail(o)
-        val marker = lines.firstNotNullOfOrNull { completedMarker.find(it.trim())?.groupValues?.get(1) }
-        val receipt = receiptKeys.firstNotNullOfOrNull { (o[it] as? JsonObject) }?.let(::receipt)
         return HermesUpdateProgress(
-            running = o.flag("running", "alive", "is_running", "active"),
+            running = o.flag("running"),
+            exitCode = (o["exit_code"] as? JsonPrimitive)?.intOrNull,
             log = lines,
-            receipt = receipt,
-            completed = marker != null,
-            actionId = o.text("action_id") ?: marker ?: receipt?.actionId,
+            receipt = (o["receipt"] as? JsonObject)?.let(::receipt),
+            markerIds = lines.mapNotNull { completedMarker.find(it.trim())?.groupValues?.get(1) },
+            actionId = o.text("action_id"),
         )
     }
 
@@ -102,20 +108,21 @@ internal object HermesUpdateJson {
         return raw.map { it.trimEnd() }.filter { it.isNotBlank() }
     }
 
-    private fun receipt(r: JsonObject): UpdateReceipt {
-        val word = r.text("outcome", "status", "result", "state")?.lowercase()?.replace(' ', '_')
-        val ok = r.flag("ok", "success", "succeeded")
-        val outcome = when {
-            word in successWords -> UpdateReceipt.Outcome.SUCCEEDED
-            word in failureWords -> UpdateReceipt.Outcome.FAILED
-            ok == true -> UpdateReceipt.Outcome.SUCCEEDED
-            ok == false -> UpdateReceipt.Outcome.FAILED
-            else -> UpdateReceipt.Outcome.UNKNOWN
-        }
-        return UpdateReceipt(
-            actionId = r.text("action_id"), outcome = outcome,
-            version = r.text("version", "to_version", "new_version", "after_version", "current_version"),
-            message = r.text("message", "error", "reason", "detail"),
-        )
+    private fun receipt(r: JsonObject): UpdateReceipt = UpdateReceipt(
+        actionId = r.text("action_id"),
+        outcome = outcomes[r.text("outcome")?.lowercase()] ?: UpdateReceipt.Outcome.UNKNOWN,
+        postVersion = r.text("post_version"),
+        followUps = (r["followups"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let { f ->
+            UpdateFollowUp(f.text("step").orEmpty(), f.text("reason").orEmpty()).takeIf { u -> u.step.isNotBlank() || u.reason.isNotBlank() }
+        } },
+        userAction = (r["user_action"] as? JsonObject)?.let(::userAction),
+    )
+
+    /** The shape of `user_action` is the host's own: read the words and the command out of whatever keys carry them. */
+    private fun userAction(o: JsonObject): UpdateUserAction? {
+        val command = o.text("command", "cmd", "run").orEmpty()
+        val text = o.text("message", "reason", "text", "instruction", "instructions", "description", "detail", "summary", "title", "step")
+            ?: o.values.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank) }.filter { it != command }.joinToString(". ")
+        return UpdateUserAction(text, command).takeIf { it.text.isNotBlank() || it.command.isNotBlank() }
     }
 }

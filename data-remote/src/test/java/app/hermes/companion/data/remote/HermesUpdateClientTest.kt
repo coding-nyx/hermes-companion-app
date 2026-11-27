@@ -32,7 +32,7 @@ class HermesUpdateClientTest {
     @Test fun aGitHostBehindIsParsedWithItsChanges() = withHost(ok("""
         {"install_method":"git","current_version":"0.22.5","behind":3,"update_available":true,"can_apply":true,
          "update_command":"hermes update","message":null,
-         "commits":[{"sha":"abc","summary":"Fix cron drift","author":"Ana","at":"2026-11-26"},{"sha":"def","summary":"Docs"}]}
+         "commits":[{"sha":"abc1234","summary":"Fix cron drift","author":"Ana","at":1795600000},{"sha":"def5678","summary":"Docs"}]}
     """)) { api, origin, server ->
         val s = api.checkHermesUpdate(origin)
         assertEquals("0.22.5", s.currentVersion)
@@ -41,6 +41,7 @@ class HermesUpdateClientTest {
         assertEquals("git", s.installMethod)
         assertEquals("Fix cron drift", s.summary)
         assertEquals(listOf("Fix cron drift", "Docs"), s.commits.map { it.summary })
+        assertEquals(listOf(1795600000L, 0L), s.commits.map { it.atSec }) // epoch seconds; a missing one is 0
         assertFalse(s.couldNotCheck)
         assertEquals("", s.message)
         assertEquals("/api/hermes/update/check", server.takeRequest(200, TimeUnit.MILLISECONDS)?.path)
@@ -74,9 +75,39 @@ class HermesUpdateClientTest {
         assertEquals("docker compose pull", s.updateCommand)
     }
 
+    @Test fun everyInstallThatCannotUpdateInPlaceIsBehindNullWithTheHostsOwnWords() {
+        val cases = listOf(
+            Triple("docker", "Hermes runs in Docker; pull the new image.", "docker compose pull"),
+            Triple("apt", "Hermes is managed by APT.", "sudo apt update && sudo apt install --only-upgrade hermes-agent"),
+            Triple("commit-build", "This is a commit build; reinstall to update it.", ""),
+            Triple("managed-runtime", "Updates are managed by the runtime.", ""),
+            Triple("desktop-app", "Updates come from the desktop app.", "Manage updates from within the desktop app"),
+        )
+        cases.forEach { (method, message, command) ->
+            withHost(ok("""{"install_method":"$method","current_version":"0.22.5","behind":null,"update_available":false,"can_apply":false,"update_command":"$command","message":"$message","commits":[]}""")) { api, origin, _ ->
+                val s = api.checkHermesUpdate(origin)
+                assertEquals(method, method, s.installMethod)
+                assertTrue(method, s.couldNotCheck); assertFalse(method, s.canApply)
+                assertEquals(message, s.message)
+                assertEquals("the command is verbatim, blank stays blank: $method", command, s.updateCommand)
+            }
+        }
+    }
+
+    @Test fun aRollbackAndAHeldUpdateAreCarried() = withHost(ok("""{"install_method":"git","current_version":"0.23.1","behind":-1,"update_available":true,"can_apply":true,"update_command":"hermes update","rollback_to":"0.22.9","held":true,"message":"This release was pulled.","channel":"stable","branch":"main","source_version":"0.22.9","commits":[]}""")) { api, origin, _ ->
+        val s = api.checkHermesUpdate(origin)
+        assertEquals("0.22.9", s.rollbackTo); assertTrue(s.held); assertEquals("This release was pulled.", s.message)
+        assertEquals(-1, s.behind); assertFalse(s.couldNotCheck)
+    }
+
+    @Test fun aNormalUpdateHasNoRollbackAndIsNotHeld() = withHost(ok("""{"behind":2,"update_available":true,"can_apply":true,"held":false,"rollback_to":null}""")) { api, origin, _ ->
+        val s = api.checkHermesUpdate(origin)
+        assertEquals("", s.rollbackTo); assertFalse(s.held)
+    }
+
     @Test fun anEmptyBodyFallsBackToQuietDefaultsAndNeverThrows() = withHost(ok("{}")) { api, origin, _ ->
         val s = api.checkHermesUpdate(origin)
-        assertEquals("", s.currentVersion); assertEquals(0, s.behind); assertEquals("hermes update", s.updateCommand)
+        assertEquals("", s.currentVersion); assertEquals(0, s.behind); assertEquals("", s.updateCommand)
         assertFalse(s.couldNotCheck)
     }
 
@@ -109,7 +140,10 @@ class HermesUpdateClientTest {
         val cases = mapOf(
             "commit-build" to ("This is a commit build; update it by reinstalling." to ""),
             "dashboard_update_managed_externally" to ("Updates are managed by the outer launcher." to ""),
-            "update_not_in_place" to ("Hermes is managed by Termux APT; run `pkg upgrade hermes-agent`." to "pkg upgrade hermes-agent"),
+            "docker_update_unsupported" to ("Hermes runs in Docker; pull the new image." to "docker compose pull"),
+            "apt_update_required" to ("Hermes is managed by APT." to "sudo apt install --only-upgrade hermes-agent"),
+            "nix_update_unsupported" to ("Hermes is managed by Nix." to "nix profile upgrade hermes-agent"),
+            "update_not_in_place" to ("Hermes is managed by Termux APT; run pkg upgrade." to "pkg upgrade hermes-agent"),
         )
         cases.forEach { (code, pair) ->
             val (message, command) = pair
@@ -151,46 +185,82 @@ class HermesUpdateClientTest {
 
     // ---- progress ----
 
-    @Test fun aRunningUpdateReturnsItsLogTail() = withHost(ok("""{"name":"hermes-update","running":true,"lines":["Fetching…","  ","Resolving 12 packages"]}""")) { api, origin, server ->
+    private fun progress(body: String) = withHost(ok(body)) { api, origin, _ -> (api.hermesUpdateProgress(origin) as HermesUpdateProgressResult.Progress).progress }
+
+    @Test fun aRunningUpdateReturnsItsLogTail() = withHost(ok("""{"name":"hermes-update","running":true,"exit_code":null,"pid":4242,"lines":["Fetching…","  ","Resolving 12 packages"]}""")) { api, origin, server ->
         val p = (api.hermesUpdateProgress(origin, 50) as HermesUpdateProgressResult.Progress).progress
-        assertEquals(true, p.running)
+        assertEquals(true, p.running); assertNull(p.exitCode)
         assertEquals(listOf("Fetching…", "Resolving 12 packages"), p.log)
-        assertNull(p.receipt); assertFalse(p.completed)
+        assertNull(p.receipt); assertTrue(p.markerIds.isEmpty()); assertNull(p.actionId)
         assertEquals("/api/actions/hermes-update/status?lines=50", server.takeRequest(200, TimeUnit.MILLISECONDS)?.path)
     }
 
-    @Test fun theLogTailMayBeOneTextBlock() = withHost(ok("""{"running":false,"tail":"one\n\ntwo\n"}""")) { api, origin, _ ->
-        assertEquals(listOf("one", "two"), (api.hermesUpdateProgress(origin) as HermesUpdateProgressResult.Progress).progress.log)
+    @Test fun theLogTailMayBeOneTextBlock() {
+        assertEquals(listOf("one", "two"), progress("""{"running":false,"tail":"one\n\ntwo\n"}""").log)
     }
 
-    @Test fun theHostsCompletionMarkerIsRecognisedWithItsActionId() = withHost(ok("""{"running":false,"lines":["done","=== hermes-update completed 0a1b2c ==="]}""")) { api, origin, _ ->
-        val p = (api.hermesUpdateProgress(origin) as HermesUpdateProgressResult.Progress).progress
-        assertTrue(p.completed); assertEquals("0a1b2c", p.actionId)
+    @Test fun everyCompletionMarkerIsReturnedWithItsIdAndIsNotAVerdict() {
+        val a = "a".repeat(32); val b = "b".repeat(32)
+        val p = progress("""{"running":false,"exit_code":null,"lines":["=== hermes-update completed $a ===","done","=== hermes-update completed $b ==="],"action_id":"$b"}""")
+        assertEquals(listOf(a, b), p.markerIds); assertEquals(b, p.actionId)
+        assertNull(p.receipt) // a marker is printed for failures too, so it carries no outcome
     }
 
-    @Test fun aSuccessReceiptIsReadWhicheverWordTheHostUses() {
-        listOf("""{"outcome":"succeeded","version":"0.23.0"}""", """{"status":"ok","to_version":"0.23.0"}""", """{"ok":true,"new_version":"0.23.0"}""", """{"result":"Completed","version":"0.23.0"}""")
-            .forEach { receipt ->
-                withHost(ok("""{"running":false,"update_receipt":$receipt}""")) { api, origin, _ ->
-                    val r = (api.hermesUpdateProgress(origin) as HermesUpdateProgressResult.Progress).progress.receipt
-                    assertEquals(receipt, UpdateReceipt.Outcome.SUCCEEDED, r?.outcome)
-                    assertEquals("0.23.0", r?.version)
-                }
+    @Test fun theStatusActionIdIsOnlyWhatTheHostSaysAndAMarkerDoesNotInventOne() {
+        assertNull(progress("""{"running":false,"lines":["=== hermes-update completed ${"c".repeat(32)} ==="]}""").actionId)
+    }
+
+    @Test fun aRealReceiptIsReadWithItsPostVersionAndNoMessageField() {
+        val p = progress("""{"name":"hermes-update","running":false,"exit_code":0,"pid":4242,"lines":["ok"],"action_id":"act1",
+          "receipt":{"outcome":"success","started_at":"2026-11-27T10:00:00Z","finished_at":"2026-11-27T10:02:00Z","action_id":"act1",
+                     "pre_sha":"a1b2c3d","post_sha":"d4e5f6a","post_version":"0.23.0","fleet_states":[{"profile":"ash","state":"ok"}],"followups":[],"user_action":null}}""")
+        val r = p.receipt!!
+        assertEquals(UpdateReceipt.Outcome.SUCCESS, r.outcome)
+        assertEquals("0.23.0", r.postVersion); assertEquals("act1", r.actionId)
+        assertTrue(r.followUps.isEmpty()); assertNull(r.userAction)
+        assertEquals(0, p.exitCode)
+    }
+
+    @Test fun everyOutcomeWordIsMappedAndAnythingElseIsUnknown() {
+        mapOf("running" to UpdateReceipt.Outcome.RUNNING, "success" to UpdateReceipt.Outcome.SUCCESS, "partial" to UpdateReceipt.Outcome.PARTIAL,
+            "failed" to UpdateReceipt.Outcome.FAILED, "refused" to UpdateReceipt.Outcome.REFUSED, "interrupted" to UpdateReceipt.Outcome.INTERRUPTED,
+            "succeeded" to UpdateReceipt.Outcome.UNKNOWN, "ok" to UpdateReceipt.Outcome.UNKNOWN, "" to UpdateReceipt.Outcome.UNKNOWN)
+            .forEach { (word, expected) ->
+                assertEquals(word, expected, progress("""{"running":false,"receipt":{"outcome":"$word","action_id":"x"}}""").receipt?.outcome)
             }
     }
 
-    @Test fun aFailureReceiptKeepsItsReason() = withHost(ok("""{"running":false,"receipt":{"action_id":"f1","outcome":"failed","message":"Merge conflict in cron/jobs.py"}}""")) { api, origin, _ ->
-        val r = (api.hermesUpdateProgress(origin) as HermesUpdateProgressResult.Progress).progress.receipt!!
-        assertEquals(UpdateReceipt.Outcome.FAILED, r.outcome)
-        assertEquals("Merge conflict in cron/jobs.py", r.message); assertEquals("f1", r.actionId)
+    @Test fun aReceiptWithNoOutcomeIsUnknownNeverGuessedAsSuccess() {
+        assertEquals(UpdateReceipt.Outcome.UNKNOWN, progress("""{"running":false,"receipt":{"action_id":"u1","phase":"verify"}}""").receipt?.outcome)
     }
 
-    @Test fun aReceiptWithNoVerdictIsUnknownNeverGuessedAsSuccess() = withHost(ok("""{"running":false,"update_receipt":{"action_id":"u1","phase":"verify"}}""")) { api, origin, _ ->
-        assertEquals(UpdateReceipt.Outcome.UNKNOWN, (api.hermesUpdateProgress(origin) as HermesUpdateProgressResult.Progress).progress.receipt?.outcome)
+    @Test fun aPartialReceiptCarriesItsFollowUpsAndTheUserAction() {
+        val r = progress("""{"running":false,"exit_code":0,"receipt":{"outcome":"partial","action_id":"p1","post_version":"0.23.0",
+            "followups":[{"step":"restart-gateway","reason":"Restart the gateway to finish."},{"step":"plugins","reason":""},{}],
+            "user_action":{"message":"Run the migration.","command":"hermes migrate"}}}""").receipt!!
+        assertEquals(UpdateReceipt.Outcome.PARTIAL, r.outcome)
+        assertEquals(listOf("restart-gateway" to "Restart the gateway to finish.", "plugins" to ""), r.followUps.map { it.step to it.reason })
+        assertEquals("Run the migration.", r.userAction?.text); assertEquals("hermes migrate", r.userAction?.command)
     }
 
-    @Test fun aHostThatDoesNotSayWhetherItIsRunningLeavesItUnknown() = withHost(ok("""{"lines":["x"]}""")) { api, origin, _ ->
-        assertNull((api.hermesUpdateProgress(origin) as HermesUpdateProgressResult.Progress).progress.running)
+    @Test fun aUserActionWithOtherKeysStillYieldsItsWords() {
+        val r = progress("""{"receipt":{"outcome":"partial","action_id":"p1","user_action":{"kind":"manual","instruction":"Reinstall the add-on."}}}""").receipt!!
+        assertEquals("Reinstall the add-on.", r.userAction?.text)
+    }
+
+    @Test fun aReceiptOfAnotherRunOrWithNoIdIsReturnedAsIsForTheCallerToJudge() {
+        // The host falls back to the latest receipt of ANY run; the parser must not hide or relabel it.
+        assertNull(progress("""{"running":true,"receipt":{"outcome":"success","action_id":null,"post_version":"0.22.0"}}""").receipt?.actionId)
+        assertEquals("someone-else", progress("""{"running":true,"receipt":{"outcome":"failed","action_id":"someone-else"}}""").receipt?.actionId)
+    }
+
+    @Test fun theDashboardRestartAnswerIsRunningFalseNoExitCodeAndARunningReceipt() {
+        val p = progress("""{"name":"hermes-update","running":false,"exit_code":null,"pid":null,"lines":[],"receipt":{"outcome":"running","action_id":null}}""")
+        assertEquals(false, p.running); assertNull(p.exitCode); assertEquals(UpdateReceipt.Outcome.RUNNING, p.receipt?.outcome)
+    }
+
+    @Test fun aHostThatDoesNotSayWhetherItIsRunningLeavesItUnknown() {
+        assertNull(progress("""{"lines":["x"]}""").running)
     }
 
     @Test fun anOlderHostWithNoStatusRouteIsUnsupportedNotAFailure() {
@@ -209,7 +279,7 @@ class HermesUpdateClientTest {
 
     @Test fun aConnectionDroppedMidUpdateIsFailedAndTheReceiptIsReadAfterReconnect() = withHost(
         MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START),
-        ok("""{"running":false,"lines":["=== hermes-update completed ab12 ==="],"update_receipt":{"action_id":"ab12","outcome":"succeeded","version":"0.23.0"}}"""),
+        ok("""{"running":false,"exit_code":0,"lines":["=== hermes-update completed ab12 ==="],"action_id":"ab12","receipt":{"action_id":"ab12","outcome":"success","post_version":"0.23.0"}}"""),
     ) { api, origin, _ ->
         // Hermes restarts itself mid-update, so the first read dies with the connection…
         val dropped = api.hermesUpdateProgress(origin)
@@ -217,9 +287,9 @@ class HermesUpdateClientTest {
         assertEquals("network", (dropped as HermesUpdateProgressResult.Failed).code)
         // …and the durable receipt is still there once it is back.
         val after = (api.hermesUpdateProgress(origin) as HermesUpdateProgressResult.Progress).progress
-        assertTrue(after.completed)
-        assertEquals(UpdateReceipt.Outcome.SUCCEEDED, after.receipt?.outcome)
-        assertEquals("0.23.0", after.receipt?.version)
+        assertEquals(listOf("ab12"), after.markerIds)
+        assertEquals(UpdateReceipt.Outcome.SUCCESS, after.receipt?.outcome)
+        assertEquals("0.23.0", after.receipt?.postVersion)
         assertNotNull(after.actionId)
     }
 
