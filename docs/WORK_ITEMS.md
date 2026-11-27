@@ -246,7 +246,7 @@ Surfaces Hermes cron capabilities as an intuitive Reminders and Scheduled Action
 ### Work Items
 
 #### A10.1 · ~~Hermes Cron Protocol Client~~ ✅ DONE
-- **Resolution**: `DashboardClient` implements `getCronJobs()` (GET `/api/cron/jobs`), `triggerCronJob()` (POST `.../trigger`), `toggleCronJob()` (POST `.../pause` or `.../resume`).
+- **Resolution**: `DashboardClient` implements `getCronJobs()` (GET `/api/cron/jobs`), `triggerCronJob()` (POST `.../trigger`), `toggleCronJob()` (POST `.../pause` or `.../resume`) and, since 2026-11-27, `deleteCronJob()` (DELETE `/api/cron/jobs/{id}`, id percent-encoded). The host answers 404 both for a missing job and for a missing route, so the client returns `CronDeleteResult.NotFound` and the app re-reads the list to decide (gone → deleted, still listed → "This host can’t delete schedules."); 405/501 mean unsupported. The Schedules detail sheet offers Delete schedule behind a confirmation. Create and edit (POST `/api/cron/jobs`, PUT `/api/cron/jobs/{id}`) are not in the app yet.
 - **Verified**: Live on S22 — loads 16 active cron jobs from host.
 
 #### A10.2 · ~~Reminders Screen / Tab~~ ✅ DONE
