@@ -114,7 +114,7 @@ android {
     testOptions { unitTests.isIncludeAndroidResources = true }
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/9/previous-compilation-data.bin")
-        // Speech lab runs on arm64 phones only; skip sherpa-onnx's other CPUs (about 18 MB).
+        // On-device speech runs on arm64 phones only; skip sherpa-onnx's other CPUs (about 18 MB).
         jniLibs.excludes += listOf("armeabi-v7a", "x86", "x86_64").flatMap { abi ->
             listOf("lib/$abi/libonnxruntime.so", "lib/$abi/libsherpa-onnx-c-api.so",
                 "lib/$abi/libsherpa-onnx-cxx-api.so", "lib/$abi/libsherpa-onnx-jni.so")
@@ -122,7 +122,8 @@ android {
     }
 }
 
-// Speech lab (debug only): sherpa-onnx comes from its GitHub release, pinned by SHA-256, never committed.
+// On-device speech (all variants): sherpa-onnx comes from its GitHub release, pinned by SHA-256, never committed.
+// The build fetches it once and refuses a file whose checksum differs.
 val sherpaOnnxAar = layout.projectDirectory.file("libs/sherpa-onnx-2.0.1.aar")
 val fetchSherpaOnnx by tasks.registering {
     val target = sherpaOnnxAar.asFile
@@ -175,7 +176,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     debugImplementation(libs.compose.ui.tooling)
-    debugImplementation(files(sherpaOnnxAar).builtBy(fetchSherpaOnnx))
+    implementation(files(sherpaOnnxAar).builtBy(fetchSherpaOnnx))
     testImplementation(libs.androidx.datastore.preferences)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

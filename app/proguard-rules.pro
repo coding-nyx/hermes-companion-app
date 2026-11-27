@@ -70,3 +70,8 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+
+# --- sherpa-onnx (on-device speech). Its native code looks up these Kotlin classes, fields and
+# methods by name through JNI, so R8 must neither rename nor strip them.
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keepclasseswithmembernames class * { native <methods>; }
