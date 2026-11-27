@@ -49,9 +49,16 @@ internal class TranscribingSpeechInput(
         val epoch = generation.get()
         fun active() = generation.get() == epoch
         job = scope.launch(dispatcher) {
-            // Load while the person speaks. Cancelled with the dictation, and released if nobody used it.
+            // Load while the person speaks. The load is a child of this coroutine, and a child that FAILS cancels its
+            // parent with that exception, which nothing here can undo: on a scope without a handler it reaches the
+            // thread's uncaught-exception handler and ends the app. So the child never fails. It returns what happened,
+            // and a failure is rethrown below, inside the parent's own try, where it becomes a notice.
             val loaded = AtomicReference<UtteranceTranscriber?>()
-            val loading: Deferred<UtteranceTranscriber?> = async(loader, start = CoroutineStart.LAZY) { open().also { loaded.set(it) } }
+            val loading: Deferred<Throwable?> = async(loader, start = CoroutineStart.LAZY) {
+                try { open().also { loaded.set(it) }; null }
+                catch (e: CancellationException) { throw e }
+                catch (t: Throwable) { t }
+            }
             try {
                 loading.start()
                 val wav = capture.record(
@@ -62,7 +69,7 @@ internal class TranscribingSpeechInput(
                     onStateChange(false)
                     if (wav == null) { onResult(""); return@launch }
                     onProcessing()
-                    loading.await()
+                    loading.await()?.let { throw it }
                     val transcriber = loaded.getAndSet(null)
                     if (transcriber == null) { onError(SpeechSupport.MISSING); return@launch }
                     try {
