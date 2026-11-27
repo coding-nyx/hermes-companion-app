@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -55,6 +56,9 @@ class ChatSessionManager(
     draftStore: app.hermes.companion.data.local.ComposerDraftStore? = null,
     private val submitDecision: suspend (String, String, String, app.hermes.companion.model.ApprovalPrompt, String) -> Unit =
         { origin, session, profile, prompt, decision -> clients.forOrigin(origin).respondPrompt(origin, session, profile, prompt, decision) },
+    /** Asks the host to stop a running turn (origin, session, profile). Deleting a chat that is mid-turn needs it first. */
+    private val interruptHost: suspend (String, String, String) -> Unit =
+        { origin, session, profile -> clients.forOrigin(origin).interruptTurn(origin, session, profile) },
 ) : app.hermes.companion.voice.VoiceConversation {
     private val drafts = draftStore?.let { DraftRecovery(it, _state, scope) }
     fun checkpointDraft() { drafts?.checkpoint() }
@@ -661,47 +665,87 @@ class ChatSessionManager(
         _state.update { it.copy(pendingDelete = null) }
     }
 
+    /** `origin|profile|session` of every delete that has been sent and not yet settled. */
+    private val deletesInFlight: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    private fun deleteKey(origin: String, profile: String, id: String) = "$origin|$profile|$id"
+
+    private suspend fun finishDelete(origin: String, profile: String, id: String) {
+        cache.deleteSession(origin, profile, id)
+        outbox.removeForSession(origin, profile, id)
+        onSessionDeleted?.invoke(origin, profile, id)
+        createdSessions.remove(deleteKey(origin, profile, id))
+    }
+
     fun confirmDelete() {
         val origin = _state.value.origin ?: return
         val profile = _state.value.activeProfileId ?: return
-        val session = _state.value.pendingDelete ?: return
+        // Claim the pending delete atomically, so a second tap finds nothing to delete.
+        val session = _state.getAndUpdate { if (it.pendingDelete == null) it else it.copy(pendingDelete = null) }.pendingDelete ?: return
         val owned = try {
             ProfileScope.requireOwnedSession(session, profile)
         } catch (t: Throwable) {
-            _state.update { it.copy(pendingDelete = null, error = t.toMonoError()) }
+            _state.update { it.copy(error = t.toMonoError()) }
             return
         }
+        val key = deleteKey(origin, profile, owned.id)
+        if (!deletesInFlight.add(key)) return
         scope.launch {
-            val previous = _state.value.sessions
-            val wasOpen = _state.value.shows(origin, profile, owned.id)
-            if (wasOpen) cancelTurn()
-            _state.update {
-                if (!it.owns(origin, profile)) it else it.copy(
-                    pendingDelete = null,
-                    sessions = it.sessions.filter { row -> row.id != owned.id },
-                    openSessionId = if (wasOpen) null else it.openSessionId,
-                    messages = if (wasOpen) emptyList() else it.messages,
-                    streaming = if (wasOpen) false else it.streaming,
-                    transcriptLoading = if (wasOpen) false else it.transcriptLoading,
-                    approval = if (wasOpen) null else it.approval,
-                    rewindTargetId = if (wasOpen) null else it.rewindTargetId,
-                    draft = if (wasOpen) "" else it.draft,
-                    error = null,
-                )
-            }
             try {
-                client(origin).deleteSession(origin, owned.id, profile)
-                cache.deleteSession(origin, profile, owned.id)
-                outbox.removeForSession(origin, profile, owned.id)
-                onSessionDeleted?.invoke(origin, profile, owned.id)
-                createdSessions.remove("$origin|$profile|${owned.id}")
-            } catch (t: Throwable) {
-                if (t is CancellationException) throw t
-                val restored = runCatching { client(origin).listSessions(origin, profile, _state.value.showArchived) }
-                    .getOrDefault(previous)
-                runCatching { cache.replaceSessions(origin, profile, restored) }
-                _state.update { if (!it.owns(origin, profile)) it else it.copy(sessions = SessionLists.normalize(restored), error = t.toMonoError()) }
+                val previous = _state.value.sessions
+                val wasOpen = _state.value.shows(origin, profile, owned.id)
+                val wasStreaming = wasOpen && _state.value.streaming
+                if (wasOpen) cancelTurn()
+                _state.update {
+                    if (!it.owns(origin, profile)) it else it.copy(
+                        sessions = it.sessions.filter { row -> row.id != owned.id },
+                        openSessionId = if (wasOpen) null else it.openSessionId,
+                        messages = if (wasOpen) emptyList() else it.messages,
+                        streaming = if (wasOpen) false else it.streaming,
+                        transcriptLoading = if (wasOpen) false else it.transcriptLoading,
+                        approval = if (wasOpen) null else it.approval,
+                        rewindTargetId = if (wasOpen) null else it.rewindTargetId,
+                        draft = if (wasOpen) "" else it.draft,
+                        error = null,
+                    )
+                }
+                try {
+                    if (wasStreaming) {
+                        // Cancelling locally stops listening; the host keeps running the turn and refuses to delete a busy chat.
+                        runCatching { interruptHost(origin, owned.id, profile) }
+                        delay(INTERRUPT_SETTLE_MS)
+                    }
+                    deleteOnce(origin, owned.id, profile)
+                    finishDelete(origin, profile, owned.id)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    val listed = runCatching { client(origin).listSessions(origin, profile, _state.value.showArchived) }.getOrNull()
+                    // A row whose own delete is still on its way must not come back because this one failed.
+                    val others = deletesInFlight.filter { it != key }.toSet()
+                    val restored = (listed ?: previous).filterNot { row -> deleteKey(origin, profile, row.id) in others }
+                    val gone = listed != null && listed.none { it.id == owned.id }
+                    // A lost reply to a delete the host did commit leaves the row absent from the fresh list: finish like a success.
+                    if (gone) runCatching { finishDelete(origin, profile, owned.id) }
+                    runCatching { cache.replaceSessions(origin, profile, restored) }
+                    _state.update {
+                        if (!it.owns(origin, profile)) it
+                        else it.copy(sessions = SessionLists.normalize(restored), error = if (gone) null else t.toMonoError())
+                    }
+                }
+            } finally {
+                deletesInFlight.remove(key)
             }
+        }
+    }
+
+    /** One delete, with a single short wait and retry when the host says the chat is still busy. */
+    private suspend fun deleteOnce(origin: String, id: String, profile: String) {
+        try {
+            client(origin).deleteSession(origin, id, profile)
+        } catch (e: app.hermes.companion.data.remote.DashboardException) {
+            if (e.code != "http_409" || e.rawDetail?.contains("session_busy") != true) throw e
+            delay(BUSY_RETRY_MS)
+            client(origin).deleteSession(origin, id, profile)
         }
     }
 
@@ -1135,9 +1179,15 @@ internal fun finishStream(state: CompanionState, assistantId: String): Companion
         },
     )
 
+/** A query string (request ids, revisions, profile names) is never something to show a person. */
+private fun String.scrubQuery(): String = replace(Regex("""\?(?=[A-Za-z_]+=)\S*"""), "")
+
+private const val INTERRUPT_SETTLE_MS = 400L
+private const val BUSY_RETRY_MS = 1_000L
+
 internal fun Throwable.toMonoError(): String = when (this) {
     // A message already rewritten in plain words carries its own host detail; show only the words.
-    is DashboardException -> if (rawDetail != null) message.orEmpty() else "$code · $message"
+    is DashboardException -> if (rawDetail != null) message.orEmpty() else "$code · ${message.orEmpty().scrubQuery()}"
     else -> message ?: javaClass.simpleName
 }
 

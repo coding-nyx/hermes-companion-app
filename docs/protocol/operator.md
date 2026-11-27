@@ -141,24 +141,37 @@ operation), `expected_revision` and, when the host reports one, `expected_genera
 parameters on DELETE, as body fields on PATCH.
 
 - `exists: false` means the session is already gone: a delete is complete without a write, a
-  rename reports that the chat no longer exists. A `404` on the DELETE itself also counts as
-  deleted.
-- A `409` other than `client_upgrade_required`, `mutation_identity_required` and `session_busy` means
-  the fence went stale: the app re-reads the snapshot and retries once under a new request id.
-  A second conflict stops with "This chat changed on the host. Pull down to refresh, then try
-  again." `session_busy` is never retried.
-- An uncertain outcome (dropped connection, cancellation, `5xx`) is remembered for ten minutes
-  and replayed exactly (same request id, fence and payload), which the host's receipt makes
-  idempotent. A completed or refused operation is forgotten, so a later change gets its own id.
-- A host with no snapshot route (`404`/`405`/`501`) is an older Hermes: the write is sent
-  unfenced, as before.
-- The host's refusals are shown in plain words (different versions, busy, changed, no
-  permission, gone, host unavailable); the raw detail stays on `DashboardException.rawDetail`
-  for diagnostics and is never shown.
+  rename reports that the chat no longer exists. A `404` on a fenced DELETE or PATCH is only
+  "gone" when a fresh snapshot says `exists: false`; otherwise (a row the host cannot restore, an
+  unknown profile) it is an error and the row, its cache and its queued messages stay. Only a host
+  with no fencing at all answers `404` for a session it lacks, and there a `404` still counts as deleted.
+- Only the host's own stale reasons (`revision_conflict`, `stale_generation`, `stale_epoch`, all `409`)
+  mean the fence went stale: the app re-reads the snapshot and retries once under a new request id.
+  A second conflict stops with "This chat changed on the host. Pull down to refresh, then try again."
+  `session_busy`, `unknown_execution`, `runtime_coordination_required` and `admission_conflict` are
+  never retried and have their own plain wording.
+- An uncertain outcome (dropped connection, cancellation, `5xx`) is remembered per session and
+  replayed with the same request id only while the session's live revision and generation still equal
+  the ones it was sent under, and for at most ten minutes from the first failure. Any successful write
+  to the session forgets every remembered request for it, so a later change always gets its own id and
+  is never answered from an old receipt.
+- Only the host's own `404 {"detail":"Not Found"}` (or `405`) on the snapshot route means an older
+  Hermes, and then the write is sent unfenced as before. A proxy page, a snapshot without a numeric
+  `runtime_revision` or an unknown profile is a failure ("Couldn't reach Hermes. Try again."), never an
+  unfenced write.
+- Fence values are sent as plain integers, identically in the query and the body.
+- The host's own `400` sentence (for example "Title too long (80 chars, max 64)") is shown, with control
+  characters removed and its length capped; other refusals read as plain words (different versions, busy,
+  still working, changed, no permission, gone, host unavailable). Error messages never contain the query
+  string, request id or fence; the raw detail stays on `DashboardException.rawDetail` for diagnostics.
+
+Deleting the chat that is open and streaming first asks the host to stop the turn, waits briefly, and
+retries a `session_busy` refusal once after a second (deletes only).
 
 The chat list removes a deleted row first and reloads it from the host only if the write fails, so
-a retried delete does not flash the row back and a row another client already deleted is not
-restored. A new native RPC session can be lazy until its first prompt; the app retains it on
+a retried delete does not flash the row back. A row whose own delete is still in flight is never
+restored by another delete's failure, and a row the fresh list no longer contains (another client
+deleted it, or the reply to our committed delete was lost) is cleaned up like a success. A new native RPC session can be lazy until its first prompt; the app retains it on
 the rail while waiting for the host catalog to include it.
 
 ## Rewind
