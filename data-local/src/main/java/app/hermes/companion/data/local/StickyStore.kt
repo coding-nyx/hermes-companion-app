@@ -10,13 +10,16 @@ import app.hermes.companion.domain.WakePolicy
  */
 class StickyStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("companion.sticky", Context.MODE_PRIVATE)
+    /** A string preference, or null if the key is missing or holds another type (a bad restore or an old build): never a crash. */
+    private fun safeString(key: String): String? = try { prefs.getString(key, null) } catch (_: ClassCastException) { null }
+
     var voicePacingMs: Int
         get() = prefs.getInt("voice_pacing_ms", 900).takeIf { it in setOf(600, 900, 1400) } ?: 900
         set(value) { require(value in setOf(600, 900, 1400)); prefs.edit().putInt("voice_pacing_ms", value).apply() }
 
     /** Explicit phone-wide speech choice. An unset choice takes the rollout default. */
     var speechBackend: String?
-        get() = prefs.getString("speech_backend", null)
+        get() = safeString("speech_backend")
         set(value) { prefs.edit().putString("speech_backend", value).apply() }
 
     /**
@@ -25,7 +28,7 @@ class StickyStore(context: Context) {
      * user picks it, never as a fallback.
      */
     var transcriptionSource: String?
-        get() = prefs.getString("transcription_source", null)
+        get() = safeString("transcription_source")
         set(value) { prefs.edit().putString("transcription_source", value).apply() }
 
     /** Last origin the user *attempted*. Prefer [lastGoodOrigin] for auto-connect. */

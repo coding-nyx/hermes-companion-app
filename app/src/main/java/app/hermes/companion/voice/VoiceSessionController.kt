@@ -165,10 +165,14 @@ class VoiceSessionController(
                     awaitCancellation()
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                if (generation == epoch) fail(if (e is DashboardException)
-                    "The host speech request failed (${e.code}). Check the configured provider on the host."
-                    else e.message ?: "Voice could not start")
+            // Throwable, not Exception: a failure in a child of this call (the utterance loop, a native decode) arrives
+            // here as an Error, and a call job that fails with one on appScope would end the app.
+            catch (e: Throwable) {
+                if (generation == epoch) fail(when {
+                    e is DashboardException -> "The host speech request failed (${e.code}). Check the configured provider on the host."
+                    e is Exception -> e.message ?: "Voice could not start"
+                    else -> e.speechProblem()
+                })
             }
             finally { if (generation == epoch) stopStream() }
         }

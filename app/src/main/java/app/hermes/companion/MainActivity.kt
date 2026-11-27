@@ -321,20 +321,23 @@ class MainActivity : FragmentActivity() {
                         if (target.stillSelected(vm.backendWorkspace.state.value)) action()
                     }
                 }
+                // Each start asks about the speech model first and the microphone second. Ending a call is never blocked.
                 val toggleVoiceStream: () -> Unit = {
                     vm.cancelDictation()
-                    withMicrophonePermission { vm.toggleVoiceStream() }
+                    if (vm.state.value.isVoiceStreamActive || !vm.speechBlocked()) withMicrophonePermission { vm.toggleVoiceStream() }
                 }
                 val dictate: () -> Unit = {
                     if (vm.state.value.isListeningVoice) vm.cancelDictation()
-                    else withMicrophonePermission { vm.beginDictation() }
+                    else if (!vm.speechBlocked()) withMicrophonePermission { vm.beginDictation() }
                 }
 
                 Box(Modifier.fillMaxSize()) {
                 if (backendState.visible) BackendWorkspaceScreen(backendState,vm.backendWorkspace,
                     onExit = { if (state.origin == null) finish() else vm.backendWorkspace.hide() },onHermesTools = vm::openHermesControls,
                     companionState = state,
-                    onStartOrOpenVoice = { withStudioMicrophonePermission { vm.startStudioVoice() } },
+                    onStartOrOpenVoice = {
+                        if (vm.state.value.isVoiceStreamActive || !vm.speechBlocked()) withStudioMicrophonePermission { vm.startStudioVoice() }
+                    },
                     onToggleVoiceMicrophone = vm::toggleVoiceMicrophone,
                     onToggleVoiceSpeaker = vm::toggleVoiceSpeaker,
                     onStopVoiceStream = { vm.stopVoiceStream() },
@@ -342,7 +345,7 @@ class MainActivity : FragmentActivity() {
                     onStopVoicePlayback = vm::stopVoicePlayback,
                     onVoiceClick = {
                         if (vm.state.value.isListeningVoice) vm.cancelDictation()
-                        else withStudioMicrophonePermission { vm.beginStudioDictation() }
+                        else if (!vm.speechBlocked()) withStudioMicrophonePermission { vm.beginStudioDictation() }
                     },
                     onCancelDictation = { vm.cancelDictation() },
                     onReadAloud = vm::readStudioMessageAloud,

@@ -108,7 +108,7 @@ internal class SpeechLabViewModel(app: Application) : AndroidViewModel(app) {
                 if (wavDurationMs(wav) < 300) _state.update { it.copy(notice = "That was too short to keep. Hold record while you speak.") }
                 else store.save(prompt, wav, extraNs, note = "")
             } catch (e: CancellationException) { throw e
-            } catch (e: Exception) { _state.update { it.copy(notice = "Recording failed: ${e.message}") }
+            } catch (e: Throwable) { _state.update { it.copy(notice = "Recording failed: ${e.message ?: e.javaClass.simpleName}") }
             } finally { meter.cancel(); _state.update { it.copy(recordingPromptId = null, level = 0f) }; refresh() }
         }
     }
@@ -127,7 +127,7 @@ internal class SpeechLabViewModel(app: Application) : AndroidViewModel(app) {
                 setModel(id, ModelState.Ready)
             } catch (e: CancellationException) {
                 setModel(id, ModelState.NotInstalled(installer.downloadedBytes(spec))); throw e
-            } catch (e: Exception) { setModel(id, ModelState.Failed(e.message ?: "Download failed")) }
+            } catch (e: Throwable) { setModel(id, ModelState.Failed(e.message ?: "Download failed")) }
         }
     }
 

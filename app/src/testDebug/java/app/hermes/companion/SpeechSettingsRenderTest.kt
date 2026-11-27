@@ -94,36 +94,36 @@ class SpeechSettingsRenderTest {
         // The promise is exact: the voice stays, the words go to Hermes.
         rule.onNodeWithText("Your voice is turned into words on this phone. Only the words are sent to Hermes.").assertIsDisplayed()
         rule.onNodeWithText("Your Hermes host turns speech into text. Realtime voice, if your host offers it, needs Hermes host.").assertIsDisplayed()
-        rule.onNodeWithTag("settings.speech.model.download").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithTag("settings.speech.model.download").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         assertTrue(actions.remove("download"))
         capture("speech-notinstalled-$tag")
 
         // On mobile data it asks first, with both ways out.
         rule.runOnIdle { state = state.copy(speechModel = SpeechModelStatus.ConfirmMobileData) }
-        rule.onNodeWithText("You're on mobile data. Download 661 MB anyway?").assertIsDisplayed()
-        rule.onNodeWithTag("settings.speech.model.mobile.wait").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithText("You're on mobile data. Download 661 MB anyway?").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("settings.speech.model.mobile.wait").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         assertTrue(actions.remove("wait"))
-        rule.onNodeWithTag("settings.speech.model.mobile.download").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithTag("settings.speech.model.mobile.download").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         assertTrue(actions.remove("mobile-download"))
         capture("speech-mobiledata-$tag")
 
         rule.runOnIdle { state = state.copy(speechModel = SpeechModelStatus.Downloading(277_000_000, 661_288_526)) }
-        rule.onNodeWithText("41% of 661 MB").assertIsDisplayed()
-        rule.onNodeWithTag("settings.speech.model.cancel").assertIsDisplayed().performClick()
+        rule.onNodeWithText("41% of 661 MB").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("settings.speech.model.cancel").performScrollTo().assertIsDisplayed().performClick()
         assertTrue(actions.remove("cancel"))
         capture("speech-downloading-$tag")
 
         rule.runOnIdle { state = state.copy(speechModel = SpeechModelStatus.Ready) }
-        rule.onNodeWithTag("settings.speech.model.ready").assertIsDisplayed()
-        rule.onNodeWithText("Used when you talk to Hermes. Your voice stays on your phone; only the words go to Hermes.").assertIsDisplayed()
-        rule.onNodeWithTag("settings.speech.model.remove").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("settings.speech.model.ready").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Used when you talk to Hermes. Your voice stays on your phone; only the words go to Hermes.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("settings.speech.model.remove").performScrollTo().assertIsDisplayed().performClick()
         assertTrue(actions.remove("remove"))
         capture("speech-ready-$tag")
 
         rule.runOnIdle { state = state.copy(speechModel = SpeechModelStatus.Failed("The download was damaged. Try again.")) }
-        rule.onNodeWithTag("settings.speech.model.failed").assertIsDisplayed()
-        rule.onNodeWithText("The download was damaged. Try again.").assertIsDisplayed()
-        rule.onNodeWithTag("settings.speech.model.download").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("settings.speech.model.failed").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("The download was damaged. Try again.").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("settings.speech.model.download").performScrollTo().assertIsDisplayed().performClick()
         assertTrue(actions.remove("download"))
         capture("speech-failed-$tag")
 
@@ -274,6 +274,45 @@ class SpeechSettingsRenderTest {
     @Test fun dictationDialogLight() = dialogStates(dark = false, scale = 1f)
     @Test fun dictationDialogDark() = dialogStates(dark = true, scale = 1f)
     @Test fun dictationDialogLarge() = dialogStates(dark = false, scale = 1.5f)
+
+    private fun downloadedUnderEachChoice(dark: Boolean, scale: Float) {
+        val tag = tag(dark, scale)
+        val promise = "Your voice stays on your phone"
+        state = state.copy(speechModel = SpeechModelStatus.Ready)
+        mountSettings(dark, scale)
+        openSpeech()
+        // On this phone: the model is in use, and only here does the page promise anything about the voice.
+        rule.onNodeWithTag("settings.speech.model.ready").assertIsDisplayed()
+        rule.onNodeWithText("$promise; only the words go to Hermes.", substring = true).assertIsDisplayed()
+        assertEquals(1, rule.onAllNodesWithText(promise, substring = true).fetchSemanticsNodes().size)
+        capture("downloaded-phone-$tag")
+        for ((choice, name) in listOf("host" to "Hermes host", "system" to "Android voice")) {
+            rule.onNodeWithTag("settings.speech.$choice").performScrollTo().performClick()
+            rule.waitForIdle()
+            // Another choice: the model is only sitting there. No promise, a neutral line, and Remove still works.
+            rule.onNodeWithTag("settings.speech.model.ready").performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("Choose On this phone to use it.").assertIsDisplayed()
+            assertEquals("$name must not carry the voice promise", 0, rule.onAllNodesWithText(promise, substring = true).fetchSemanticsNodes().size)
+            rule.onNodeWithTag("settings.speech.model.remove").performScrollTo().assertIsDisplayed()
+            capture("downloaded-$choice-$tag")
+        }
+        // Back to the phone: the line returns with the choice.
+        rule.onNodeWithTag("settings.speech.phone").performScrollTo().performClick()
+        rule.onNodeWithText("$promise; only the words go to Hermes.", substring = true).assertExists()
+    }
+
+    @Test fun downloadedRowLight() = downloadedUnderEachChoice(dark = false, scale = 1f)
+    @Test fun downloadedRowDark() = downloadedUnderEachChoice(dark = true, scale = 1f)
+    @Test fun downloadedRowLarge() = downloadedUnderEachChoice(dark = false, scale = 1.5f)
+
+    @Test fun theWakeWordNoteIsOnTheSpeechPageAndNamesTheRealSwitch() {
+        mountSettings(dark = false, scale = 1f)
+        openSpeech()
+        rule.onNodeWithTag("settings.speech.wakeword").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("settings.speech.wakeword").assertTextContains("Keep awake during voice", substring = true)
+        rule.onNodeWithTag("settings.speech.wakeword").assertTextContains("may use a network service", substring = true)
+        capture("wakeword-note")
+    }
 
     @Test fun aHostWithoutRecognitionOnlyWarnsWhenTheHostIsTheSource() {
         // The host's flag needs its own speech-to-text, which a phone that listens never uses.

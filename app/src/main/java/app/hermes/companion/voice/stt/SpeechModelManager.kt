@@ -49,7 +49,7 @@ class SpeechModelManager internal constructor(
 ) : TranscriberProvider {
     /** [memoryOk]: room to load the model right now. [isMetered]: the active network charges for data. */
     constructor(root: File, scope: CoroutineScope, memoryOk: () -> Boolean, isMetered: () -> Boolean) :
-        this(root, scope, SpeechModels.parakeet, memoryOk = memoryOk, supported = SpeechSupport.arm64(), isMetered = isMetered)
+        this(root, scope, SpeechModels.parakeet, memoryOk = memoryOk, supported = SpeechSupport.supported, isMetered = isMetered)
 
     private val _status = MutableStateFlow<SpeechModelStatus>(
         if (installer.isReady(spec)) SpeechModelStatus.Ready else SpeechModelStatus.NotInstalled)
@@ -83,7 +83,8 @@ class SpeechModelManager internal constructor(
             } catch (e: CancellationException) {
                 if (current()) _status.value = SpeechModelStatus.NotInstalled
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable, not Exception: running out of memory or a native error must be a failed download, not a crash.
                 // State first: whatever happens while logging, the user must see that the download failed.
                 if (current()) _status.value = SpeechModelStatus.Failed(plainFailure(e))
                 runCatching { android.util.Log.w("SpeechModel", "Download failed: ${e.javaClass.simpleName}") }
@@ -109,7 +110,9 @@ class SpeechModelManager internal constructor(
         _status.value = SpeechModelStatus.NotInstalled
         job = scope.launch(Dispatchers.IO) {
             previous?.cancelAndJoin()
-            installer.remove(spec)
+            // Nothing here may escape: a failed delete leaves files behind, and the next download overwrites them.
+            try { installer.remove(spec) }
+            catch (e: Throwable) { runCatching { android.util.Log.w("SpeechModel", "Remove failed: ${e.javaClass.simpleName}") } }
         }
     }
 
@@ -135,7 +138,7 @@ class SpeechModelManager internal constructor(
     }
 
     internal companion object {
-        fun plainFailure(e: Exception): String = when {
+        fun plainFailure(e: Throwable): String = when {
             e is NotEnoughStorageException || e.isNoSpaceChain() ->
                 "Not enough storage. The speech model needs about 700 MB free."
             e is DamagedDownloadException -> "The download was damaged. Try again."
@@ -145,7 +148,7 @@ class SpeechModelManager internal constructor(
             else -> "Couldn't set up the speech model. Try again."
         }
 
-        private fun Exception.isNoSpaceChain() = generateSequence<Throwable>(this) { it.cause }.any {
+        private fun Throwable.isNoSpaceChain() = generateSequence<Throwable>(this) { it.cause }.any {
             it.message?.let { m -> "ENOSPC" in m || "No space left" in m } == true
         }
     }

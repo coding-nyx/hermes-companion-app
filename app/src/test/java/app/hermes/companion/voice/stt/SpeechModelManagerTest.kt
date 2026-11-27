@@ -220,6 +220,26 @@ class SpeechModelManagerTest {
         assertEquals(2, loads.get())
     }
 
+    @Test fun anErrorWhileDownloadingIsAFailedDownloadNotACrash() = runBlocking<Unit> {
+        // OutOfMemoryError and friends are Errors, not Exceptions. The scope here has no handler, like appScope before.
+        val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            for (error in listOf<Throwable>(OutOfMemoryError("map failed"), UnsatisfiedLinkError("x"), java.io.IOError(RuntimeException("disk")))) {
+                val failing = object : ModelInstaller(root) {
+                    override suspend fun install(spec: SpeechModelSpec, onProgress: (done: Long, total: Long, step: String) -> Unit) { throw error }
+                }
+                val m = SpeechModelManager(root, scope, spec, failing, load = { _, _ -> error("not used") })
+                m.download()
+                val failed = withTimeout(10_000) { m.status.first { it is SpeechModelStatus.Failed } } as SpeechModelStatus.Failed
+                assertEquals(error.toString(), "Couldn't set up the speech model. Try again.", failed.message)
+                kotlinx.coroutines.delay(200)
+                assertTrue("$error reached the uncaught handler: ${uncaught.toList()}", uncaught.isEmpty())
+            }
+        } finally { Thread.setDefaultUncaughtExceptionHandler(previous) }
+    }
+
     @Test fun downloadSizeIsShownInDecimalMegabytesLikeAndroidDoes() {
         assertEquals("661 MB", ModelInstaller.mb(SpeechModels.parakeet.totalBytes))
     }

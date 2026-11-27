@@ -24,7 +24,7 @@ internal class NotEnoughStorageException(message: String) : IOException(message)
  * then renamed into place. A `.ready` marker is written last, so a half-installed model is
  * never loaded. Safe to call again after a crash or a lost connection.
  */
-internal class ModelInstaller(private val root: File) {
+internal open class ModelInstaller(private val root: File) {
     fun directory(spec: SpeechModelSpec) = File(root, "${spec.id}/${spec.revision}")
     fun isReady(spec: SpeechModelSpec) = File(directory(spec), READY).isFile &&
         spec.files.all { File(directory(spec), it.name).length() == it.bytes }
@@ -35,7 +35,7 @@ internal class ModelInstaller(private val root: File) {
         File(dir, file.name).takeIf { it.isFile }?.length() ?: File(dir, file.name + PART).length()
     }
 
-    suspend fun install(spec: SpeechModelSpec, onProgress: (done: Long, total: Long, step: String) -> Unit) =
+    open suspend fun install(spec: SpeechModelSpec, onProgress: (done: Long, total: Long, step: String) -> Unit) =
         withContext(Dispatchers.IO) {
             val dir = directory(spec).apply { mkdirs() }
             val needed = spec.totalBytes - downloadedBytes(spec)

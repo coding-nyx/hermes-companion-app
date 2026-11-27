@@ -57,7 +57,8 @@ class CompanionApp : Application() {
     lateinit var deviceNode: DeviceNodeCoordinator
         private set
 
-    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // The guard is a backstop: an unexpected failure in background work is logged, not fatal. See AppCoroutineGuard.
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + AppCoroutineGuard)
 
     /**
      * Per-process secret stamped on PendingIntents this app creates (wake notification,

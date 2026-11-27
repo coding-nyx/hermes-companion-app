@@ -17,6 +17,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -25,8 +26,16 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class DictationInputsTest {
+    // Like viewModelScope: a SupervisorJob and no CoroutineExceptionHandler, so anything that escapes reaches the
+    // thread's uncaught-exception handler, which on a phone ends the app.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    @After fun tearDown() { scope.cancel() }
+    private val uncaught = CopyOnWriteArrayList<Throwable>()
+    private var previousHandler: Thread.UncaughtExceptionHandler? = null
+    @Before fun captureUncaught() {
+        previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> uncaught += e }
+    }
+    @After fun tearDown() { scope.cancel(); Thread.setDefaultUncaughtExceptionHandler(previousHandler) }
 
     /** A host that fails the test the moment anything reaches it. */
     private val forbiddenHost = object : SpeechTransport {
@@ -221,5 +230,63 @@ class DictationInputsTest {
         val factory = factory(Provider(Model()), host = { error("no host") }, android = { android })
         assertSame(android, factory.create(SpeechBackend.SYSTEM, TranscriptionSource.PHONE))
         assertSame(android, factory.create(SpeechBackend.SYSTEM, TranscriptionSource.HOST))
+    }
+
+    // ---- a failed model load must never reach the uncaught-exception handler (that is a crash on a phone) ----------
+
+    private fun failures() = listOf<Pair<String, Throwable>>(
+        "low memory" to SpeechUnavailableException(SpeechSupport.LOW_MEMORY),
+        "damaged model" to SpeechUnavailableException(SpeechSupport.DAMAGED),
+        "missing native library" to UnsatisfiedLinkError("dlopen failed: libsherpa-onnx-jni.so"),
+        "no class" to NoClassDefFoundError("com/k2fsa/sherpa/onnx/OfflineRecognizer"),
+        "out of memory" to OutOfMemoryError("Failed to allocate 700 MB"),
+        "io error" to java.io.IOException("/data/user/0/x/encoder.onnx: read failed"),
+    )
+
+    @Test fun aFailedLoadIsReportedInWordsAndNeverCrashesTheApp() = runBlocking<Unit> {
+        val expected = mapOf("low memory" to SpeechSupport.LOW_MEMORY, "damaged model" to SpeechSupport.DAMAGED,
+            "missing native library" to SpeechSupport.UNSUPPORTED, "no class" to SpeechSupport.UNSUPPORTED,
+            "out of memory" to SpeechSupport.BROKEN, "io error" to SpeechSupport.BROKEN)
+        for ((name, error) in failures()) {
+            val e = Events()
+            run(phoneInput(Capture(), Provider(Model(), error)), e)
+            withTimeout(5000) { e.done.await() }
+            assertEquals(name, listOf(expected.getValue(name)), e.errors.toList())
+            // The parent coroutine finishes a moment after onError; give any escaped exception time to surface.
+            kotlinx.coroutines.delay(300)
+            assertTrue("$name reached the uncaught-exception handler: ${uncaught.toList()}", uncaught.isEmpty())
+        }
+    }
+
+    @Test fun aFailedLoadThroughTheRealFactoryNeverCrashesTheAppEither() = runBlocking<Unit> {
+        for ((name, error) in failures()) {
+            val input = factory(Provider(Model(), error), host = { error("no host") }).create(SpeechBackend.HOST, TranscriptionSource.PHONE)
+            val e = Events()
+            run(input, e)
+            withTimeout(5000) { e.done.await() }
+            kotlinx.coroutines.delay(300)
+            assertEquals(name, 1, e.errors.size)
+            assertTrue("$name reached the uncaught-exception handler: ${uncaught.toList()}", uncaught.isEmpty())
+        }
+    }
+
+    @Test fun aLoadThatFailsWhileTheOtherPersonIsStillSpeakingIsReportedWhenTheyStop() = runBlocking<Unit> {
+        // The load fails at once, long before recording ends. The failure must wait for the recording, not crash.
+        val capture = object : SpeechCapture {
+            val release = CompletableDeferred<Unit>()
+            override suspend fun record(onReady: () -> Unit, onActivity: () -> Unit): ByteArray? { onReady(); release.await(); return ByteArray(32_000) }
+            override fun cancel() = Unit
+        }
+        val e = Events()
+        run(TranscribingSpeechInput(scope, capture, open = { throw UnsatisfiedLinkError("libsherpa-onnx-jni.so") },
+            dispatcher = Dispatchers.Default, loader = Dispatchers.Default), e)
+        kotlinx.coroutines.delay(300)
+        assertTrue("an early failure must not escape while recording continues: ${uncaught.toList()}", uncaught.isEmpty())
+        assertTrue(e.errors.isEmpty())
+        capture.release.complete(Unit)
+        withTimeout(5000) { e.done.await() }
+        kotlinx.coroutines.delay(300)
+        assertEquals(listOf(SpeechSupport.UNSUPPORTED), e.errors.toList())
+        assertTrue(uncaught.toList().toString(), uncaught.isEmpty())
     }
 }

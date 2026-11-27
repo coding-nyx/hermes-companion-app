@@ -6,12 +6,47 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpeechSupportTest {
-    @Test fun onlySixtyFourBitArmPhonesAreSupported() {
-        assertTrue(SpeechSupport.arm64(arrayOf("arm64-v8a", "armeabi-v7a", "armeabi")))
-        assertTrue(SpeechSupport.arm64(arrayOf("arm64-v8a")))
-        assertFalse(SpeechSupport.arm64(arrayOf("x86_64", "x86")))
-        assertFalse(SpeechSupport.arm64(arrayOf("armeabi-v7a", "armeabi")))
-        assertFalse(SpeechSupport.arm64(emptyArray()))
+    private fun check(vararg abis: String, probe: () -> Boolean = { true }) = OnDeviceCheck(arrayOf(*abis), probe).supported
+
+    @Test fun anArmProcessWhoseLibraryLoadsIsSupported() {
+        assertTrue(check("arm64-v8a", "armeabi-v7a", "armeabi"))
+        assertTrue(check("arm64-v8a"))
+    }
+
+    @Test fun anX86PhoneThatTranslatesArmAppsIsNotSupportedBecauseThisProcessRunsAsX86() {
+        // SUPPORTED_ABIS lists arm64-v8a second on such a device, so "any ABI is arm64" would wrongly say yes.
+        var probed = false
+        assertFalse(OnDeviceCheck(arrayOf("x86_64", "arm64-v8a", "x86", "armeabi-v7a")) { probed = true; true }.supported)
+        assertFalse("the library is never loaded when the ABI already rules the phone out", probed)
+        assertFalse(check("x86_64", "x86"))
+        assertFalse(check("armeabi-v7a", "armeabi"))
+        assertFalse(check())
+    }
+
+    @Test fun aLibraryThatCannotLoadMeansNotSupportedNeverACrash() {
+        assertFalse(check("arm64-v8a") { false })
+        // The probe fails with Errors, not Exceptions: runCatching must catch Throwable.
+        for (error in listOf<Throwable>(UnsatisfiedLinkError("dlopen failed"), NoClassDefFoundError("x"), OutOfMemoryError("map failed"), RuntimeException("x"))) {
+            assertFalse(error.toString(), check("arm64-v8a") { throw error })
+        }
+    }
+
+    @Test fun theAnswerIsComputedOnceAndRemembered() {
+        var probes = 0
+        val c = OnDeviceCheck(arrayOf("arm64-v8a")) { probes++; true }
+        assertEquals(0, probes)
+        assertTrue(c.supported); assertTrue(c.supported); assertTrue(c.supported)
+        assertEquals("one-time probe", 1, probes)
+        var failures = 0
+        val bad = OnDeviceCheck(arrayOf("arm64-v8a")) { failures++; throw UnsatisfiedLinkError() }
+        assertFalse(bad.supported); assertFalse(bad.supported)
+        assertEquals(1, failures)
+    }
+
+    @Test fun theWakeWordNoteNamesTheSwitchAndSaysItIsSeparate() {
+        val note = SpeechSupport.WAKE_WORD_NOTE
+        assertTrue(note, note.contains("Keep awake during voice") && note.contains("Android's own recogniser"))
+        assertTrue(note, note.contains("may use a network service") && note.contains("separate from this setting"))
     }
 
     @Test fun loadingNeedsAGigabyteAndAHalfFreeAndAnUnstrainedPhone() {
