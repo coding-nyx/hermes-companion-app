@@ -78,14 +78,49 @@ class TranscriptionSettingsTest {
         assertEquals(TranscriptionSource.PHONE, startupState().transcriptionSource)
     }
 
-    @Test fun voiceNeedsTheModelOnlyWhenThePhoneListensAndTheModelIsNotReady() {
+    @Test fun voiceNeedsTheModelOnlyWhenThePhoneListensAndItCanRunTheModelAndItIsNotReady() {
         val phone = CompanionState(speechBackend = SpeechBackend.HOST, transcriptionSource = TranscriptionSource.PHONE)
         assertTrue(phone.copy(speechModel = SpeechModelStatus.NotInstalled).needsSpeechModel)
         assertTrue(phone.copy(speechModel = SpeechModelStatus.Downloading(10, 100)).needsSpeechModel)
+        assertTrue(phone.copy(speechModel = SpeechModelStatus.ConfirmMobileData).needsSpeechModel)
         assertTrue(phone.copy(speechModel = SpeechModelStatus.Failed("x")).needsSpeechModel)
         assertFalse(phone.copy(speechModel = SpeechModelStatus.Ready).needsSpeechModel)
         // The host and Android voice never need the phone's model.
         assertFalse(phone.copy(transcriptionSource = TranscriptionSource.HOST).needsSpeechModel)
         assertFalse(phone.copy(speechBackend = SpeechBackend.SYSTEM).needsSpeechModel)
+    }
+
+    @Test fun aPhoneThatCannotRunTheModelNeverAsksForADownloadAndNeverSwitchesToTheHost() {
+        val phone = CompanionState(speechBackend = SpeechBackend.HOST, transcriptionSource = TranscriptionSource.PHONE, onDeviceSpeechSupported = false)
+        assertFalse("no 661 MB prompt on a phone that cannot use it", phone.needsSpeechModel)
+        assertTrue(phone.speechUnsupported)
+        assertEquals("the stored choice is not silently changed", SpeechChoice.PHONE, phone.speechChoice)
+        assertFalse(phone.copy(transcriptionSource = TranscriptionSource.HOST).speechUnsupported)
+        assertFalse(phone.copy(speechBackend = SpeechBackend.SYSTEM).speechUnsupported)
+        assertFalse(CompanionState(onDeviceSpeechSupported = true).speechUnsupported)
+    }
+
+    @Test fun dictationAndCallsAreBlockedExactlyWhenThePhoneListensAndCannotYet() {
+        val phone = CompanionState(speechBackend = SpeechBackend.HOST, transcriptionSource = TranscriptionSource.PHONE)
+        assertEquals(SpeechBlocker.NEEDS_MODEL, phone.copy(speechModel = SpeechModelStatus.NotInstalled).speechBlocker())
+        assertEquals(SpeechBlocker.NEEDS_MODEL, phone.copy(speechModel = SpeechModelStatus.Downloading(1, 2)).speechBlocker())
+        assertNull(phone.copy(speechModel = SpeechModelStatus.Ready).speechBlocker())
+        assertEquals(SpeechBlocker.UNSUPPORTED, phone.copy(onDeviceSpeechSupported = false).speechBlocker())
+        // Choosing the host or Android voice is never blocked by the phone's model, supported or not.
+        assertNull(phone.copy(transcriptionSource = TranscriptionSource.HOST, onDeviceSpeechSupported = false).speechBlocker())
+        assertNull(phone.copy(speechBackend = SpeechBackend.SYSTEM, onDeviceSpeechSupported = false).speechBlocker())
+    }
+
+    @Test fun thePromptStaysThroughADownloadAndClosesItselfOnceTheModelIsReady() {
+        var s = CompanionState(speechModelPrompt = true)
+        for (status in listOf(SpeechModelStatus.ConfirmMobileData, SpeechModelStatus.Downloading(1, 2), SpeechModelStatus.Failed("x"), SpeechModelStatus.NotInstalled)) {
+            s = s.withSpeechModelStatus(status)
+            assertTrue("still asking while $status", s.speechModelPrompt)
+        }
+        s = s.withSpeechModelStatus(SpeechModelStatus.Ready)
+        assertFalse(s.speechModelPrompt)
+        assertEquals(SpeechModelStatus.Ready, s.speechModel)
+        // A prompt that was not showing never starts showing because a download finished.
+        assertFalse(CompanionState().withSpeechModelStatus(SpeechModelStatus.Downloading(1, 2)).speechModelPrompt)
     }
 }

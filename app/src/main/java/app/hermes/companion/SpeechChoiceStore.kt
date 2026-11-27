@@ -27,3 +27,18 @@ internal fun StickyStore.saveSpeech(choice: SpeechChoice) {
     speechBackend = choice.backend.name
     if (choice != SpeechChoice.SYSTEM) transcriptionSource = choice.source.name
 }
+
+/** Why voice or dictation cannot start yet, if it cannot. Null means go ahead. */
+internal enum class SpeechBlocker { UNSUPPORTED, NEEDS_MODEL }
+
+internal fun CompanionState.speechBlocker(): SpeechBlocker? = when {
+    speechUnsupported -> SpeechBlocker.UNSUPPORTED
+    needsSpeechModel -> SpeechBlocker.NEEDS_MODEL
+    else -> null
+}
+
+/** Takes in the model's latest status. Once it is downloaded, the prompt that asked for it has done its job. */
+internal fun CompanionState.withSpeechModelStatus(status: app.hermes.companion.voice.stt.SpeechModelStatus) = copy(
+    speechModel = status,
+    speechModelPrompt = speechModelPrompt && status != app.hermes.companion.voice.stt.SpeechModelStatus.Ready,
+)

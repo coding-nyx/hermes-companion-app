@@ -214,6 +214,10 @@ data class CompanionState(
     val transcriptionSource: app.hermes.companion.model.TranscriptionSource = app.hermes.companion.model.TranscriptionSource.PHONE,
     /** Download state of the on-device speech model, mirrored from the app-owned manager. */
     val speechModel: app.hermes.companion.voice.stt.SpeechModelStatus = app.hermes.companion.voice.stt.SpeechModelStatus.NotInstalled,
+    /** False on a phone whose CPU the speech libraries are not built for (not 64-bit ARM). */
+    val onDeviceSpeechSupported: Boolean = true,
+    /** Something needs the speech model right now (dictation, a call started from outside): ask to download it. */
+    val speechModelPrompt: Boolean = false,
     val readAloudMessageId: String? = null,
     val readAloudPendingMessageId: String? = null,
     /** Operator-visible explanation when reading a message ends the live call. */
@@ -260,9 +264,13 @@ data class CompanionState(
     /** The speech choice shown in Settings: on this phone, the Hermes host, or Android voice. */
     val speechChoice: app.hermes.companion.model.SpeechChoice
         get() = app.hermes.companion.model.SpeechChoice.of(speechBackend, transcriptionSource)
-    /** Voice would listen on this phone but the model is not installed, so a call cannot start. */
+    /** Voice would listen on this phone but the model is not downloaded yet, so it cannot start. */
     val needsSpeechModel: Boolean
-        get() = speechChoice == app.hermes.companion.model.SpeechChoice.PHONE && speechModel != app.hermes.companion.voice.stt.SpeechModelStatus.Ready
+        get() = speechChoice == app.hermes.companion.model.SpeechChoice.PHONE && onDeviceSpeechSupported &&
+            speechModel != app.hermes.companion.voice.stt.SpeechModelStatus.Ready
+    /** The phone is the chosen listener but cannot run the model. Nothing falls back to the host. */
+    val speechUnsupported: Boolean
+        get() = speechChoice == app.hermes.companion.model.SpeechChoice.PHONE && !onDeviceSpeechSupported
 
     val isVoiceStreamActive: Boolean
         get() = voiceStreamState != VoiceStreamState.IDLE

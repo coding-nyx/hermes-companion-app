@@ -20,6 +20,7 @@ import app.hermes.companion.design.*
 import app.hermes.companion.device.BatteryBackgroundPolicy
 import app.hermes.companion.model.SpeechChoice
 import app.hermes.companion.voice.stt.SpeechModelStatus
+import app.hermes.companion.voice.stt.SpeechSupport
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,9 +31,7 @@ fun SettingsBottomSheet(
     onOpenModelPicker: () -> Unit,
     onTab: (MainTab) -> Unit,
     onSpeechChoice: (app.hermes.companion.model.SpeechChoice) -> Unit = {},
-    onDownloadSpeechModel: () -> Unit = {},
-    onCancelSpeechModelDownload: () -> Unit = {},
-    onRemoveSpeechModel: () -> Unit = {},
+    speechModel: SpeechModelActions = SpeechModelActions.None,
     onRefreshVoiceSettings: () -> Unit = {},
     onSaveVoiceSettings: (Map<String, String>) -> Unit = {},
     onVoicePacing: (Int) -> Unit = {},
@@ -110,14 +109,16 @@ fun SettingsBottomSheet(
                 "Speech" -> {
                     GroupedSection("Who understands you") {
                         SpeechChoice.entries.forEach { choice ->
-                            PreferenceRow(speechChoiceTitle(choice), speechChoiceSummary(choice),
-                                selected = state.speechChoice == choice,
+                            // On a phone the speech libraries aren't built for, "On this phone" is shown but cannot be chosen.
+                            val available = choice != SpeechChoice.PHONE || state.onDeviceSpeechSupported
+                            PreferenceRow(speechChoiceTitle(choice), speechChoiceSummary(choice, available),
+                                selected = state.speechChoice == choice, enabled = available,
                                 value = if (state.speechChoice == choice) "Selected" else null,
                                 onClick = { onSpeechChoice(choice) }, modifier = Modifier.testTag("settings.speech.${choice.name.lowercase()}"))
                         }
                     }
-                    if (state.speechChoice == SpeechChoice.PHONE || state.speechModel != SpeechModelStatus.NotInstalled)
-                        SpeechModelSection(state.speechModel, onDownloadSpeechModel, onCancelSpeechModelDownload, onRemoveSpeechModel)
+                    if (state.onDeviceSpeechSupported && (state.speechChoice == SpeechChoice.PHONE || state.speechModel != SpeechModelStatus.NotInstalled))
+                        SpeechModelSection(state.speechModel, speechModel)
                     VoiceSettingsControls(state, onRefreshVoiceSettings, onSaveVoiceSettings, onVoicePacing, onLoadVoiceOptions)
                     GroupedSection("Voice behavior") {
                         PreferenceRow("Spoken replies", "Complete conversational answers; code and formatting stay in chat")
@@ -228,7 +229,11 @@ fun SettingsBottomSheet(
 
 /** What the Speech row says under its title. */
 internal fun speechSummary(state: CompanionState): String = when (state.speechChoice) {
-    SpeechChoice.PHONE -> if (state.speechModel == SpeechModelStatus.Ready) "On this phone" else "On this phone · not downloaded"
+    SpeechChoice.PHONE -> when {
+        !state.onDeviceSpeechSupported -> "On this phone · not available"
+        state.speechModel == SpeechModelStatus.Ready -> "On this phone"
+        else -> "On this phone · not downloaded"
+    }
     SpeechChoice.HOST -> "Hermes host"
     SpeechChoice.SYSTEM -> "Android voice"
 }
@@ -239,8 +244,9 @@ internal fun speechChoiceTitle(choice: SpeechChoice) = when (choice) {
     SpeechChoice.SYSTEM -> "Android voice"
 }
 
-internal fun speechChoiceSummary(choice: SpeechChoice) = when (choice) {
-    SpeechChoice.PHONE -> "Understands you on this phone. Nothing you say leaves it."
-    SpeechChoice.HOST -> "Your Hermes host turns speech into text."
+internal fun speechChoiceSummary(choice: SpeechChoice, available: Boolean = true) = when (choice) {
+    SpeechChoice.PHONE -> if (available) "Your voice is turned into words on this phone. Only the words are sent to Hermes."
+        else SpeechSupport.UNSUPPORTED_HERE
+    SpeechChoice.HOST -> "Your Hermes host turns speech into text. Realtime voice, if your host offers it, needs Hermes host."
     SpeechChoice.SYSTEM -> "Android's built-in speech. You take turns speaking."
 }
