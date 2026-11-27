@@ -95,10 +95,23 @@ Settings › Speech.
 - **Mobile data.** If the active network is metered, the download first asks "You're on mobile data. Download
   661 MB anyway?" with Download and Wait for Wi-Fi. Nothing is requested until the person answers.
 - **Phones the libraries are not built for.** The APK is universal, but the speech libraries are packaged for
-  64-bit ARM only. On any other CPU, Settings shows "On this phone" disabled with "On-device speech needs a 64-bit
-  ARM phone. Choose Hermes host or Android voice.", the download is not offered, and a call or dictation says the
-  same. The stored choice is not changed and nothing falls back to the host. A missing native library at run time
-  (`UnsatisfiedLinkError`, `NoClassDefFoundError`) is caught and reported the same way; it never ends the app.
+  64-bit ARM only, so support is decided from the process, once, and remembered: the *primary* ABI
+  (`Build.SUPPORTED_ABIS[0]`) must be `arm64-v8a` (an x86_64 phone or emulator that translates ARM apps lists
+  `arm64-v8a` second and runs this process as x86_64, so it does not count) **and** loading the sherpa-onnx JNI library
+  must succeed (the probe catches `Throwable`). Anything else: Settings shows "On this phone" disabled with
+  "On-device speech needs a 64-bit ARM phone. Choose Hermes host or Android voice.", the download is not offered, and a
+  call or dictation says the same. The stored choice is not changed and nothing falls back to the host. A missing
+  native library at run time (`UnsatisfiedLinkError`, `NoClassDefFoundError`) is caught and reported the same way; it
+  never ends the app.
+- **Nothing here may crash the app.** Loading the model, downloading it and decoding all run in coroutines, and a
+  coroutine that fails with nothing to catch it reaches the thread's uncaught-exception handler, which ends the app.
+  Every such path catches `Throwable` (after `CancellationException`) and turns it into a notice. A load that runs
+  beside recording never fails its parent: it returns what happened, and the failure is raised where it can be
+  reported. `appScope` and the ViewModel's speech scope also carry a `CoroutineExceptionHandler` that logs, as a
+  backstop for anything unexpected. Preference reads that find another type (a bad restore) fall back to the default,
+  which for the source is the phone.
+- **Permission order.** Voice and dictation ask about the speech model first and the microphone second, so nobody is
+  asked for a microphone they cannot use yet.
 - **Starting a call** opens the transcriber before the microphone or audio focus: the model is checked against
   its pinned SHA-256 (once, then remembered against each file's size and modification time; a changed file is
   deleted and the download offered again), then loaded on its own thread (a few seconds, "Getting speech ready…",
@@ -124,8 +137,9 @@ Settings › Speech.
   called, and Realtime voice (which streams the microphone) is not used. What the host receives is the *words*,
   as the message text, exactly as if they had been typed, and it synthesises the reply from the reply text. The
   copy says this precisely ("Your voice stays on your phone; only the words go to Hermes."). Two things are
-  outside this setting: Android voice, which uses Android's own recogniser, and the optional wake-word listener,
-  which uses Android's recogniser too.
+  outside this setting: Android voice, which uses Android's own recogniser, and the always-listening wake-word
+  detector (the "Keep awake during voice" switch on the Device tab), which uses Android's own recogniser and may use a
+  network service. The Speech page says so in one line.
 
 Speech detection (`ContinuousUtteranceDetector`):
 
