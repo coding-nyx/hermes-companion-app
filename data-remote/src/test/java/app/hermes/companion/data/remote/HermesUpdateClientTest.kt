@@ -256,6 +256,18 @@ class HermesUpdateClientTest {
         assertEquals("", odd.text)
     }
 
+    @Test fun onlyReasonThenMessageOrTextAreReadAsTheUserActionsWords() {
+        fun text(body: String) = progress("""{"receipt":{"outcome":"partial","action_id":"p1","user_action":$body}}""").receipt!!.userAction!!.text
+        assertEquals("From reason.", text("""{"step":"local_changes","reason":"From reason.","message":"From message."}"""))
+        assertEquals("From message.", text("""{"step":"x","message":"From message.","text":"From text."}"""))
+        assertEquals("From text.", text("""{"step":"x","text":"From text."}"""))
+        // These used to be read and no longer are: the real host sends reason, so anything else is not trusted as wording.
+        listOf("instruction", "instructions", "description", "detail", "summary").forEach {
+            assertEquals(it, "", text("""{"step":"local_changes","$it":"Some words."}"""))
+        }
+        assertEquals("a step name is a label, not wording", "", text("""{"step":"local_changes"}"""))
+    }
+
     @Test fun aReceiptOfAnotherRunOrWithNoIdIsReturnedAsIsForTheCallerToJudge() {
         // The host falls back to the latest receipt of ANY run; the parser must not hide or relabel it.
         assertNull(progress("""{"running":true,"receipt":{"outcome":"success","action_id":null,"post_version":"0.22.0"}}""").receipt?.actionId)

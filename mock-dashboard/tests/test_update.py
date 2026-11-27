@@ -210,14 +210,39 @@ class UpdateMockTests(unittest.TestCase):
         _, st = self.call("GET", "/api/actions/hermes-update/status?lines=1")
         self.assertEqual(1, len(st["lines"]))
 
-    def test_a_partial_update_carries_followups_and_a_user_action(self):
+    def test_a_partial_update_exits_with_1_and_carries_followups_and_the_autostash_notice_as_one_user_action_object(self):
         self.mode("partial")
         self.start()
-        r = self.wait_finished()["receipt"]
+        done = self.wait_finished()
+        r = done["receipt"]
         self.assertEqual("partial", r["outcome"])
+        self.assertEqual(1, done["exit_code"])  # a partial run exits with 1, like the CLI
         self.assertEqual(["restart-gateway", "plugins"], [f["step"] for f in r["followups"]])
-        self.assertTrue(all(f["reason"] for f in r["followups"]))
-        self.assertTrue(r["user_action"]["command"])
+        for f in r["followups"]:
+            self.assertEqual({"step", "reason"}, set(f))
+            self.assertTrue(f["reason"])
+        ua = r["user_action"]
+        self.assertIsInstance(ua, dict)
+        self.assertEqual({"step", "reason"}, set(ua))
+        self.assertEqual("local_changes", ua["step"])
+        self.assertLessEqual(len(ua["reason"]), 500)
+        self.assertEqual(ua["reason"], " ".join(ua["reason"].split()))  # whitespace-collapsed
+        self.assertIn("did NOT restore them", ua["reason"])
+        self.assertRegex(ua["reason"], r"Review with: git stash show --stat [0-9a-f]{40} Re-apply with: git stash show -p [0-9a-f]{40} \| git apply --3way$")
+
+    def test_user_action_is_null_when_nothing_is_owed(self):
+        for mode in ("available", "apply_fail", "interrupted"):
+            self.mode(mode)
+            self.start()
+            self.assertIsNone(self.wait_finished()["receipt"]["user_action"], mode)
+
+    def test_success_exits_with_0_and_failures_carry_no_exit_code(self):
+        self.mode("available")
+        self.start()
+        self.assertEqual(0, self.wait_finished()["exit_code"])
+        self.mode("apply_fail")
+        self.start()
+        self.assertIsNone(self.wait_finished()["exit_code"])
 
     def test_a_failed_update_has_a_failed_receipt_a_marker_and_no_exit_code(self):
         self.mode("apply_fail")
@@ -234,7 +259,8 @@ class UpdateMockTests(unittest.TestCase):
         self.start()
         r = self.wait_finished()["receipt"]
         self.assertEqual("refused", r["outcome"])
-        self.assertTrue(r["user_action"]["message"])
+        self.assertEqual({"step", "reason"}, set(r["user_action"]))
+        self.assertTrue(r["user_action"]["reason"])
         self.mode("interrupted")
         self.start()
         self.assertEqual("interrupted", self.wait_finished()["receipt"]["outcome"])
