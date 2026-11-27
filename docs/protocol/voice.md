@@ -68,36 +68,64 @@ speech into text is a second, separate setting, `TranscriptionSource`, stored as
 | Settings › Speech | Backend | Source | Audio of the caller goes to |
 | --- | --- | --- | --- |
 | On this phone (default) | `HOST` | `PHONE` | nowhere: it is transcribed on the phone |
-| Hermes host | `HOST` | `HOST` | `POST /api/audio/transcribe` on the host |
+| Hermes host | `HOST` | `HOST` | `POST /api/audio/transcribe` on the host; Realtime voice, if the host offers it |
 | Android voice | `SYSTEM` | ignored | Android's own recogniser |
 
 A missing, unknown or old stored source reads as `PHONE`. Installs that predate on-device speech stored
 only `speech_backend`, so they move to the phone without a stored value of their own; the persisted backend
 values and their meaning are unchanged. The host is used only when the user chose it, never as a fallback.
 
+The choice applies to **every** way of talking to Hermes: voice calls (including those started from the wake
+word or a notification), the microphone in the composer, and Studio dictation. Dictation follows the same
+rules as a call: with the phone as the source it records, loads the model while the person speaks,
+transcribes when recording stops, and releases the model. It never builds a host connection, so it works with
+no host connected.
+
+**Realtime voice** streams the microphone to the host over WebRTC, so it is available only with Hermes host as
+the source. When the phone is the source the call always uses the chained path (the phone transcribes, the host
+writes and speaks the reply), even if the host advertises realtime. The Speech page says so under Hermes host:
+"Realtime voice, if your host offers it, needs Hermes host."
+
 On the phone, each endpointed utterance (the same 16 kHz mono PCM16 WAV the host would receive) goes through
 an `UtteranceTranscriber`. The default model is NVIDIA Parakeet TDT 0.6B v2 (int8) run by sherpa-onnx. It is
-downloaded once, on request (about 661 MB, from a pinned Hugging Face revision, checked file by file against
-its SHA-256, resumable) into `noBackupFilesDir/stt/`, and removed from Settings › Speech.
+downloaded once, on request (about 661 MB, from a pinned Hugging Face revision, each file checked against its
+SHA-256, resumable, never written past its pinned size) into `noBackupFilesDir/stt/`, and removed from
+Settings › Speech.
 
-- **Starting a call** opens the transcriber before the microphone or audio focus: the model loads on its own
-  thread (a few seconds, "Getting speech ready…") and is warmed with one second of silence. If the phone is
-  the source and the model is not installed, the call does not start: the voice start sheet offers
-  "Download speech model", and a call started some other way (a notification, the wake word) ends with
-  "Speech isn't set up on this phone yet. Download the speech model in Settings, then start voice again."
-  No audio is sent to the host in either case.
-- **Decoding** runs one utterance at a time on a private thread, never Main or the IO pool. The model is
-  closed when the call ends (the release queues behind a decode in flight), so its roughly 1 GB is held only
-  during calls. Loading is refused while Android reports low memory.
-- **Failures** follow the host path: one retry after 400 ms, then "Couldn't understand that. Say it again."
-  and the call keeps listening. A model that cannot load ends the call with a message that says how to repair
-  it (remove it in Settings › Speech and download it again).
+- **Mobile data.** If the active network is metered, the download first asks "You're on mobile data. Download
+  661 MB anyway?" with Download and Wait for Wi-Fi. Nothing is requested until the person answers.
+- **Phones the libraries are not built for.** The APK is universal, but the speech libraries are packaged for
+  64-bit ARM only. On any other CPU, Settings shows "On this phone" disabled with "On-device speech needs a 64-bit
+  ARM phone. Choose Hermes host or Android voice.", the download is not offered, and a call or dictation says the
+  same. The stored choice is not changed and nothing falls back to the host. A missing native library at run time
+  (`UnsatisfiedLinkError`, `NoClassDefFoundError`) is caught and reported the same way; it never ends the app.
+- **Starting a call** opens the transcriber before the microphone or audio focus: the model is checked against
+  its pinned SHA-256 (once, then remembered against each file's size and modification time; a changed file is
+  deleted and the download offered again), then loaded on its own thread (a few seconds, "Getting speech ready…",
+  in the ordinary text colour) and warmed with one second of silence. If the phone is the source and the model is
+  not downloaded, the call does not start: the voice start sheet offers "Download speech model", dictation and
+  starts from outside the app raise the same offer in a dialog, and nothing is sent to the host.
+- **Decoding** runs one utterance at a time on a private thread, never Main or the IO pool. Clips under 0.3 s are
+  treated as empty and not decoded. The model is closed when the call ends (the release queues behind a decode in
+  flight, and every decode re-checks on that thread that the release has not run), so its roughly 1 GB is held only
+  during calls. A result that arrives after the microphone was muted or the call ended is dropped.
+- **Memory.** Loading is refused unless Android reports at least 1.5 GB available and not "low memory":
+  "There isn't enough free memory to load speech. Close some apps, then try again."
+- **Failures** follow the host path: one retry after 400 ms, then "Couldn't understand that. Say it again." and
+  the call keeps listening; a native failure or running out of memory while decoding fails only that utterance.
+  A model that cannot load ends the call with plain words that say how to repair it. Raw exception messages and
+  file names are never shown.
 - **Host readiness:** the host's `speech.available` flag also requires its own speech-to-text, so a host
   without any recognition reports it as unavailable. When the phone transcribes, that flag no longer blocks
-  the call: only the replies need the host's voice, and they fall back to an installed offline Android voice.
-  With the host as the source the flag still gates the call.
-- **Privacy:** in the default mode the caller's audio never leaves the phone. The replies are still
-  synthesised by the host, from the reply text only.
+  the call or shows a warning: only the replies need the host's voice, and they fall back to an installed offline
+  Android voice. With the host as the source the flag still gates the call.
+- **Privacy:** with "On this phone", the caller's *voice* never leaves the phone on any path above: calls,
+  composer dictation and Studio dictation are transcribed locally, the host's transcription endpoint is not
+  called, and Realtime voice (which streams the microphone) is not used. What the host receives is the *words*,
+  as the message text, exactly as if they had been typed, and it synthesises the reply from the reply text. The
+  copy says this precisely ("Your voice stays on your phone; only the words go to Hermes."). Two things are
+  outside this setting: Android voice, which uses Android's own recogniser, and the optional wake-word listener,
+  which uses Android's recogniser too.
 
 Speech detection (`ContinuousUtteranceDetector`):
 

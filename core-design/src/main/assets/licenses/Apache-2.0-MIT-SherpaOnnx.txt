@@ -5,6 +5,8 @@ in this list and at https://www.apache.org/licenses/LICENSE-2.0
 Source: https://github.com/k2-fsa/sherpa-onnx
 
 ONNX Runtime (bundled with sherpa-onnx)
+The third-party components ONNX Runtime itself bundles are listed at
+https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt
 
 MIT License
 

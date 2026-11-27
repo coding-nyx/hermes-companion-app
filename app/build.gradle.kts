@@ -114,7 +114,8 @@ android {
     testOptions { unitTests.isIncludeAndroidResources = true }
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/9/previous-compilation-data.bin")
-        // On-device speech runs on arm64 phones only; skip sherpa-onnx's other CPUs (about 18 MB).
+        // The APK stays universal. Only the speech libraries are arm64-only: skip sherpa-onnx's other CPUs (about 18 MB).
+        // On other CPUs the app asks for Hermes host or Android voice instead (SpeechSupport.arm64).
         jniLibs.excludes += listOf("armeabi-v7a", "x86", "x86_64").flatMap { abi ->
             listOf("lib/$abi/libonnxruntime.so", "lib/$abi/libsherpa-onnx-c-api.so",
                 "lib/$abi/libsherpa-onnx-cxx-api.so", "lib/$abi/libsherpa-onnx-jni.so")
@@ -123,7 +124,8 @@ android {
 }
 
 // On-device speech (all variants): sherpa-onnx comes from its GitHub release, pinned by SHA-256, never committed.
-// The build fetches it once and refuses a file whose checksum differs.
+// The build fetches it once and refuses a file whose checksum differs. Compiling therefore needs network access once,
+// or the AAR already in app/libs/ (copy sherpa-onnx-2.0.1.aar there from another machine or CI cache to build offline).
 val sherpaOnnxAar = layout.projectDirectory.file("libs/sherpa-onnx-2.0.1.aar")
 val fetchSherpaOnnx by tasks.registering {
     val target = sherpaOnnxAar.asFile
@@ -137,7 +139,9 @@ val fetchSherpaOnnx by tasks.registering {
         if (target.isFile && digest(target) == sha256) return@doLast
         target.parentFile.mkdirs()
         val partial = File(target.path + ".part")
-        URI(url).toURL().openStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
+        // Time-boxed: a stalled connection fails the build with a clear error instead of hanging it.
+        val connection = URI(url).toURL().openConnection().apply { connectTimeout = 30_000; readTimeout = 60_000 }
+        connection.getInputStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
         check(digest(partial) == sha256) { "sherpa-onnx AAR checksum mismatch; refusing $url" }
         check(partial.renameTo(target)) { "Could not move ${partial.name} into place" }
     }

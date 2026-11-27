@@ -76,10 +76,11 @@ class OnDeviceTranscriber(private val model: InstalledSpeechModel) : UtteranceTr
 - **First run:**
   - Settings › Speech shows "On this phone" with "Download (660 MB)".
   - Starting a voice call without the model shows "Speech isn't set up on this phone yet. Download it in Settings" with a direct action. It does not fall back to the host.
+  - (As built: the start sheet, the dictation dialog and starts from outside the app all offer the download; see voice.md.)
 - **Packaging (as built):**
-  - The AAR is fetched by the `fetchSherpaOnnx` Gradle task into `app/libs/` (gitignored) and refused if its SHA-256 differs; it is a normal dependency of every variant. The release build adds 31.7 MB (57.0 → 88.7 MB), arm64 only; R8 keeps `com.k2fsa.sherpa.onnx.**` because its native code finds those classes by name.
+  - The AAR is fetched by the `fetchSherpaOnnx` Gradle task into `app/libs/` (gitignored) and refused if its SHA-256 differs; it is a normal dependency of every variant. The release APK is universal: it adds 31.7 MB (57.0 → 88.7 MB) because only the speech libraries are packaged, and only for arm64-v8a (the other CPUs' copies are excluded). The rest of the app still runs on any CPU. On a phone that is not 64-bit ARM, Settings shows "On this phone" as unavailable, the model is not offered, and nothing falls back to the host. R8 keeps `com.k2fsa.sherpa.onnx.**` because its native code finds those classes by name.
   - Original plan: add the AAR as a local file dependency (`app/libs/sherpa-onnx-2.0.1.aar`, with its checksum recorded).
-  - Release builds use ABI splits, or `abiFilters arm64-v8a` for sideloads, so the app grows by about 31 MB instead of 49 MB.
+  - Original plan, not done: ABI splits or `abiFilters arm64-v8a`. Instead `packaging.jniLibs.excludes` drops the other CPUs' speech libraries, so the app grows by about 31 MB instead of 49 MB and stays universal. `hermesDeviceAbi` still builds a single-CPU APK for a wireless install.
   - The existing `hermesDeviceAbi` property already supports device-only debug builds.
 - **Licences:** Parakeet is CC-BY-4.0, so add an attribution line to Settings › About / open-source licences ("Speech recognition: NVIDIA Parakeet TDT 0.6B v2, CC-BY-4.0"). sherpa-onnx and onnxruntime need their Apache-2.0 / MIT notices.
 
@@ -87,8 +88,8 @@ class OnDeviceTranscriber(private val model: InstalledSpeechModel) : UtteranceTr
 
 | Option | One-line description |
 | --- | --- |
-| On this phone (new, the default once downloaded) | Understands you on this phone. Nothing you say leaves it. |
-| Hermes host | Your Hermes host turns speech into text. |
+| On this phone (new, the default once downloaded) | Your voice is turned into words on this phone. Only the words are sent to Hermes. |
+| Hermes host | Your Hermes host turns speech into text. Realtime voice, if your host offers it, needs Hermes host. |
 | Android voice | Android's built-in speech. You take turns speaking. |
 
 The value row reads "On this phone", "Hermes host" or "Android voice". When the model is missing, it reads "On this phone · not downloaded".
