@@ -60,3 +60,17 @@ After installing on the S22 the user reported that Companion's icons and layout 
 - `builder/release-revamp` at `5ebe279`+ passes every unit suite, lint, debug and release builds and the androidTest compile. **Not yet on the S22** (wireless debugging dropped; reconnect with `adb connect <ip:port>`; never kill the adb server).
 - S22 checks still owed: launcher and themed icons, classic shell in light/dark/1.5×, status-bar icons, TalkBack Refresh action, then the speech model download on Wi-Fi, call latency/memory/heat, accuracy on Nyx's voice, dictation, and the **release** build (R8). The Speech lab (More › Settings › Developer) records and benchmarks.
 - After the S22 pass: merge `builder/release-revamp` into `builder/companion-studio` and remove the worktrees (`git worktree list`).
+
+## 2026-11-27 evening: features added since the S22 install at 13:51
+
+All merged into `builder/release-revamp` (tip `1773215`), each reviewed independently; the full unit suites, lint, debug and release builds and the androidTest compile pass. **Not yet on the S22 and not pushed** (wireless debugging was off; 29 commits ahead of origin).
+
+- **Voice safe-area fix** applied to the revamped voice screen (same fix as `e689f17` on `builder/companion-studio`; merging that branch will now conflict only trivially).
+- **Delete schedule** (confirm dialog, host-aware failures; 404 resolved by re-reading the list).
+- **Session fence:** deleting, renaming, pinning and archiving chats failed with 409 `client_upgrade_required` because the host (Hermes 0.22.5) requires `request_id` + `expected_revision` (+ `expected_generation`) from `GET /api/sessions/{id}/mutation-snapshot`. The app now sends the fence, retries once on a stale revision, replays uncertain writes idempotently, and falls back unfenced only on hosts without the snapshot route. **Needs a live check on a throwaway chat** (integer generation, busy-after-interrupt timing, exact stale wording).
+- **Hermes update in Companion:** Software section on the host screen (confirm, second tap when busy, receipt-based result, post-update probe, badge). The result is decided only by the receipt for OUR action id; `exit_code` never overrides a success/partial outcome (partial exits 1). **Needs live acceptance (U5)** on a throwaway host; lab has `pre_update_backup: false`.
+- Flaky `OnDeviceTranscriberTest` fixed (waits for the asynchronous release).
+
+Worktrees: only the main checkout (`builder/companion-studio`, `e689f17`, not merged with release-revamp) and `../hca-wt-revamp`. Four old `worktree/*` branches (unmerged commits from 20 Nov) were left untouched.
+
+Next: S22 install + checklist, live session-delete and update acceptance with Nyx present, the UI review Nyx asked for (layout breakages and design problems, from real S22 screenshots, classic shell first), then merge into `builder/companion-studio` and push.
