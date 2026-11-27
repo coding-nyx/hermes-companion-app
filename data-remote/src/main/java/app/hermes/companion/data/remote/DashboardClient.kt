@@ -1918,6 +1918,15 @@ class DashboardClient internal constructor(
         -1
     }
 
+    /** Same idea for the voice settings, which can live under a plugin namespace the app already knows how to reach. */
+    suspend fun probeVoiceSettings(origin: String, profileId: String): Int = try {
+        audioSettings(origin, profileId); 200
+    } catch (e: DashboardException) {
+        e.code.removePrefix("http_").toIntOrNull() ?: if (e.code == "host_dashboard_down") 502 else -1
+    } catch (e: java.io.IOException) {
+        -1
+    }
+
     private fun httpError(code: Int, body: String, url: String): DashboardException {
         val err = runCatching {
             val obj = DashboardJson.parseToJsonElement(body).jsonObject

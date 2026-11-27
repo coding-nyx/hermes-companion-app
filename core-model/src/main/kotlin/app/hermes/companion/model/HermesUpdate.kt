@@ -103,5 +103,6 @@ sealed interface HermesUpdateUi {
     data class Updated(val version: String, val probing: Boolean, val probe: UpdateProbeReport?) : HermesUpdateUi
     data class Failed(val reason: String, val logTail: List<String>, val command: String?) : HermesUpdateUi
 
-    val offersUpdateBadge: Boolean get() = this is Available
+    /** A host that is behind gets the badge, whether Companion can apply the update or the user must do it by hand. */
+    val offersUpdateBadge: Boolean get() = this is Available || (this is ManagedElsewhere && updateAvailable)
 }
