@@ -18,8 +18,9 @@ class DashboardUpdateRemote(private val clients: HostClientPool) : HermesUpdateR
         val items = UpdateProbe.plan(session).map { step ->
             val code = when {
                 step.skipReason.isNotEmpty() -> 0
-                step.id == "voice" -> api.probeVoiceSettings(origin, session?.profileId.orEmpty())
-                else -> api.probeRead(origin, step.path.orEmpty())
+                else -> try {
+                    if (step.id == "voice") api.probeVoiceSettings(origin, session?.profileId.orEmpty()) else api.probeRead(origin, step.path.orEmpty())
+                } catch (c: kotlinx.coroutines.CancellationException) { throw c } catch (_: Exception) { UpdateProbe.UNREADABLE }
             }
             UpdateProbe.item(step, code)
         }
@@ -52,8 +53,12 @@ internal object UpdateProbe {
         code == 404 || code == 405 -> UpdateProbeItem(step.id, step.label, UpdateProbeItem.Result.FAILED, "This version of Hermes doesn't offer it.")
         code == 401 || code == 403 -> UpdateProbeItem(step.id, step.label, UpdateProbeItem.Result.FAILED, "This sign-in isn't allowed to use it.")
         code == -1 -> UpdateProbeItem(step.id, step.label, UpdateProbeItem.Result.FAILED, "Couldn't reach the host.")
+        code == UNREADABLE -> UpdateProbeItem(step.id, step.label, UpdateProbeItem.Result.FAILED, "Hermes sent an answer Companion couldn't read.")
         else -> UpdateProbeItem(step.id, step.label, UpdateProbeItem.Result.FAILED, "Hermes answered with an error ($code).")
     }
+
+    /** A read that threw something other than a network or HTTP error. */
+    const val UNREADABLE = -2
 
     private fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 }

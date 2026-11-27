@@ -1925,6 +1925,9 @@ class DashboardClient internal constructor(
         e.code.removePrefix("http_").toIntOrNull() ?: if (e.code == "host_dashboard_down") 502 else -1
     } catch (e: java.io.IOException) {
         -1
+    } catch (e: IllegalArgumentException) {
+        // An answer that is not the host-voice-settings shape (older hosts): the host does not offer them.
+        404
     }
 
     private fun httpError(code: Int, body: String, url: String): DashboardException {
