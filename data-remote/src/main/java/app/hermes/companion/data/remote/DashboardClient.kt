@@ -1862,6 +1862,27 @@ class DashboardClient internal constructor(
         return post(hostMachine(origin, "/api/cron/jobs/$jobId/$endpoint"), "{}") { true }
     }
 
+    /**
+     * Removes a schedule. The job id is one path segment, so it is percent-encoded (`/` and spaces
+     * included). HTTP and network failures never throw: the caller needs to tell "already gone",
+     * "host can't do this" and "failed" apart, so each one is a [CronDeleteResult].
+     */
+    suspend fun deleteCronJob(origin: String, jobId: String): CronDeleteResult {
+        val segment = java.net.URLEncoder.encode(jobId, "UTF-8").replace("+", "%20")
+        return try {
+            delete(hostMachine(origin, "/api/cron/jobs/$segment"))
+            CronDeleteResult.Deleted
+        } catch (e: DashboardException) {
+            when (e.code) {
+                "http_404" -> CronDeleteResult.NotFound
+                "http_405", "http_501" -> CronDeleteResult.Unsupported
+                else -> CronDeleteResult.Failed(e.code, e.message.orEmpty())
+            }
+        } catch (e: java.io.IOException) {
+            CronDeleteResult.Failed("network", e.message.orEmpty())
+        }
+    }
+
     suspend fun getModelCatalog(origin: String): ModelCatalog =
         get(hostMachine(origin, "/api/model/options")) { body ->
             val obj = Json.parseToJsonElement(body).jsonObject

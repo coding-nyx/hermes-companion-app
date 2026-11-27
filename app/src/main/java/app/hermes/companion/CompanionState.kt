@@ -183,6 +183,8 @@ data class CompanionState(
     val cronJobs: List<CronJob> = emptyList(),
     val cronLoading: Boolean = false,
     val cronError: String? = null,
+    /** The last delete that did not go through, shown inside that schedule's detail sheet. */
+    val cronDeleteFailure: CronDeleteFailure? = null,
     val gitStatus: GitStatus? = null,
     val gitDiff: GitDiffSummary? = null,
     val gitSelectedFile: String? = null,
@@ -345,6 +347,7 @@ data class CompanionState(
         modelCatalog = null,
         cronJobs = emptyList(),
         cronError = null,
+        cronDeleteFailure = null,
         gitStatus = null,
         gitError = null,
         gitDiff = null,

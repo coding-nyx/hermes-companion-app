@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.hermes.companion.design.*
+import app.hermes.companion.CronDeleteFailure
 import app.hermes.companion.model.CronJob
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -22,10 +23,17 @@ fun RemindersScreen(
     onStartChat: (() -> Unit)? = null,
     /** A failed refresh: shown as one line above the kept list, or instead of an empty state. */
     error: String? = null,
+    /** Removes a schedule. Called only after the person confirms in the dialog. */
+    onDeleteJob: (String) -> Unit = {},
+    /** The last delete that did not go through; shown inside that schedule's sheet. */
+    deleteFailure: CronDeleteFailure? = null,
 ) {
     var selectedId by remember { mutableStateOf<String?>(null) }
     var runRequest by remember { mutableStateOf<CronJob?>(null) }
+    var deleteRequest by remember { mutableStateOf<CronJob?>(null) }
     val selected = jobs.firstOrNull { it.id == selectedId }
+    // A deleted schedule leaves the list, so its sheet closes and the selection is cleared.
+    LaunchedEffect(selected == null) { if (selected == null) selectedId = null }
     Column(modifier.fillMaxSize().testTag("reminders.screen")) {
         // No summary line or Refresh button: the sections carry their counts and refresh is a pull.
         if (!error.isNullOrBlank() && jobs.isNotEmpty()) StatusStrip(error, modifier = Modifier.testTag("reminders.error"))
@@ -71,10 +79,13 @@ fun RemindersScreen(
                 selected.lastError?.takeIf { it.isNotBlank() }?.let { PreferenceRow("Error", it) }
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                deleteFailure?.takeIf { it.jobId == selected.id }?.let { StatusStrip(it.message, modifier = Modifier.testTag("reminders.delete.error")) }
                 ActionButton(if (selected.enabled) "Pause schedule" else "Resume schedule", { onToggleJob(selected.id, selected.enabled) },
                     enabled = !isLoading, modifier = Modifier.testTag("reminders.toggle"))
                 ActionButton("Run now", { runRequest = selected }, enabled = !isLoading, kind = ActionKind.PRIMARY,
                     modifier = Modifier.testTag("reminders.run"))
+                ActionButton("Delete schedule", { deleteRequest = selected }, enabled = !isLoading, kind = ActionKind.DANGER,
+                    modifier = Modifier.testTag("reminders.delete"))
             }
         }
     }
@@ -82,4 +93,11 @@ fun RemindersScreen(
         text = { Text("Start one run of ${job.name.ifBlank { job.id }}. The recurring schedule stays unchanged.") },
         confirmButton = { TextButton(onClick = { runRequest = null; onTriggerJob(job.id) }) { Text("Run now") } },
         dismissButton = { TextButton(onClick = { runRequest = null }) { Text("Cancel") } }) }
+    deleteRequest?.let { job -> AlertDialog(onDismissRequest = { deleteRequest = null }, containerColor = CompanionColor.VoidElevated,
+        modifier = Modifier.testTag("reminders.delete.dialog"), title = { Text("Delete this schedule?") },
+        text = { Text("\u201c${job.name.ifBlank { job.id }}\u201d will stop running and be removed from this host. This can\u2019t be undone.", style = CompanionType.Body) },
+        confirmButton = { ActionButton("Delete", { deleteRequest = null; onDeleteJob(job.id) }, kind = ActionKind.DANGER_CONFIRM,
+            modifier = Modifier.testTag("reminders.delete.confirm")) },
+        dismissButton = { ActionButton("Cancel", { deleteRequest = null }, kind = ActionKind.TERTIARY,
+            modifier = Modifier.testTag("reminders.delete.cancel")) }) }
 }

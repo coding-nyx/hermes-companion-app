@@ -246,6 +246,7 @@ fun CompanionShell(
     onRefreshCron: () -> Unit = {},
     onTriggerCron: (String) -> Unit = {},
     onToggleCron: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteCron: (String) -> Unit = {},
     onSwitchModel: (String, String) -> Unit = { _, _ -> },
     onRefreshModels: () -> Unit = {},
     onSelectGateway: (SavedGateway) -> Unit = {},
@@ -730,6 +731,8 @@ fun CompanionShell(
                     onRefresh = onRefreshCron,
                     onTriggerJob = onTriggerCron,
                     onToggleJob = onToggleCron,
+                    onDeleteJob = onDeleteCron,
+                    deleteFailure = state.cronDeleteFailure,
                     onStartChat = { onTab(MainTab.THREADS) },
                     modifier = body,
                 )
