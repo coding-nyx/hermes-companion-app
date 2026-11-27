@@ -147,7 +147,7 @@ fun HermesSoftwareSection(
                     modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
                 if (ui.followUps.isNotEmpty()) Column(Modifier.testTag("update.followup"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (ui.followUps.size == 1) "One more step" else "A few more steps", style = CompanionType.RowTitle, modifier = Modifier.semantics { heading() })
-                    SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { ui.followUps.forEach { Text(it, style = CompanionType.Secondary) } } }
+                    SelectionContainer { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { ui.followUps.forEach { Text(it, style = CompanionType.Secondary) } } }
                     if (ui.followUpCommand.isNotBlank()) CommandRow(ui.followUpCommand)
                 }
                 val probe = ui.probe
