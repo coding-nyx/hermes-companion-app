@@ -1,5 +1,6 @@
 package app.hermes.companion
 
+import androidx.activity.compose.BackHandler
 import app.hermes.companion.voice.OFFLINE_REPLY_NOTICE
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,12 +21,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -140,12 +143,15 @@ private fun VoiceIdentity(state: CompanionState) {
 @Composable
 internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, onMute: () -> Unit, onSpeaker: () -> Unit,
     onStop: () -> Unit, onConversation: () -> Unit, onInterrupt: () -> Unit = {}) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        if (dialogWindow != null) app.hermes.companion.settings.CompanionSystemBars(dialogWindow)
-        Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding().navigationBarsPadding()
-            .testTag("voice.controls")) {
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier.fillMaxSize()
+            .semantics { isTraversalGroup = true }
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { it.consume() } } } },
+        color = CompanionColor.Void,
+        contentColor = CompanionColor.Text,
+    ) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().testTag("voice.controls")) {
             PageToolbar("Voice · ${state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "Companion" }}",
                 state.hostName.ifBlank { state.origin.orEmpty() }, compactTitle = true, actions = {
                     IconButton(onClick = onConversation, modifier = Modifier.testTag("voice.controls.conversation")

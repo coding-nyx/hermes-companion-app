@@ -305,6 +305,9 @@ fun CompanionShell(
     val focusManager = LocalFocusManager.current
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var showVoiceControls by key(state.origin) { rememberSaveable { mutableStateOf(false) } }
+    LaunchedEffect(state.isVoiceStreamActive) { if (!state.isVoiceStreamActive) showVoiceControls = false }
+    Box(Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -324,7 +327,6 @@ fun CompanionShell(
         var composerSection by remember { mutableStateOf(app.hermes.companion.settings.ComposerSettingsSection.MODEL) }
         var showSessionSheet by remember(state.openSessionId) { mutableStateOf(false) }
         var showMoreSheet by rememberSaveable { mutableStateOf(false) }
-        var showVoiceControls by key(state.origin) { rememberSaveable { mutableStateOf(false) } }
         var showVoiceStart by remember { mutableStateOf(false) }
         var pendingVoiceChange by remember { mutableStateOf<(() -> Unit)?>(null) }
         val openVoice: () -> Unit = {
@@ -335,7 +337,6 @@ fun CompanionShell(
         fun changeConversation(action: () -> Unit) {
             if (state.isVoiceStreamActive) pendingVoiceChange = action else action()
         }
-        LaunchedEffect(state.isVoiceStreamActive) { if (!state.isVoiceStreamActive) showVoiceControls = false }
         if (pendingVoiceChange != null) {
             androidx.compose.material3.AlertDialog(onDismissRequest = { pendingVoiceChange = null },
                 title = { Text("End voice to switch conversations?") },
@@ -346,10 +347,6 @@ fun CompanionShell(
                 }) { Text("End voice and switch") } },
                 dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingVoiceChange = null }) { Text("Stay here") } })
         }
-        if (showVoiceControls && state.isVoiceStreamActive) VoiceControlsSheet(state,
-            onDismiss = { showVoiceControls = false }, onMute = onToggleVoiceMicrophone,
-            onSpeaker = onToggleVoiceSpeaker, onInterrupt = onStopVoicePlayback, onStop = { showVoiceControls = false; onStopVoiceStream() },
-            onConversation = { showVoiceControls = false; onReturnToVoiceConversation() })
         if (showVoiceStart) VoiceStartSheet(state, onDismiss = { showVoiceStart = false },
             onStart = { showVoiceStart = false; onToggleVoiceStream() },
             onChoose = { showVoiceStart = false; onTab(MainTab.THREADS) })
@@ -876,6 +873,11 @@ fun CompanionShell(
                 } else showVoiceStart = true
             })
         }
+    }
+    if (showVoiceControls && state.isVoiceStreamActive) VoiceControlsSheet(state,
+        onDismiss = { showVoiceControls = false }, onMute = onToggleVoiceMicrophone,
+        onSpeaker = onToggleVoiceSpeaker, onInterrupt = onStopVoicePlayback, onStop = { showVoiceControls = false; onStopVoiceStream() },
+        onConversation = { showVoiceControls = false; onReturnToVoiceConversation() })
     }
 }
 

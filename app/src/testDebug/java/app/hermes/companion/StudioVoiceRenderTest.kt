@@ -375,6 +375,109 @@ class StudioVoiceRenderTest {
         capture("chat-read-aloud-notice-dark")
     }
 
+    @Test fun chatVoiceScreenRespectsSafeAreaLight() = chatVoiceSafeArea(dark = false, scale = 1f)
+    @Test fun chatVoiceScreenRespectsSafeAreaLargeDark() = chatVoiceSafeArea(dark = true, scale = 1.5f)
+    private fun chatVoiceSafeArea(dark: Boolean, scale: Float) {
+        mount(dark, scale)
+        rule.onNodeWithTag("backend.bot.knight").performClick()
+        rule.waitUntil(5_000) { coordinator.state.value.thread != null && !coordinator.state.value.loadingHistory }
+        rule.runOnIdle {
+            companion = listening().copy(
+                voiceTranscript = List(6) {
+                    VoiceCaption(if (it % 2 == 0) "user" else "assistant", "Longer conversation turn #$it to fill the voice transcript area.")
+                },
+            )
+        }
+        rule.onNodeWithTag("voice.stage.open").performClick()
+        rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+        assertVoiceSafeAreaAndBackDismissal("studio-chat-voice-${theme(dark)}-fs${(scale * 100).toInt()}")
+        assertNotNull("Dismissing voice controls must stay in the open chat", coordinator.state.value.thread)
+    }
+
+    @Test fun classicChatVoiceScreenRespectsSafeAreaAndBackDismissal() {
+        val session = SessionRef("voice-session", "knight", "Knight live session", 0)
+        var chatClosed = 0
+        org.robolectric.RuntimeEnvironment.setFontScale(1.5f)
+        companion = listening().copy(
+            tab = MainTab.THREADS,
+            openSessionId = session.id,
+            openSessionRef = session,
+            voiceTranscript = List(6) {
+                VoiceCaption(if (it % 2 == 0) "user" else "assistant", "Classic chat voice turn #$it.")
+            },
+        )
+        rule.activity.actionBar?.hide()
+        restoration.setContent {
+            insetView = androidx.compose.ui.platform.LocalView.current
+            CompanionTheme(mode = AppearanceMode.DARK) {
+                CompanionShell(
+                    companion,
+                    onOriginChange = {}, onConnect = {}, onSelectProfile = {},
+                    onTab = {}, onOpenSession = {}, onNewThread = {}, onCloseChat = { chatClosed++ },
+                    onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, imeVisible = false,
+                )
+            }
+        }
+        rule.onNodeWithTag("voice.stage.open").performClick()
+        rule.onNodeWithTag("voice.controls").assertIsDisplayed()
+        assertVoiceSafeAreaAndBackDismissal("classic-chat-voice-dark-fs150")
+        assertEquals("Back from voice controls must not close the chat", 0, chatClosed)
+        rule.onNodeWithTag("chat.composer").assertIsDisplayed()
+    }
+
+    private fun assertVoiceSafeAreaAndBackDismissal(captureName: String) {
+        val density = rule.activity.resources.displayMetrics.density
+        val statusTop = (36 * density).toInt()
+        val navigationBottom = (48 * density).toInt()
+        val cutoutLeft = (20 * density).toInt()
+        val keyboardBottom = (240 * density).toInt()
+        fun dispatchInsets(ime: Int) {
+            rule.runOnIdle {
+                val cutout = androidx.core.view.DisplayCutoutCompat(
+                    androidx.core.graphics.Insets.of(cutoutLeft, statusTop, 0, 0),
+                    android.graphics.Rect(0, 0, cutoutLeft, statusTop),
+                    null, null, null, androidx.core.graphics.Insets.NONE,
+                )
+                androidx.core.view.ViewCompat.dispatchApplyWindowInsets(
+                    insetView,
+                    androidx.core.view.WindowInsetsCompat.Builder()
+                        .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), androidx.core.graphics.Insets.of(0, statusTop, 0, 0))
+                        .setVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars(), true)
+                        .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), androidx.core.graphics.Insets.of(0, 0, 0, navigationBottom))
+                        .setVisible(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), true)
+                        .setInsets(androidx.core.view.WindowInsetsCompat.Type.displayCutout(), androidx.core.graphics.Insets.of(cutoutLeft, statusTop, 0, 0))
+                        .setDisplayCutout(cutout)
+                        .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, ime))
+                        .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), ime > 0)
+                        .build(),
+                )
+            }
+            rule.waitForIdle()
+        }
+        dispatchInsets(0)
+        val rootHeight = insetView.height.toFloat()
+        val rootWidth = insetView.width.toFloat()
+        val controls = rule.onNodeWithTag("voice.controls").fetchSemanticsNode().boundsInRoot
+        assertTrue("Top must clear status bar and cutout: ${controls.top} >= $statusTop", controls.top >= statusTop - 1f)
+        assertTrue("Left must clear cutout: ${controls.left} >= $cutoutLeft", controls.left >= cutoutLeft - 1f)
+        assertTrue("Right must stay within root: ${controls.right} <= $rootWidth", controls.right <= rootWidth + 1f)
+        assertTrue("Bottom must clear navigation bar: ${controls.bottom} <= ${rootHeight - navigationBottom}", controls.bottom <= rootHeight - navigationBottom + 1f)
+        listOf("voice.controls.mute", "voice.stage.speaker", "voice.controls.stop").forEach { tag ->
+            val button = rule.onNodeWithTag(tag).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue("$tag overflows below safe bottom: ${button.bottom} > ${rootHeight - navigationBottom}", button.bottom <= rootHeight - navigationBottom + 1f)
+            assertTrue("$tag clips above safe top: ${button.top} < ${controls.top}", button.top >= controls.top - 1f)
+        }
+        capture(captureName)
+        dispatchInsets(keyboardBottom)
+        val stopWithIme = rule.onNodeWithTag("voice.controls.stop").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Controls must clear IME when dismissing from chat: ${stopWithIme.bottom} <= ${rootHeight - keyboardBottom}",
+            stopWithIme.bottom <= rootHeight - keyboardBottom + 1f)
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("voice.controls").assertDoesNotExist()
+    }
+
     private fun theme(dark: Boolean) = if (dark) "dark" else "light"
     private fun capture(name: String) {
         rule.waitForIdle()
