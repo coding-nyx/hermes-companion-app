@@ -618,6 +618,7 @@ class CompanionViewModel(
                 modelCatalog = null,
                 cronJobs = emptyList(),
                 cronError = null,
+                cronDeleteFailure = null,
                 gitStatus = null,
                 gitError = null,
                 gitDiff = null,
@@ -1108,6 +1109,7 @@ class CompanionViewModel(
     fun loadCronJobs() = host.loadCronJobs()
     fun triggerCronJob(jobId: String) = host.triggerCronJob(jobId)
     fun toggleCronJob(jobId: String, currentEnabled: Boolean) = host.toggleCronJob(jobId, currentEnabled)
+    fun deleteCronJob(jobId: String) = host.deleteCronJob(jobId)
     fun loadModelCatalog() = host.loadModelCatalog()
     fun switchModel(model: String, provider: String) {
         if (DraftThread.isPersisted(_state.value.openSessionId) && !_state.value.inRoom) {

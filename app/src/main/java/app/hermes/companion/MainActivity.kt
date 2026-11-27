@@ -531,6 +531,7 @@ class MainActivity : FragmentActivity() {
                     onRefreshCron = vm::loadCronJobs,
                     onTriggerCron = vm::triggerCronJob,
                     onToggleCron = vm::toggleCronJob,
+                    onDeleteCron = vm::deleteCronJob,
                     onSwitchModel = vm::switchModel,
                     onRefreshModels = vm::loadModelCatalog,
                     onSelectGateway = vm::selectGateway,

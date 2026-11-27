@@ -105,6 +105,24 @@ class HostToolsController(
         }
     }
 
+    /**
+     * Never removes the row before the host says so. While it runs [CompanionState.cronLoading] is true,
+     * which disables the schedule's buttons so a second tap cannot send a second delete.
+     */
+    fun deleteCronJob(jobId: String) {
+        val origin = _state.value.origin ?: return
+        scope.launch {
+            applyIfOrigin(origin) { it.copy(cronLoading = true, cronDeleteFailure = null) }
+            val outcome = try {
+                cronDeleteOutcome(client(origin).deleteCronJob(origin, jobId), jobId) { runCatching { client(origin).getCronJobs(origin) }.getOrNull() }
+            } catch (t: Throwable) {
+                if (t is CancellationException) { applyIfOrigin(origin) { it.copy(cronLoading = false) }; throw t }
+                CronDeleteOutcome.FAILED
+            }
+            applyIfOrigin(origin) { it.withCronDeleteOutcome(jobId, outcome) }
+        }
+    }
+
     fun loadModelCatalog() {
         val origin = _state.value.origin ?: return
         scope.launch {
