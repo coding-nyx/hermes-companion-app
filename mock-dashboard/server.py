@@ -230,7 +230,7 @@ def _ws_recv(rfile, wfile=None):
 #   rollback        updating moves Hermes back to 0.22.9 (rollback_to)
 #   held            an update the host is holding back (held: true, with its message)
 #   check_fail      the update check cannot reach upstream (behind null on a git install)
-#   partial         the update finishes with outcome "partial": followups and a user_action
+#   partial         the update finishes with outcome "partial" and exit_code 1: followups {step, reason} and one user_action {step, reason} (the autostash notice)
 #   apply_fail      the update fails: outcome "failed", a followup reason, no exit code
 #   refused_receipt the update starts, then the receipt says "refused" (user_action carries the wording)
 #   interrupted     the update ends with outcome "interrupted"
@@ -300,17 +300,26 @@ def _prior_receipt():
     return _receipt(outcome, None, "0.21.0" if outcome == "success" else None, started=time.time() - 86400, finished=time.time() - 86300)
 
 
+# The autostash notice the real host puts in `user_action.reason`: whitespace-collapsed, at most 500 characters.
+STASH_SHA = "3f9c2a1b7d8e4f5a6b7c8d9e0f1a2b3c4d5e6f70"
+STASH_NOTICE = (
+    f"stashed 2 local modification(s) and did NOT restore them. Stash ref stash@{{0}} ({STASH_SHA}). "
+    f"Review with: git stash show --stat {STASH_SHA} Re-apply with: git stash show -p {STASH_SHA} | git apply --3way"
+)
+
+
 def _own_receipt():
     mode, action_id = UPDATE["mode"], UPDATE["action_id"]
     if mode == "partial":
+        # followups are {step, reason}; user_action is ONE {step, reason} object (null when nothing is owed).
         return _receipt("partial", action_id, UPDATE_TO, followups=[
             {"step": "restart-gateway", "reason": "Restart the gateway to finish."},
             {"step": "plugins", "reason": "Re-enable the Companion add-on for the ash profile."}],
-            user_action={"message": "Run hermes gateway restart", "command": "hermes gateway restart"})
+            user_action={"step": "local_changes", "reason": STASH_NOTICE})
     if mode == "apply_fail":
         return _receipt("failed", action_id, None, followups=[{"step": "git", "reason": "Merge conflict in cron/jobs.py"}])
     if mode == "refused_receipt":
-        return _receipt("refused", action_id, None, user_action={"message": "Commit or stash your changes first."})
+        return _receipt("refused", action_id, None, user_action={"step": "preflight", "reason": "Commit or stash your changes first."})
     if mode == "interrupted":
         return _receipt("interrupted", action_id, None)
     return _receipt("success", action_id, UPDATE_TO)
@@ -400,8 +409,11 @@ def _update_status(max_lines):
         if phase == "finished":
             out["action_id"] = UPDATE["action_id"]
             out["receipt"] = _own_receipt()
-            if out["receipt"]["outcome"] in ("success", "partial"):
+            # Only success and partial carry an exit code, and a partial run exits with 1 like the CLI.
+            if out["receipt"]["outcome"] == "success":
                 out["exit_code"] = 0
+            elif out["receipt"]["outcome"] == "partial":
+                out["exit_code"] = 1
         return out
 
 

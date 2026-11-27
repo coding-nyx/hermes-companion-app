@@ -119,12 +119,12 @@ internal object HermesUpdateJson {
     )
 
     /**
-     * The host's `user_action` is one `{step, reason}` object. A reason we cannot find is left blank, never guessed from other values:
+     * The host's `user_action` is one `{step, reason}` object. The words are `reason`, then `message` or `text`; anything else is left blank, never guessed from other values:
      * the screen then says generically that one more step is needed.
      */
     private fun userAction(o: JsonObject): UpdateUserAction? {
         if (o.isEmpty()) return null
-        val text = o.text("reason", "message", "text", "instruction", "instructions", "description", "detail", "summary").orEmpty()
+        val text = o.text("reason", "message", "text").orEmpty()
         return UpdateUserAction(text, o.text("step").orEmpty())
     }
 }
