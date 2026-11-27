@@ -25,6 +25,8 @@ import app.hermes.companion.design.*
 @Composable
 fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoordinator,onExit:()->Unit,
     onHermesTools:(String)->Unit,
+    /** Opens the classic shell on the host screen, where Hermes software and updates live. */
+    onHermesSoftware:(String)->Unit = {},
     companionState: CompanionState = CompanionState(),
     onStartOrOpenVoice: () -> Unit = {},
     onToggleVoiceMicrophone: () -> Unit = {},
@@ -78,6 +80,8 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     BackHandler(enabled=state.thread!=null, onBack = back)
     if(state.connection==null) { ConnectionSetup(state,coordinator,onExit); return }
     val connection=requireNotNull(state.connection)
+    val hermesBehind = connection.runtime==AgentRuntime.HERMES && !state.sample &&
+        companionState.hostUpdates[app.hermes.companion.domain.GatewayBook.key(connection.endpoint)]?.offersUpdateBadge() == true
     Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding()
         .then(if (state.thread == null) Modifier.imePadding() else Modifier).testTag("backend.workspace")) {
         PageToolbar(state.thread?.title ?: when(state.section) {"Bots"->"Bots";"Chats"->"Chats";else->state.section},
@@ -191,6 +195,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                                 CapabilityRow("Phone tools",state.capabilities.device)
                             }
                         }
+                        if(hermesBehind) ActionButton("Hermes update available",{changeConversation { onHermesSoftware(connection.endpoint) }},modifier=Modifier.fillMaxWidth().testTag("backend.update"))
                         if(connection.runtime==AgentRuntime.HERMES && !state.sample) ActionButton("Open full Hermes controls",{changeConversation { onHermesTools(connection.endpoint) }},modifier=Modifier.fillMaxWidth())
                         ActionButton("Appearance",{ showAppearance = true },modifier=Modifier.fillMaxWidth().testTag("backend.appearance"))
                         ActionButton("Add or switch connection",{ changeConversation { coordinator.disconnect() } },modifier=Modifier.fillMaxWidth().testTag("backend.add"))
@@ -213,7 +218,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 }
             }
             if (voiceActive) VoiceDock(companionState, openVoice, onToggleVoiceMicrophone, onStopVoiceStream)
-            AppNavigationBar(CompanionState(tab=when(state.section) {"Bots"->MainTab.BOTS;"Chats"->MainTab.THREADS;"Device"->MainTab.DEVICE;else->MainTab.GATEWAY}),false,
+            AppNavigationBar(CompanionState(tab=when(state.section) {"Bots"->MainTab.BOTS;"Chats"->MainTab.THREADS;"Device"->MainTab.DEVICE;else->MainTab.GATEWAY}, hostUpdates=companionState.hostUpdates),false,
                 onTab={coordinator.section(when(it) {MainTab.BOTS->"Bots";MainTab.THREADS->"Chats";MainTab.DEVICE->"Device";else->"Connections"})},
                 onMore={showMore=true},onVoice=openVoice)
         }
@@ -247,8 +252,12 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         onStop = { showVoiceControls = false; onStopVoiceStream() },
         onConversation = { showVoiceControls = false; onReturnToVoiceConversation() })
     if (showMore) {
-        NavigationMoreSheet(CompanionState(),
-            onTab = { tab -> coordinator.section((moreDestinations + hostsDestination).find { it.tab == tab }?.label ?: "Connections") },
+        NavigationMoreSheet(CompanionState(hostUpdates = companionState.hostUpdates),
+            onTab = { tab ->
+                // A Hermes host that is behind goes straight to where it can be updated; everything else keeps its section here.
+                if (tab == MainTab.GATEWAY && hermesBehind) onHermesSoftware(connection.endpoint)
+                else coordinator.section((moreDestinations + hostsDestination).find { it.tab == tab }?.label ?: "Connections")
+            },
             onSettings = { coordinator.section("Settings") }, onDismiss = { showMore = false },
             onAppearance = { showAppearance = true }, onConnections = { coordinator.section("Connections") },
             modifier = Modifier.testTag("backend.more"), connectionsModifier = Modifier.testTag("backend.more.connections"))

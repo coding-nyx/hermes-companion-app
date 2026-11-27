@@ -67,7 +67,10 @@ class HermesUpdateRenderTest {
     private var ui by mutableStateOf<HermesUpdateUi>(HermesUpdateUi.Unknown)
     private var busy by mutableStateOf<String?>(null)
     private val calls = mutableListOf<String>()
-    private val actions = HermesUpdateActions(onCheck = { calls += "check" }, onUpdate = { calls += "update" }, onDismiss = { calls += "dismiss" })
+    private var origin by mutableStateOf("https://lab.example:9119")
+    private val nowMs = 1_800_000_000_000L
+    private val day = 24L * 60 * 60 * 1000
+    private val actions = HermesUpdateActions(onCheck = { calls += "check" }, onUpdate = { calls += "update $it" }, onDismiss = { calls += "dismiss" })
 
     private val available = HermesUpdateUi.Available("0.22.5", 3, "Fix cron drift when the host clock changes",
         listOf(UpdateCommit("a1", "Fix cron drift when the host clock changes")), 0L)
@@ -93,6 +96,15 @@ class HermesUpdateRenderTest {
         "updated-ok" to HermesUpdateUi.Updated("0.23.0", false, allOk),
         "updated-problems" to HermesUpdateUi.Updated("0.23.0", false, problems),
         "failed" to HermesUpdateUi.Failed("Merge conflict in cron/jobs.py", listOf("Fetching…", "Merge conflict in cron/jobs.py", "Aborting update"), "hermes update"),
+        "interrupted" to HermesUpdateUi.Failed("The update was interrupted.", listOf("Fetching…", "Installing 12 packages"), "hermes update"),
+        "partial" to HermesUpdateUi.Updated("0.23.0", false, allOk, listOf("Restart the gateway to finish.", "Re-enable the Companion add-on for the ash profile."), "hermes gateway restart"),
+        "updated-noversion" to HermesUpdateUi.Updated("", false, allOk),
+        "unconfirmed" to HermesUpdateUi.Unconfirmed(0L),
+        "rollback" to available.copy(behind = -1, rollbackTo = "0.22.9", message = "0.23.1 was withdrawn. Updating moves Hermes back."),
+        "held" to available.copy(held = true, message = "Held back by the host until the next release."),
+        "steward" to HermesUpdateUi.ManagedElsewhere("0.22.5", "Updates come from the desktop app. Manage updates from within the desktop app", "", false),
+        "commitbuild" to HermesUpdateUi.ManagedElsewhere("0.22.5", "This is a commit build. Reinstall Hermes to update it.", "", false),
+        "stale" to available.copy(checkedAtMs = nowMs - 3 * day),
     )
 
     private fun mountSection(font: Float = 1f, dark: Boolean = false) {
@@ -101,7 +113,7 @@ class HermesUpdateRenderTest {
         rule.setContent { CompanionTheme {
             CompositionLocalProvider(LocalDensity provides Density(2f, font)) {
                 Box(Modifier.fillMaxSize().background(CompanionColor.Void).padding(horizontal = 16.dp, vertical = 12.dp).verticalScroll(rememberScrollState())) {
-                    HermesSoftwareSection(ui, "Primary Host", busy, actions)
+                    HermesSoftwareSection(ui, "Primary Host", busy, actions, origin = origin, nowMs = nowMs)
                 }
             }
         } }
@@ -174,7 +186,50 @@ class HermesUpdateRenderTest {
     @Test fun confirmingStartsOneUpdate() {
         mountSection(); show(available)
         click("update.apply"); click("update.confirm")
-        assertEquals(listOf("update"), calls)
+        assertEquals(listOf("update https://lab.example:9119"), calls)
+        rule.onNode(hasText("Companion checks on it while the app is open.", substring = true)).assertDoesNotExist() // dialog closed
+    }
+
+    @Test fun theUpdateGoesToTheHostTheQuestionWasAskedAboutEvenIfTheScreenMovesOnBehindIt() {
+        mountSection(); show(available)
+        click("update.apply")
+        rule.runOnIdle { origin = "https://hub.example:9119" } // the connected host changes while the dialog is open
+        rule.mainClock.advanceTimeBy(300)
+        click("update.confirm")
+        assertEquals(listOf("update https://lab.example:9119"), calls)
+    }
+
+    @Test fun theConfirmationPromisesOnlyWhatCompanionDoes() {
+        mountSection(); show(available); click("update.apply")
+        rule.onNode(hasText("Companion checks on it while the app is open.", substring = true)).assertIsDisplayed()
+        rule.onNode(hasText("keeps checking", substring = true)).assertDoesNotExist()
+        rule.onNode(hasText("Nothing is lost", substring = true)).assertDoesNotExist()
+    }
+
+    @Test fun aRollbackSaysItMovesBackNotThatItUpdates() {
+        mountSection(); show(gallery.getValue("rollback"))
+        rule.onNode(hasText("Hermes will move back")).assertIsDisplayed()
+        rule.onNode(hasText("Now on 0.22.5 · Moves back to 0.22.9")).assertIsDisplayed()
+        rule.onNode(hasText("0.23.1 was withdrawn. Updating moves Hermes back.")).assertIsDisplayed()
+        rule.onNode(hasText("Move Hermes back")).assertIsDisplayed()
+        click("update.apply")
+        rule.onNode(hasText("Move Hermes back on Primary Host?")).assertIsDisplayed()
+        rule.onNode(hasText("Hermes will move back to 0.22.9.", substring = true)).assertIsDisplayed()
+        click("update.confirm")
+        assertEquals(listOf("update https://lab.example:9119"), calls)
+    }
+
+    @Test fun aHeldUpdateIsSaidPlainlyWithTheHostsMessage() {
+        mountSection(); show(gallery.getValue("held"))
+        rule.onNodeWithTag("update.held").assertIsDisplayed()
+        rule.onNode(hasText("Held back by the host until the next release.")).assertIsDisplayed()
+    }
+
+    @Test fun anOldCheckSaysHowOldItIsAndAFreshOneSaysNothing() {
+        mountSection(); show(gallery.getValue("stale"))
+        rule.onNode(hasText("Checked 3 days ago")).assertIsDisplayed()
+        show(available.copy(checkedAtMs = nowMs - 1000)); rule.onNodeWithTag("update.checked").assertDoesNotExist()
+        show(HermesUpdateUi.UpToDate("0.22.5", nowMs - 9 * day)); rule.onNode(hasText("Checked 9 days ago")).assertIsDisplayed()
     }
 
     @Test fun whenSomethingIsRunningItAsksASecondTimeAndWaitDoesNothing() {
@@ -186,7 +241,7 @@ class HermesUpdateRenderTest {
         click("update.cancel")                                    // "Wait"
         assertTrue(calls.isEmpty())
         click("update.apply"); click("update.confirm"); click("update.confirm.anyway")
-        assertEquals(listOf("update"), calls)
+        assertEquals(listOf("update https://lab.example:9119"), calls)
     }
 
     @Test fun theConfirmationClosesWhenTheStateMovesOn() {
@@ -195,15 +250,25 @@ class HermesUpdateRenderTest {
         rule.onNode(hasText("Update Hermes on Primary Host?")).assertDoesNotExist()
     }
 
-    @Test fun whileUpdatingThereIsNothingToTapAndProgressIsAnnouncedPolitely() {
+    @Test fun whileUpdatingThereIsNothingToTapAndOnlyStateChangesAreAnnounced() {
         mountSection(); show(gallery.getValue("updating-reconnecting"))
         rule.onNodeWithTag("update.apply").assertDoesNotExist()
         rule.onNodeWithTag("update.check").assertDoesNotExist()
         rule.onNode(hasText("Reconnecting to the host. This is normal while Hermes restarts.")).assertIsDisplayed()
-        rule.onNodeWithTag("update.state.updating")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Updating"))
+        rule.onNode(hasText("Updating Hermes…")).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        rule.onNodeWithTag("update.reconnecting").assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        // A log line changes every few seconds: it must never be a live region, or it would talk over the screen reader all update long.
+        rule.onNodeWithTag("update.line").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        rule.onNodeWithTag("update.state.updating").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
         show(gallery.getValue("updating")); rule.onNodeWithTag("update.reconnecting").assertDoesNotExist()
+    }
+
+    @Test fun theResultsAreAnnouncedOnceAsTheirHeading() {
+        mountSection()
+        listOf("updated-ok" to "Hermes updated to 0.23.0", "failed" to "The update didn't finish", "unconfirmed" to "Couldn't confirm the update").forEach { (state, words) ->
+            show(gallery.getValue(state))
+            rule.onNode(hasText(words)).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        }
     }
 
     @Test fun aManagedHostShowsTheHostsWordsAndCopiesItsCommand() {
@@ -218,6 +283,49 @@ class HermesUpdateRenderTest {
     @Test fun aManagedHostWithNoCommandShowsNoCopyRow() {
         mountSection(); show(HermesUpdateUi.ManagedElsewhere("", "Updates are managed by the launcher.", "", false))
         rule.onNodeWithTag("update.copy").assertDoesNotExist()
+    }
+
+    @Test fun aStewardsWordsAndACommitBuildShowAMessageAndNoCommandBox() {
+        mountSection()
+        show(gallery.getValue("steward"))
+        rule.onNode(hasText("Manage updates from within the desktop app", substring = true)).assertIsDisplayed()
+        rule.onNodeWithTag("update.command").assertDoesNotExist(); rule.onNodeWithTag("update.copy").assertDoesNotExist()
+        show(gallery.getValue("commitbuild"))
+        rule.onNode(hasText("Reinstall Hermes to update it.", substring = true)).assertIsDisplayed()
+        rule.onNodeWithTag("update.copy").assertDoesNotExist()
+    }
+
+    @Test fun aPartialUpdateIsNeverPlainSuccessAndOffersTheHostsStepsToCopy() {
+        mountSection(); show(gallery.getValue("partial"))
+        rule.onNode(hasText("Hermes updated to 0.23.0")).assertIsDisplayed()
+        rule.onNode(hasText("A few more steps")).assertIsDisplayed()
+        rule.onNode(hasText("Restart the gateway to finish.")).assertIsDisplayed()
+        rule.onNode(hasText("Re-enable the Companion add-on for the ash profile.")).assertIsDisplayed()
+        click("update.copy")
+        assertEquals("hermes gateway restart", (rule.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.text?.toString())
+        show(HermesUpdateUi.Updated("0.23.0", false, allOk, listOf("Restart the gateway to finish.")))
+        rule.onNode(hasText("One more step")).assertIsDisplayed()
+    }
+
+    @Test fun anUpdateWithNoKnownVersionSaysJustUpdated() {
+        mountSection(); show(gallery.getValue("updated-noversion"))
+        rule.onNode(hasText("Hermes updated")).assertIsDisplayed()
+        rule.onNode(hasText("Hermes updated to", substring = true)).assertDoesNotExist()
+    }
+
+    @Test fun anInterruptedUpdateSaysSoAndAnUnconfirmedOneOffersCheckNow() {
+        mountSection(); show(gallery.getValue("interrupted"))
+        rule.onNode(hasText("The update was interrupted.")).assertIsDisplayed()
+        show(gallery.getValue("unconfirmed"))
+        rule.onNode(hasText("We stopped waiting. Check again to see whether it finished.")).assertIsDisplayed()
+        click("update.check"); assertEquals(listOf("check"), calls)
+        rule.onNodeWithTag("update.apply").assertDoesNotExist()
+    }
+
+    @Test fun doneWaitsForTheCompatibilityCheckToFinish() {
+        mountSection(); show(gallery.getValue("updated-probing"))
+        rule.onNodeWithTag("update.dismiss").assertDoesNotExist()
+        show(gallery.getValue("updated-ok")); rule.onNodeWithTag("update.dismiss").assertIsDisplayed()
     }
 
     @Test fun updatedReportsWhetherCompanionStillWorks() {
@@ -248,7 +356,7 @@ class HermesUpdateRenderTest {
     @Test fun everyButtonIsAtLeast48dpTall() {
         mountSection()
         mapOf("available" to listOf("update.apply", "update.check"), "uptodate" to listOf("update.check"), "managed" to listOf("update.copy", "update.check"),
-            "updated-ok" to listOf("update.dismiss"), "failed" to listOf("update.details", "update.dismiss", "update.copy")).forEach { (state, tags) ->
+            "updated-ok" to listOf("update.dismiss"), "unconfirmed" to listOf("update.check"), "partial" to listOf("update.copy", "update.dismiss"), "failed" to listOf("update.details", "update.dismiss", "update.copy")).forEach { (state, tags) ->
             show(gallery.getValue(state)); tags.forEach { rule.onNodeWithTag(it).assertHeightIsAtLeast(48.dp) }
         }
     }
@@ -262,6 +370,14 @@ class HermesUpdateRenderTest {
         assertEquals("Hermes update available", navigationStatus(none.copy(hostUpdates = mapOf(lab to gallery.getValue("managed-behind"))), NavigationDestination.MORE))
         assertNull("a host that is up to date or cannot say gets no badge", navigationStatus(none.copy(hostUpdates = mapOf(
             lab to gallery.getValue("uptodate"), "x" to gallery.getValue("cantcheck"), "y" to gallery.getValue("managed"), "z" to gallery.getValue("updating"))), NavigationDestination.MORE))
+    }
+
+    @Test fun aBadgeFromACheckOlderThanAWeekIsNotShown() {
+        val none = CompanionState()
+        val old = available.copy(checkedAtMs = System.currentTimeMillis() - 8 * day)
+        assertNull(navigationStatus(none.copy(hostUpdates = mapOf("lab" to old)), NavigationDestination.MORE))
+        val recent = available.copy(checkedAtMs = System.currentTimeMillis() - 6 * day)
+        assertEquals("Hermes update available", navigationStatus(none.copy(hostUpdates = mapOf("lab" to recent)), NavigationDestination.MORE))
     }
 
     // ---- captures ----
@@ -321,22 +437,37 @@ class HermesUpdateRenderTest {
         rule.onNode(hasText("Update available")).assertIsDisplayed() // said in words, not just a dot
     }
 
-    @Test fun theSectionIsOnTopWhenThereIsSomethingToDoAndInItsPlaceOtherwise() {
+    private fun mountHostScreen(first: HermesUpdateUi): (HermesUpdateUi) -> Unit {
         val lab = "http://100.85.151.99:9120"
         fun screen(state: HermesUpdateUi) = CompanionState(origin = "http://fixture", hostName = "Primary Host", tab = MainTab.GATEWAY, pairingPhase = PairingPhase.PAIRED,
             savedGateways = listOf(SavedGateway("lab", "Primary Host", lab, isActive = true)), hostUpdates = mapOf(GatewayBook.key(lab) to state))
-        var shown by mutableStateOf(screen(available))
+        var shown by mutableStateOf(screen(first))
         rule.setContent { CompanionTheme { Box(Modifier.fillMaxSize()) {
             CompanionShell(shown, onOriginChange = {}, onConnect = {}, onSelectProfile = {}, onTab = {}, onOpenSession = {}, onNewThread = {}, onCloseChat = {},
                 onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, imeVisible = false, hermesUpdate = actions)
         } } }
         rule.mainClock.advanceTimeBy(500)
+        return { state -> rule.runOnIdle { shown = screen(state) }; rule.mainClock.advanceTimeBy(300) }
+    }
+
+    @Test fun theSectionOpensOnTopWhenThereIsSomethingToDo() {
+        val set = mountHostScreen(available)
         rule.onNodeWithTag("update.section").assertIsDisplayed()
-        listOf(HermesUpdateUi.Updating("a1", "Installing…", false, true, 0L), HermesUpdateUi.Failed("x", emptyList(), null), HermesUpdateUi.Updated("0.23.0", false, allOk)).forEach {
-            rule.runOnIdle { shown = screen(it) }; rule.mainClock.advanceTimeBy(300)
-            rule.onNodeWithTag("update.section").assertIsDisplayed()
+        // Once open it stays where it is, whatever happens next: a result arriving never moves the page under the finger.
+        listOf(HermesUpdateUi.Updating("a1", "Installing…", false, true, 0L), HermesUpdateUi.Failed("x", emptyList(), null), HermesUpdateUi.UpToDate("0.22.5", 0L)).forEach {
+            set(it); rule.onNodeWithTag("update.section").assertIsDisplayed()
         }
-        rule.runOnIdle { shown = screen(HermesUpdateUi.UpToDate("0.22.5", 0L)) }; rule.mainClock.advanceTimeBy(300)
+    }
+
+    @Test fun theSectionDoesNotJumpToTheTopWhileTheScreenIsOpen() {
+        val set = mountHostScreen(HermesUpdateUi.UpToDate("0.22.5", 0L))
         rule.onNodeWithTag("update.section").assertIsNotDisplayed() // up to date: it waits below the connection details
+        set(available)
+        rule.onNodeWithTag("update.section").assertIsNotDisplayed() // moves up the next time the screen is opened, not now
+    }
+
+    @Test fun anUnconfirmedUpdateOpensOnTop() {
+        mountHostScreen(HermesUpdateUi.Unconfirmed(0L))
+        rule.onNodeWithTag("update.section").assertIsDisplayed()
     }
 }

@@ -266,7 +266,8 @@ class CompanionViewModel(
     private val host = HostToolsController(clients, operatorCreds, _state, viewModelScope) { origin -> connect(origin) }
     /** Hermes update per host: check, update, follow, and the compatibility check afterwards. */
     private val updates = HermesUpdateController(
-        remote = DashboardUpdateRemote(clients), store = app.hermes.companion.data.local.PrefsHermesUpdateStore(runtime), scope = viewModelScope,
+        remote = DashboardUpdateRemote(clients), store = app.hermes.companion.data.local.PrefsHermesUpdateStore(runtime), scope = viewModelScope + AppCoroutineGuard,
+        monotonic = android.os.SystemClock::elapsedRealtime,
         probeSession = { origin ->
             _state.value.takeIf { it.origin == origin }?.let { s ->
                 s.openSession?.let { session -> ProbeSession(session.id, session.profileId.ifBlank { s.activeProfileId.orEmpty() }) }
@@ -312,6 +313,13 @@ class CompanionViewModel(
         backendWorkspace.show()
     }
     fun openHermesControls(origin: String) { backendWorkspace.hide(); connect(origin) }
+
+    /** Where the classic shell should land once this host is connected: its host screen, where the Software section lives. */
+    private var landOnHostScreenFor: String? = null
+    fun openHermesSoftware(origin: String) {
+        landOnHostScreenFor = OriginPolicy.canonicalize(origin)
+        backendWorkspace.hide(); connect(origin)
+    }
 
     private var studioAudioJob: Job? = null
     private var studioAudioOrigin: String? = null
@@ -1134,9 +1142,10 @@ class CompanionViewModel(
     /** The host screen's update actions, all for the host the app is connected to. */
     val hermesUpdateActions by lazy {
         app.hermes.companion.gateway.HermesUpdateActions(
-            onCheck = { _state.value.origin?.let { updates.check(it, force = true) } },
-            onUpdate = { _state.value.origin?.let(updates::startUpdate) },
-            onDismiss = { _state.value.origin?.let(updates::dismiss) },
+            onCheck = { origin -> updates.check(origin, force = true) },
+            onUpdate = { origin -> updates.startUpdate(origin) },
+            onDismiss = { origin -> updates.dismiss(origin) },
+            onRowSeen = { origin -> updates.checkIfDue(origin) },
         )
     }
     fun loadSavedGateways() = host.loadSavedGateways()
@@ -1294,9 +1303,11 @@ class CompanionViewModel(
                 host.loadSavedGateways()
                 updates.onConnected(origin)
                 StayConnectedService.refresh(runtime)
+                if (landOnHostScreenFor == origin) { landOnHostScreenFor = null; selectTab(MainTab.GATEWAY) }
                 openPendingWake(origin)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
+                landOnHostScreenFor = null
                 _state.update {
                     it.copy(
                         loading = false,

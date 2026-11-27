@@ -112,7 +112,7 @@ internal fun navigationStatus(state: CompanionState, destination: NavigationDest
         else -> null
     }
     // A host is behind on Hermes: announced as state, drawn as the same ringed badge, never colour alone.
-    NavigationDestination.MORE -> if (state.hostUpdates.values.any { it.offersUpdateBadge }) "Hermes update available" else null
+    NavigationDestination.MORE -> if (state.hostUpdates.values.any { it.offersUpdateBadge() }) "Hermes update available" else null
     else -> null
 }
 
@@ -267,7 +267,7 @@ internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit
             app.hermes.companion.design.SheetHeading("More", onDismiss, modifier = Modifier.padding(horizontal = CompanionSpace.Page))
             @Composable fun DestinationRow(item: MoreDestination) {
                 val selected = state.tab == item.tab && state.openSessionId == null && !state.inRoom
-                val behind = item.tab == MainTab.GATEWAY && state.hostUpdates.values.any { it.offersUpdateBadge }
+                val behind = item.tab == MainTab.GATEWAY && state.hostUpdates.values.any { it.offersUpdateBadge() }
                 MoreRow(item.label, item.description, "nav.${item.tab.name.lowercase()}", selected, trailing = if (behind) "Update available" else "") { onDismiss(); onTab(item.tab) }
             }
             MoreGroup("Tools")

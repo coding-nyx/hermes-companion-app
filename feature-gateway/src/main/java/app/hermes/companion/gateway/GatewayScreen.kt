@@ -91,10 +91,15 @@ fun GatewayScreen(
     }
     // Software normally sits with the host it describes; it moves to the top when there is something to do or watch, so it is never hidden.
     val currentUpdate = current?.origin?.let { hermesUpdates[GatewayBook.key(it)] } ?: HermesUpdateUi.Unknown
-    val updateNeedsAttention = currentUpdate.offersUpdateBadge || currentUpdate is HermesUpdateUi.Updating ||
-        currentUpdate is HermesUpdateUi.Updated || currentUpdate is HermesUpdateUi.Failed
+    // Decided when the screen opens and kept while it stays open, so a result arriving mid-scroll never moves things under the finger.
+    val updateNeedsAttention = remember {
+        currentUpdate.offersUpdateBadge() || currentUpdate is HermesUpdateUi.Updating || currentUpdate is HermesUpdateUi.Updated ||
+            currentUpdate is HermesUpdateUi.Failed || currentUpdate is HermesUpdateUi.Unconfirmed
+    }
+    // Saved hosts that are not connected: ask the ones with an old answer, so a badge is never older than a day.
+    LaunchedEffect(savedGateways.map { it.origin }) { savedGateways.filterNot { it.isActive }.forEach { updateActions.onRowSeen(it.origin) } }
     val software: @Composable () -> Unit = {
-        HermesSoftwareSection(ui = currentUpdate, hostName = current?.name ?: "this host", busyReason = updateBusyReason, actions = updateActions)
+        HermesSoftwareSection(ui = currentUpdate, hostName = current?.name ?: "this host", busyReason = updateBusyReason, actions = updateActions, origin = current?.origin.orEmpty())
     }
     Column(modifier.fillMaxSize().background(CompanionColor.Void).verticalScroll(rememberScrollState()).padding(16.dp).testTag("gateway.surface"),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {

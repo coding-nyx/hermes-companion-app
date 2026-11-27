@@ -767,6 +767,7 @@ fun CompanionShell(
                     updateBusyReason = when {
                         state.isVoiceStreamActive -> "A voice call is running"
                         state.streaming -> "A chat is replying"
+                        state.externalHandsArmed || state.arm != DeviceArm.DISARMED -> "Hands is controlling this phone"
                         else -> null
                     },
                     updateActions = hermesUpdate,
