@@ -6,7 +6,9 @@ import app.hermes.companion.data.remote.DashboardException
 import app.hermes.companion.data.local.VoiceCallRecord
 import app.hermes.companion.domain.VoiceTextFilter
 import app.hermes.companion.model.*
+import app.hermes.companion.voice.stt.SpeechSupport
 import app.hermes.companion.voice.stt.TranscriberProvider
+import app.hermes.companion.voice.stt.speechProblem
 import app.hermes.companion.voice.stt.UtteranceTranscriber
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
@@ -139,22 +141,23 @@ class VoiceSessionController(
                         HostVoiceSettings(live = status)
                     }
                     callSettings = settings
+                    // Realtime streams the microphone to the host over WebRTC. When the phone is the one that listens,
+                    // the call always uses the chained path: audio is transcribed here, and only the words are sent.
+                    val realtime = settings?.realtime == true && selected.transcriptionSource == TranscriptionSource.HOST
                     update { it.copy(hostVoiceSettings = settings ?: it.hostVoiceSettings,
-                        voiceModeLabel = if (settings?.realtime == true) "Realtime voice" else if (selected.speechBackend == SpeechBackend.SYSTEM) "Android speech" else "Hermes speech",
+                        voiceModeLabel = if (realtime) "Realtime voice" else if (selected.speechBackend == SpeechBackend.SYSTEM) "Android speech" else "Hermes speech",
                         voiceDescription = when {
-                            selected.speechBackend == SpeechBackend.SYSTEM -> "Android recognition and text-to-speech"
-                            settings == null -> "Android recognition and text-to-speech"
-                            selected.transcriptionSource == TranscriptionSource.PHONE && !settings.realtime ->
-                                "On this phone → ${settings.ttsProvider.ifBlank { settings.value("tts.provider").ifBlank { "Host TTS" } }}"
+                            selected.speechBackend == SpeechBackend.SYSTEM || settings == null -> "Android recognition and text-to-speech"
+                            selected.transcriptionSource == TranscriptionSource.PHONE -> "You speak to your phone; Hermes replies by voice"
                             else -> settings.description
                         }) }
-                    if (settings?.realtime == true) {
-                        check(settings.live.available == true) { settings.live.reason.ifBlank { "Realtime voice is not configured on this profile" } }
+                    if (realtime) {
+                        check(settings?.live?.available == true) { settings?.live?.reason?.ifBlank { "Realtime voice is not configured on this profile" } ?: "Realtime voice is not configured on this profile" }
                         runRealtime(selected, session, epoch)
                     } else if (selected.speechBackend == SpeechBackend.SYSTEM) runSystem(selected)
                     else {
-                        // The host's flag also needs its speech-to-text. When the phone listens, only replies need the
-                        // host, and those have an offline voice, so a host without recognition must not block the call.
+                        // The host's flag also needs its speech-to-text. When the phone listens, only replies need the host,
+                        // and those have an offline voice, so a host without recognition must not block the call.
                         check(selected.transcriptionSource == TranscriptionSource.PHONE || settings?.speechAvailable != false) {
                             settings?.speechReason?.ifBlank { "Configure host speech before starting voice" }.orEmpty() }
                         runSpeech(selected, settings ?: HostVoiceSettings(), epoch)
@@ -191,16 +194,17 @@ class VoiceSessionController(
         // Resolve how the caller is understood before touching the microphone. When the phone is chosen and its
         // model is missing, say so and stop: audio never goes to the host unless the user picked the host.
         val phone = selected.transcriptionSource == TranscriptionSource.PHONE
-        if (phone) update { it.copy(voiceTurnNotice = GETTING_SPEECH_READY) }
+        if (phone) update { it.copy(voiceTurnNotice = SpeechSupport.GETTING_READY) }
         val opened = try { transcribers.open(selected.transcriptionSource, transport) }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) {
+        // Throwable, not Exception: a missing native library (a CPU the model isn't built for) is a LinkageError.
+        catch (e: Throwable) {
             android.util.Log.w("VoiceCall", "Speech model unavailable: ${e.javaClass.simpleName}")
-            if (generation == epoch) fail(e.message?.takeIf { e is IllegalStateException } ?: SPEECH_MODEL_BROKEN)
+            if (generation == epoch) fail(e.speechProblem())
             return
         }
         if (generation != epoch) { opened?.close(); return }
-        if (opened == null) { fail(SPEECH_MODEL_MISSING); return }
+        if (opened == null) { fail(SpeechSupport.MISSING); return }
         transcriber = opened
         if (phone) update { it.copy(voiceTurnNotice = "") }
         audio = audioFactory().also { session ->
@@ -306,6 +310,9 @@ class VoiceSessionController(
                 if (permanent) return null
             }
             catch (e: Exception) { android.util.Log.w("VoiceCall", "Transcription failed: ${e.javaClass.simpleName}") }
+            // A native failure or running out of memory while decoding fails this utterance, never the app.
+            catch (e: LinkageError) { android.util.Log.w("VoiceCall", "Speech engine unavailable"); return null }
+            catch (e: OutOfMemoryError) { android.util.Log.w("VoiceCall", "Out of memory while transcribing"); return null }
             if (attempt == 0) delay(400)
         }
         return null
@@ -573,9 +580,6 @@ class VoiceSessionController(
 
     private companion object {
         const val SEND_STALLED = "The previous message is still sending. Try again in a moment."
-        const val GETTING_SPEECH_READY = "Getting speech ready…"
-        const val SPEECH_MODEL_MISSING = "Speech isn't set up on this phone yet. Download the speech model in Settings, then start voice again."
-        const val SPEECH_MODEL_BROKEN = "Couldn't load the speech model. Remove it in Settings › Speech, download it again, then start voice again."
         /** Every non-reasoning assistant segment after the caller's latest message, joined as spoken. */
         fun turnText(messages: List<ChatMessage>): String {
             val lastUser = messages.indexOfLast { it.role == MessageRole.USER }
