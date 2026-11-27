@@ -1136,7 +1136,8 @@ internal fun finishStream(state: CompanionState, assistantId: String): Companion
     )
 
 internal fun Throwable.toMonoError(): String = when (this) {
-    is DashboardException -> "$code · $message"
+    // A message already rewritten in plain words carries its own host detail; show only the words.
+    is DashboardException -> if (rawDetail != null) message.orEmpty() else "$code · $message"
     else -> message ?: javaClass.simpleName
 }
 
