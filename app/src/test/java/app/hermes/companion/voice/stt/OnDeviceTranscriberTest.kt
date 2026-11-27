@@ -79,6 +79,9 @@ class OnDeviceTranscriberTest {
         try { t.transcribe(clip()); fail("expected a closed error") } catch (e: IllegalStateException) { /* expected */ }
         assertEquals(0, r.decodes.get())
         t.close() // closing twice is harmless
+        // The release runs on the decode thread, so wait for it instead of asserting straight after close().
+        val until = System.currentTimeMillis() + 5000
+        while (!r.released && System.currentTimeMillis() < until) Thread.sleep(5)
         assertEquals(listOf("release"), r.events.filter { it == "release" })
     }
 
