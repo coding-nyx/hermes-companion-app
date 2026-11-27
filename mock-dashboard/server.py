@@ -207,6 +207,122 @@ def _ws_recv(rfile, wfile=None):
     return ""
 
 
+# ---- Hermes update stand-in -------------------------------------------------------------------
+# Mirrors the host contract Companion's update feature reads: GET /api/hermes/update/check,
+# POST /api/hermes/update, GET /api/actions/hermes-update/status. Nothing here touches a real install.
+#
+# MOCK_UPDATE_MODE picks how the host behaves (POST /__mock/update {"mode": ...} switches it live):
+#   available    git install, 3 commits behind; the update succeeds (default)
+#   current      git install, nothing to update
+#   managed      Docker install: reports an update but cannot apply it (can_apply false)
+#   refuse       POST /api/hermes/update answers HTTP 200 {"ok": false, "error": ...}
+#   check_fail   the update check cannot reach upstream (behind is null)
+#   apply_fail   the update starts, then fails with a merge conflict and a failed receipt
+#   drop         the host restarts mid-update: /api/* closes connections for one step, like a real restart
+#   silent       the update runs and succeeds but the status route never shows log lines
+#   no_status    the host has no progress route (404), so Companion can only wait and re-check
+# MOCK_UPDATE_STEP_SECONDS (default 2) sets how long each phase of the update takes.
+UPDATE_MODES = {"available", "current", "managed", "refuse", "check_fail", "apply_fail", "drop", "silent", "no_status"}
+UPDATE_FROM, UPDATE_TO = "0.22.5", "0.23.0"
+UPDATE_COMMITS = [
+    {"sha": "a1b2c3d", "summary": "Fix cron drift when the host clock changes", "author": "hermes", "at": "2026-11-20T09:00:00Z"},
+    {"sha": "b2c3d4e", "summary": "Add session mutation fence", "author": "hermes", "at": "2026-11-19T09:00:00Z"},
+    {"sha": "c3d4e5f", "summary": "Faster profile list", "author": "hermes", "at": "2026-11-18T09:00:00Z"},
+]
+UPDATE = {}
+
+
+def reset_update(mode=None, step_seconds=None):
+    mode = mode or os.environ.get("MOCK_UPDATE_MODE") or "available"
+    if mode not in UPDATE_MODES:
+        raise ValueError(f"unknown update mode {mode!r}; expected one of {sorted(UPDATE_MODES)}")
+    step = step_seconds if step_seconds is not None else float(os.environ.get("MOCK_UPDATE_STEP_SECONDS") or 2)
+    with LOCK:
+        UPDATE.clear()
+        UPDATE.update({"mode": mode, "step": step, "started": None, "action_id": None, "version": UPDATE_FROM, "n": 0})
+
+
+def _update_phase(now):
+    """(running, log lines so far, finished?, failed?) for the update started in UPDATE, at time `now`."""
+    started = UPDATE.get("started")
+    if started is None:
+        return False, [], False, False
+    step, mode = UPDATE["step"], UPDATE["mode"]
+    t = now - started
+    lines = ["Fetching changes"]
+    if t >= step:
+        lines.append("Installing 12 packages")
+    if t >= 2 * step:
+        lines.append("Merge conflict in cron/jobs.py" if mode == "apply_fail" else "Restarting services")
+    if mode == "apply_fail" and t >= 2 * step:
+        return False, lines, True, True
+    if t >= 3 * step:
+        lines.append(f"=== hermes-update completed {UPDATE['action_id']} ===")
+        return False, lines, True, False
+    return True, lines, False, False
+
+
+def _update_restarting(now):
+    started = UPDATE.get("started")
+    step = UPDATE.get("step") or 0
+    return UPDATE.get("mode") == "drop" and started is not None and 2 * step <= now - started < 3 * step
+
+
+def _update_check():
+    with LOCK:
+        mode = UPDATE["mode"]
+        _running, _lines, finished, failed = _update_phase(time.time())
+        if finished and not failed:
+            UPDATE["version"] = UPDATE_TO
+        version = UPDATE["version"]
+    base = {"install_method": "git", "current_version": version, "behind": 0, "update_available": False,
+            "can_apply": True, "update_command": "hermes update", "message": "", "commits": []}
+    if version == UPDATE_TO or mode == "current":
+        return base
+    if mode == "managed":
+        return {**base, "install_method": "docker", "behind": -1, "update_available": True, "can_apply": False,
+                "update_command": "docker compose pull",
+                "message": "Hermes runs in Docker. Pull the new image and restart the container."}
+    if mode == "check_fail":
+        return {**base, "behind": None, "message": "Could not reach the upstream repository."}
+    return {**base, "behind": len(UPDATE_COMMITS), "update_available": True, "commits": UPDATE_COMMITS}
+
+
+def _update_start():
+    with LOCK:
+        mode = UPDATE["mode"]
+        running, _lines, _finished, _failed = _update_phase(time.time())
+        if running:
+            return {"ok": True, "pid": 4242, "name": "hermes-update", "already_running": True, "action_id": UPDATE["action_id"]}
+        if mode in ("refuse", "managed"):
+            command = "docker compose pull" if mode == "managed" else "hermes update"
+            return {"ok": False, "pid": None, "name": "hermes-update", "error": "unsupported_install" if mode == "managed" else "update_refused",
+                    "message": "Hermes can't update itself on this install." if mode == "managed" else "The update was refused: local changes would be overwritten.",
+                    "update_command": command}
+        UPDATE["n"] += 1
+        UPDATE["action_id"] = f"mock{UPDATE['n']:04d}"
+        UPDATE["started"] = time.time()
+        return {"ok": True, "pid": 4242, "name": "hermes-update", "action_id": UPDATE["action_id"]}
+
+
+def _update_status(max_lines):
+    with LOCK:
+        running, lines, finished, failed = _update_phase(time.time())
+        mode, action_id = UPDATE["mode"], UPDATE["action_id"]
+        out = {"name": "hermes-update", "running": running, "action_id": action_id}
+        if mode != "silent" or finished:
+            out["lines"] = lines[-max_lines:] if max_lines > 0 else lines
+        if finished:
+            if failed:
+                out["update_receipt"] = {"action_id": action_id, "outcome": "failed", "message": "Merge conflict in cron/jobs.py"}
+            else:
+                out["update_receipt"] = {"action_id": action_id, "outcome": "succeeded", "version": UPDATE_TO}
+        return out
+
+
+reset_update()
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         print("[mock]", self.command, self.path, flush=True)
@@ -216,6 +332,8 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         path = parsed.path
         profile = (qs.get("profile") or [None])[0]
+        if self._update_get(path, qs):
+            return
         if path in ("/", "/index.html"):
             body = b"<html><body>mock dashboard</body></html>"
             self.send_response(200)
@@ -276,6 +394,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw.decode() or "{}")
         except json.JSONDecodeError:
             body = {}
+        if self._update_post(path, body):
+            return
         if path == "/auth/password-login":
             password = str(body.get("password") or "")
             username = str(body.get("username") or "")
@@ -859,6 +979,45 @@ class Handler(BaseHTTPRequestHandler):
             sess["unread"] = False
             if sess["title"] in ("new thread", sess["id"]):
                 sess["title"] = text[:40]
+
+    def _update_get(self, path, qs):
+        if not path.startswith("/api/hermes/update") and not path.startswith("/api/actions/hermes-update"):
+            return False
+        with LOCK:
+            restarting = _update_restarting(time.time())
+        if restarting:  # the host is restarting: connections drop without an answer
+            self.close_connection = True
+            return True
+        if path == "/api/hermes/update/check":
+            self._json(_update_check())
+            return True
+        if path == "/api/actions/hermes-update/status":
+            if UPDATE["mode"] == "no_status":
+                self._json({"error": "not_found", "path": path}, 404)
+            else:
+                lines = int((qs.get("lines") or ["200"])[0] or 200)
+                self._json(_update_status(lines))
+            return True
+        return False
+
+    def _update_post(self, path, body):
+        if path == "/__mock/update":
+            try:
+                reset_update(body.get("mode"), body.get("step_seconds"))
+            except ValueError as exc:
+                self._json({"error": "bad_mode", "message": str(exc)}, 400)
+            else:
+                self._json({"ok": True, "mode": UPDATE["mode"], "step_seconds": UPDATE["step"]})
+            return True
+        if path == "/api/hermes/update":
+            with LOCK:
+                restarting = _update_restarting(time.time())
+            if restarting:
+                self.close_connection = True
+            else:
+                self._json(_update_start())
+            return True
+        return False
 
     def _json(self, payload, status=200):
         body = json.dumps(payload).encode()

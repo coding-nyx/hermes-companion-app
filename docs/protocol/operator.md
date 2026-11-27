@@ -102,6 +102,26 @@ Do **not** call from the phone in v1: `cli.exec`, `config.set`, `reload.env`, an
 | `POST /api/sessions/{id}/approval?profile=` | `{request_id, decision}` (`once`/`deny`). JSON-RPC `approval.respond` is the live Hermes equivalent. |
 | `GET /api/ws?profile=` | JSON-RPC. First event `gateway.ready` (`change_events`, `heartbeat`, `instance_id`). Gated mode: mint `POST /api/auth/ws-ticket` and pass `?ticket=`. |
 
+### Hermes update (per host, REST only)
+
+Read by `HermesUpdateController`; nothing here uses the JSON-RPC socket, so it keeps working while Hermes restarts.
+
+| Call | Why |
+|---|---|
+| `GET /api/hermes/update/check[?force=true]` | `install_method`, `current_version`, `behind` (`n`, `-1` unknown count, `null` could not check), `update_available`, `can_apply`, `update_command`, `message`, `commits[]`. Only `git` installs can apply in place. |
+| `POST /api/hermes/update` | Spawns `hermes update`. `{ok:true,pid,name,action_id}`, or `already_running:true` with the running `action_id` (attach, never start a second). A refusal is **HTTP 200** `{ok:false,error,message,update_command}`; show the message and the manual command. |
+| `GET /api/actions/hermes-update/status?lines=N` | `running`, log tail, and a durable receipt once finished. The host appends `=== hermes-update completed <action_id> ===` to the log. 404/405 means no progress route: Companion waits and re-checks. |
+
+Outcome rules (the host's receipt shape was not available when this was written, so the parser is tolerant: receipt keys `update_receipt|receipt|update_receipt_summary|action_receipt_summary`, outcome words, tail from `lines|tail|log|output`):
+
+- The verdict comes from the receipt, the completion marker or a changed `current_version`, never from the process being alive or the host being reachable.
+- A dropped connection while updating is shown as "reconnecting", not as failure. Reconnect backoff 2, 3, 5, 8, 10 s; following gives up after 20 minutes.
+- One update per host at a time; no automatic retry; the pending update is stored so a restarted app resumes following it.
+- After success Companion runs read-only compatibility checks (status, chat mutation snapshot, voice settings, schedules, add-on health). A check that cannot run is reported as skipped, and the update is still reported as done.
+- The daily background check is throttled to once per 24 h per host.
+
+The mock (`mock-dashboard/server.py`) serves all three routes. Pick its behaviour with `MOCK_UPDATE_MODE` (`available`, `current`, `managed`, `refuse`, `check_fail`, `apply_fail`, `drop`, `silent`, `no_status`) and `MOCK_UPDATE_STEP_SECONDS`, or switch live with `POST /__mock/update {"mode":"drop","step_seconds":2}`.
+
 Gateway start/stop is **not** M1.
 
 ## Session timestamps
