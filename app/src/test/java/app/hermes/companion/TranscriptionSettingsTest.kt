@@ -131,4 +131,29 @@ class TranscriptionSettingsTest {
         listOf(app.hermes.companion.voice.stt.SpeechSupport.MISSING, app.hermes.companion.voice.stt.SpeechSupport.UNSUPPORTED,
             "Couldn't understand that. Say it again.", "").forEach { assertFalse(it, isProgressNotice(it)) }
     }
+
+    @Test fun aWronglyTypedStoredValueFallsBackToTheDefaultInsteadOfCrashing() {
+        // A bad restore or an older build can leave the key holding another type: getString then throws ClassCastException.
+        prefs().edit().clear().putInt("transcription_source", 3).putBoolean("speech_backend", true).commit()
+        val sticky = StickyStore(context)
+        assertNull(sticky.transcriptionSource)
+        assertNull(sticky.speechBackend)
+        val stored = sticky.storedSpeech()
+        assertEquals(TranscriptionSource.PHONE, stored.source)
+        assertEquals(SpeechBackend.HOST, stored.backend)
+        assertEquals(SpeechChoice.PHONE, stored.choice)
+        // And a good value written afterwards replaces the bad one.
+        sticky.saveSpeech(SpeechChoice.HOST)
+        assertEquals(SpeechChoice.HOST, StickyStore(context).storedSpeech().choice)
+    }
+
+    @Test fun everyWrongTypeIsSurvived() {
+        for (put in listOf<(android.content.SharedPreferences.Editor) -> Unit>(
+            { it.putInt("transcription_source", 1) }, { it.putLong("transcription_source", 1L) },
+            { it.putFloat("transcription_source", 1f) }, { it.putBoolean("transcription_source", false) },
+            { it.putStringSet("transcription_source", setOf("PHONE")) })) {
+            prefs().edit().clear().also(put).commit()
+            assertEquals(TranscriptionSource.PHONE, StickyStore(context).storedSpeech().source)
+        }
+    }
 }
