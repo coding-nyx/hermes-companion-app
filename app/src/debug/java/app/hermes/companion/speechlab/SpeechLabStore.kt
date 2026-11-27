@@ -1,5 +1,7 @@
 package app.hermes.companion.speechlab
 
+import app.hermes.companion.voice.stt.wavDurationMs
+
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream

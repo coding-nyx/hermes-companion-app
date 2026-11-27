@@ -1,5 +1,7 @@
 package app.hermes.companion.speechlab
 
+import app.hermes.companion.voice.stt.wavDurationMs
+
 import app.hermes.companion.voice.stt.ModelInstaller
 import app.hermes.companion.voice.stt.OnDeviceTranscriber
 import app.hermes.companion.voice.stt.SpeechModelSpec

@@ -45,7 +45,6 @@ internal class HostLabTranscriber(
         client.transcribeAudio(origin, profile, wav, "audio/wav").text.trim()
 }
 
-internal fun wavDurationMs(wav: ByteArray): Long = ((wav.size - 44).coerceAtLeast(0) / 2) * 1000L / 16000
 
 /** Peak native heap and PSS while [block] runs, sampled every 200 ms; PSS is the honest number. */
 internal class MemoryProbe {

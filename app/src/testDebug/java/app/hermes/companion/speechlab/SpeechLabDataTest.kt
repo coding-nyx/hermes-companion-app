@@ -1,5 +1,7 @@
 package app.hermes.companion.speechlab
 
+import app.hermes.companion.voice.stt.wavDurationMs
+
 import app.hermes.companion.voice.stt.pcm16ToFloat
 
 import app.hermes.companion.voice.wavPcm16
