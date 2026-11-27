@@ -19,6 +19,15 @@ class StickyStore(context: Context) {
         get() = prefs.getString("speech_backend", null)
         set(value) { prefs.edit().putString("speech_backend", value).apply() }
 
+    /**
+     * Who transcribes the caller in Hermes voice: "PHONE" or "HOST". Unset on installs that predate
+     * on-device speech, which the model layer reads as the phone. The host is only used when the
+     * user picks it, never as a fallback.
+     */
+    var transcriptionSource: String?
+        get() = prefs.getString("transcription_source", null)
+        set(value) { prefs.edit().putString("transcription_source", value).apply() }
+
     /** Last origin the user *attempted*. Prefer [lastGoodOrigin] for auto-connect. */
     var origin: String?
         get() = prefs.getString(KEY_ORIGIN, null)

@@ -6,6 +6,35 @@ import kotlinx.serialization.Serializable
 
 enum class SpeechBackend { HOST, SYSTEM }
 
+/**
+ * Who turns the caller's speech into text while [SpeechBackend.HOST] is the voice. Hermes speaks
+ * the replies either way. A missing, unknown or old stored value means [PHONE], so installs that
+ * saved only a backend move to on-device transcription without a stored choice of their own.
+ */
+enum class TranscriptionSource {
+    PHONE, HOST;
+
+    companion object {
+        fun parse(raw: String?): TranscriptionSource = entries.firstOrNull { it.name == raw } ?: PHONE
+    }
+}
+
+/** The three choices on the Speech settings page, and how each maps onto the two stored settings. */
+enum class SpeechChoice(val backend: SpeechBackend, val source: TranscriptionSource) {
+    PHONE(SpeechBackend.HOST, TranscriptionSource.PHONE),
+    HOST(SpeechBackend.HOST, TranscriptionSource.HOST),
+    SYSTEM(SpeechBackend.SYSTEM, TranscriptionSource.PHONE);
+
+    companion object {
+        /** The source is ignored for Android voice: it does its own recognition. */
+        fun of(backend: SpeechBackend, source: TranscriptionSource): SpeechChoice = when {
+            backend == SpeechBackend.SYSTEM -> SYSTEM
+            source == TranscriptionSource.HOST -> HOST
+            else -> PHONE
+        }
+    }
+}
+
 @Serializable
 data class GatewayRef(
     val id: String,
