@@ -1057,7 +1057,10 @@ class DashboardClient internal constructor(
     }
 
     private fun optionalKeyRejected(method: String, error: DashboardException, field: String = "idempotency_key"): Boolean {
-        if (error.code == "rpc_-32602") return true // JSON-RPC invalid parameters, before dispatch.
+        // JSON-RPC invalid parameters, before dispatch. Idempotency keys keep the long-standing reading of any such
+        // error; a newer optional field such as voice_turn counts only when the error names it, so an unrelated
+        // invalid-params failure is never mistaken for the host not knowing the field.
+        if (error.code == "rpc_-32602") return field == "idempotency_key" || error.message.orEmpty().lowercase().contains(field)
         if (error.code != "rpc_4000") return false
         val message = error.message.orEmpty().lowercase()
         val methodPattern = Regex.escape(method)

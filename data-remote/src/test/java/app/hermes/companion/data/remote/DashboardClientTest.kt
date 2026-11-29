@@ -511,7 +511,7 @@ class DashboardClientTest {
     }
 
     /** A host that records every prompt.submit it receives; `rejectVoiceTurn` makes it refuse the field like Hermes 0.22. */
-    private fun submitRecorder(rejectVoiceTurn: Boolean, seen: MutableList<String>, rejectWith: String = """{"code":-32602,"message":"Invalid params"}""") =
+    private fun submitRecorder(rejectVoiceTurn: Boolean, seen: MutableList<String>, rejectWith: String = """{"code":-32602,"message":"Invalid params: unknown parameter voice_turn"}""") =
         MockResponse().withWebSocketUpgrade(
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -592,6 +592,37 @@ class DashboardClientTest {
             http.connectionPool.evictAll()
         }
       }
+    }
+
+    private fun rejectionOutcome(rejectWith: String): Pair<Int, String?> = runBlocking {
+        withTimeout(10_000) {
+            MockWebServer().use { server ->
+                val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
+                server.enqueue(submitRecorder(rejectVoiceTurn = true, seen = seen, rejectWith = rejectWith))
+                val http = server.toOkHttp()
+                val client = DashboardClient(http)
+                val origin = server.url("/").toString().trimEnd('/')
+                client.wsHello(origin, "coder")
+                val failure = try { client.streamTurn(origin, "a", "coder", "one", voice = voiceMeta()).toList(); null }
+                catch (e: DashboardException) { e.code }
+                client.closeRpc()
+                http.dispatcher.executorService.shutdown()
+                http.connectionPool.evictAll()
+                seen.size to failure
+            }
+        }
+    }
+
+    @Test
+    fun onlyAnInvalidParamsErrorThatNamesVoiceTurnIsTreatedAsItsRejection() {
+        assertEquals("named: retried once without it", 2 to null,
+            rejectionOutcome("""{"code":-32602,"message":"Invalid params: unknown parameter voice_turn"}"""))
+        assertEquals("the host's exact extra-inputs wording: retried", 2 to null,
+            rejectionOutcome("""{"code":4000,"message":"invalid params for prompt.submit: voice_turn: extra inputs are not permitted"}"""))
+        assertEquals("a bare invalid-params error says nothing about voice_turn: surfaced, not retried", 1 to "rpc_-32602",
+            rejectionOutcome("""{"code":-32602,"message":"Invalid params"}"""))
+        assertEquals("a different field is not ours", 1 to "rpc_-32602",
+            rejectionOutcome("""{"code":-32602,"message":"Invalid params: session_id must be a string"}"""))
     }
 
     @Test
