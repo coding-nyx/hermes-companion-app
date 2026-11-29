@@ -51,7 +51,8 @@ while control is paused for private entry or pairing, and needs no lease). Hands
 client's credential, stops anything it held, and drops its event subscriptions. The next request with
 that token is refused with `unauthorized`. The token is removed first, then whatever the client held is stopped,
 so a failure while stopping never leaves the token valid. Hermes Companion calls this when you tap Disconnect, after
-stopping control and releasing its holders. If Hands answers 401 at any step, the credential was already gone and
+stopping control and releasing its holders. If Hands answers **401** at any step (only 401: a 403 is Hands refusing a browser
+Origin, chunked body or wrong Host, and the token may still be valid, so Disconnect then stops and changes nothing), the credential was already gone and
 Disconnect succeeds with a note saying so; if Hands cannot be reached (or is too old to know the command), Companion
 still forgets its own copy and warns that the credential may remain under Approved agents in Hands. If control is
 still on, Disconnect changes nothing and says to stop it in Hands first. `device.client.revoke_self` is not listed in

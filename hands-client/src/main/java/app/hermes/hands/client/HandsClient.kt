@@ -236,9 +236,15 @@ class HandsClient(
     /** Stop control, release this phone's holders, delete its credential in Hands, then forget it here. */
     suspend fun disconnectCompletely(): DisconnectOutcome = lock.withLock { disconnectUnlocked(stopFirst = true) }
 
-    private fun unreadableOutcome(wire: String?): DisconnectOutcome? = when (wire) {
-        HandsLinkError.UNAUTHORIZED.wire -> DisconnectOutcome.ALREADY_REMOVED
-        HandsLinkError.UNREACHABLE.wire -> DisconnectOutcome.NOT_REACHED
+    /**
+     * HTTP status of the last failed request (0 when it was not an HTTP answer). Hands answers 401 for a token it does not
+     * know, but also 403 for a browser Origin, a chunked body or a wrong Host: only 401 means "already removed".
+     */
+    @Volatile private var lastFailureStatus = 0
+
+    private fun unreadableOutcome(wire: String?): DisconnectOutcome? = when {
+        wire == HandsLinkError.UNAUTHORIZED.wire && lastFailureStatus == 401 -> DisconnectOutcome.ALREADY_REMOVED
+        wire == HandsLinkError.UNREACHABLE.wire -> DisconnectOutcome.NOT_REACHED
         else -> null
     }
 
@@ -264,7 +270,7 @@ class HandsClient(
                 .put("arguments", JSONObject()).put("controller_id", "companion-local-ui"))
             outcome = when {
                 reply.ok -> DisconnectOutcome.REVOKED
-                reply.errorCode == HandsLinkError.UNAUTHORIZED.wire -> DisconnectOutcome.ALREADY_REMOVED
+                reply.errorCode == HandsLinkError.UNAUTHORIZED.wire && lastFailureStatus == 401 -> DisconnectOutcome.ALREADY_REMOVED
                 else -> DisconnectOutcome.NOT_REACHED
             }
         }
@@ -387,6 +393,7 @@ class HandsClient(
                 message = HandsLinkCopy.message(HandsLinkError.INVALID_ENDPOINT).orEmpty())
         }
         val attempts = if (body == null) 2 else 1
+        lastFailureStatus = 0
         for (attempt in 1..attempts) {
             try {
                 val builder = Request.Builder().url(connection.endpoint.trimEnd('/') + path)
@@ -397,6 +404,7 @@ class HandsClient(
                     val raw = response.body?.string().orEmpty()
                     val parsed = runCatching { JSONObject(raw) }.getOrNull()
                     if (!response.isSuccessful || parsed == null || parsed.opt("ok") !is Boolean) {
+                        lastFailureStatus = response.code
                         val link = if (response.code == 401 || response.code == 403) HandsLinkError.UNAUTHORIZED else HandsLinkError.INVALID_RESPONSE
                         mutable.value = failed(link)
                         return@withContext HandsReply(false, errorCode = link.wire, message = HandsLinkCopy.message(link).orEmpty())

@@ -283,6 +283,24 @@ class HandsClientTest {
         assertNull(store.load())
     }
 
+    private fun forbidden() = MockResponse().setResponseCode(403).setBody("""{"ok":false,"error":{"code":"forbidden","message":"Use the selected endpoint authority and port"}}""")
+
+    @Test fun aForbiddenAnswerIsNotTakenAsTheCredentialHavingBeenRemoved() = runTest {
+        // Hands also answers 403 for a browser Origin, a chunked body or a wrong Host: the token may still be valid.
+        server.enqueue(forbidden())
+        assertEquals(HandsClient.DisconnectOutcome.BLOCKED, client.disconnectCompletely())
+        assertNotNull("Companion keeps its copy", store.load()); assertTrue(client.state.value.configured)
+        server.enqueue(ok("""{"armed":false}""")); server.enqueue(forbidden())
+        assertEquals(HandsClient.DisconnectOutcome.BLOCKED, client.disconnectCompletely())
+        assertNotNull(store.load())
+    }
+
+    @Test fun aForbiddenAnswerToTheRevokeIsTheWarningNotASuccess() = runTest {
+        server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":false}""")); server.enqueue(forbidden())
+        assertEquals(HandsClient.DisconnectOutcome.NOT_REACHED, client.disconnectCompletely())
+        assertFalse("a valid token may remain in Hands, so this is not 'already removed'", client.lastDisconnectRevokedAccess)
+    }
+
     @Test fun disconnectStaysBlockedWhileControlIsStillOnOrHandsAnswersBadly() = runTest {
         server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":true}"""))
         assertEquals(HandsClient.DisconnectOutcome.BLOCKED, client.disconnectCompletely())
