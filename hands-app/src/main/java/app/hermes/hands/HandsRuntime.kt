@@ -35,6 +35,7 @@ internal object AccessibilityReadiness {
 data class HandsState(
     val serving: Boolean = false,
     val alwaysOn: Boolean = false,
+    val allowUnattendedRearm: Boolean = true,
     val batteryUnrestricted: Boolean = false,
     val consent: Boolean = false,
     val armed: Boolean = false,
@@ -68,6 +69,7 @@ class HandsRuntime(
     val localAuthorization: StateFlow<String?> = _localAuthorization
     private val _state = MutableStateFlow(HandsState(
         alwaysOn = preferences.getBoolean("always_on", false),
+        allowUnattendedRearm = preferences.getBoolean("allow_unattended_rearm", true),
         batteryUnrestricted = HandsAlwaysOn.isBatteryUnrestricted(context),
         backend = preferences.getString("backend", "hybrid") ?: "hybrid",
         target = preferences.getString("target", "agent") ?: "agent",
@@ -81,10 +83,25 @@ class HandsRuntime(
         remotePairing::openWindow, ::requirePairingReady,
         { _localAuthorization.value != null || remotePairing.state.value.let { it.open || it.pending != null } })
     val secureEntry by lazy { HandsSecureEntryController(context, this) }
-    val notifications by lazy { HandsNotifications(context, { state.value.protectedPackages },
-        { DevicePrivacy.active || pairingBoundary.isProtected }) }
+    internal val eventEngine by lazy { HandsEventEngine(context) }
+    val notifications by lazy {
+        HandsNotifications(context, { state.value.protectedPackages },
+            { DevicePrivacy.active || pairingBoundary.isProtected }).also { n ->
+            n.onAcceptedEvent = { payload -> eventEngine.emit("notification", payload) }
+        }
+    }
     private val deviceTools by lazy { HandsDeviceTools(context, protectedPackages = { state.value.protectedPackages }, targetIsAgent = { state.value.target == "agent" }) }
     private val secureSettingsTools by lazy { HandsSecureSettingsTools(context, protectedPackages = { state.value.protectedPackages }) }
+    private val connectivityTools by lazy { HandsConnectivityTools(context) { cmd -> runShizukuShell(cmd) } }
+    private val pimTelephonyTools by lazy { HandsPimTelephonyTools(context) }
+    private val packageIntentTools by lazy {
+        HandsPackageIntentTools(
+            context = context,
+            isProtectedPackage = { pkg -> DeviceLanePolicy.isProtected(pkg, state.value.protectedPackages + context.packageName) },
+            runShell = { cmd -> runShizukuShell(cmd) },
+        )
+    }
+    private val cameraOcrTools by lazy { HandsCameraOcrTools(context, captureScreen = { captureScreenForOcr() }) }
     @Volatile private var approvedPermissions: String? = null
     @Volatile var screenHost: AgentScreenHost? = null
     @Volatile private var observation: ScreenObservation? = null
@@ -112,6 +129,45 @@ class HandsRuntime(
         _state.value = state.value.copy(
             alwaysOn = enabled,
             batteryUnrestricted = HandsAlwaysOn.isBatteryUnrestricted(context),
+        )
+    }
+
+    @Synchronized fun setAllowUnattendedRearm(enabled: Boolean) {
+        preferences.edit().putBoolean("allow_unattended_rearm", enabled).apply()
+        _state.value = state.value.copy(allowUnattendedRearm = enabled)
+    }
+
+    private fun runShizukuShell(cmd: String): JSONObject {
+        if (!shizuku.status.value.bound) {
+            if (shizuku.status.value.running && shizuku.status.value.permissionGranted) {
+                runCatching { shizuku.connect(waitMs = 1000) }
+            }
+        }
+        check(shizuku.status.value.bound) { "shizuku_required" }
+        val res = shizuku.execute("device.shell.exec", JSONObject().put("command", cmd), 0)
+        if (!res.optBoolean("ok")) {
+            val code = res.optJSONObject("error")?.optString("code").takeIf { !it.isNullOrBlank() } ?: "shizuku_command_failed"
+            throw IllegalStateException(code)
+        }
+        return res.optJSONObject("result") ?: JSONObject()
+    }
+
+    private fun captureScreenForOcr(): JSONObject {
+        val reply = screenCommand("device.screenshot", JSONObject()) {}
+        if (!reply.optBoolean("ok")) {
+            val code = reply.optJSONObject("error")?.optString("code").takeIf { !it.isNullOrBlank() } ?: "screenshot_failed"
+            throw IllegalStateException(code)
+        }
+        return reply.getJSONObject("result")
+    }
+
+    fun executeScheduled(id: String, action: String, args: JSONObject) {
+        eventEngine.emit(
+            "scheduler",
+            JSONObject()
+                .put("id", id)
+                .put("action", action)
+                .put("args", args),
         )
     }
 
@@ -202,8 +258,15 @@ class HandsRuntime(
         _remoteAccess.value = RemoteAccessState(message = "Starting encrypted access…", starting = true, autoStart = true)
         try {
             val identity = tlsIdentityFactory(context)
-            val next = HandsHttpServer(tokens::authenticate, { status() }, ::command,
-                port = 8766, remoteIdentity = identity, pair = remotePairing::request)
+            val next = HandsHttpServer(
+                tokens::authenticate,
+                { status() },
+                ::command,
+                port = 8766,
+                remoteIdentity = identity,
+                pair = remotePairing::request,
+                streamEvents = { listener -> eventEngine.addStreamListener(listener) },
+            )
             next.start()
             remoteServer = next
             _remoteAccess.value = RemoteAccessState(true, identity.fingerprint, remoteEndpoints(),
@@ -333,9 +396,15 @@ class HandsRuntime(
 
     @Synchronized fun startServer() {
         if (server != null) return
-        val next = HandsHttpServer(tokens::authenticate, { status() }, ::command)
+        val next = HandsHttpServer(
+            tokens::authenticate,
+            { status() },
+            ::command,
+            streamEvents = { listener -> eventEngine.addStreamListener(listener) },
+        )
         next.start()
         server = next
+        eventEngine.startMonitoring()
         _state.value = state.value.copy(serving = true)
         if (preferences.getBoolean("remote_enabled", true)) {
             runCatching { startRemoteInternal() }
@@ -345,6 +414,7 @@ class HandsRuntime(
         _state.value = state.value.copy(serving = false)
         disarmControl()
         notifications.close()
+        eventEngine.stopMonitoring()
         disableRemote(clearPreference = false)
         standaloneDeadline = 0L
         standaloneHold.release()
@@ -409,7 +479,8 @@ class HandsRuntime(
             else -> st.target
         }
         return ok(JSONObject().put("service", "hermes-hands").put("protocol_version", 1)
-            .put("always_on", st.alwaysOn).put("battery_unrestricted", st.batteryUnrestricted)
+            .put("always_on", st.alwaysOn).put("allow_unattended_rearm", st.allowUnattendedRearm)
+            .put("battery_unrestricted", st.batteryUnrestricted)
             .put("armed", st.armed).put("consent_approved", st.consent).put("backend", st.backend)
             .put("target", st.target).put("effective_target", effectiveTarget)
             .put("expires_in_seconds", lease.remainingSeconds()).put("a11y_bound", CompanionAccessibilityService.bound)
@@ -520,10 +591,20 @@ class HandsRuntime(
             acquired = synchronized(holderClassification) {
                 check(state.value.serving) { "service_unavailable" }
                 if (!lease.approved()) {
+                    check(selected.allowUnattendedRearm) { "local_consent_required" }
                     approvedPermissions = MobilePermissions.signature(context)
                     lease.approve()
                 }
-                lease.acquire(owner, args.optInt("duration_seconds", 3600)).also { directOnlyHolders.add(it.id) }
+                if (selected.allowUnattendedRearm && lease.active()) {
+                    runCatching { lease.acquire(owner, args.optInt("duration_seconds", 3600)) }
+                        .getOrElse {
+                            lease.revoke()
+                            lease.approve()
+                            lease.acquire(owner, args.optInt("duration_seconds", 3600))
+                        }
+                } else {
+                    lease.acquire(owner, args.optInt("duration_seconds", 3600))
+                }.also { directOnlyHolders.add(it.id) }
             }
             if (shouldHoldPhysical) runCatching { physicalHold.renew((lease.remainingSeconds() * 1000).coerceAtLeast(1)) }
             val engine = shizuku.status.value
@@ -694,6 +775,11 @@ class HandsRuntime(
                 action in RECORDER_ACTIONS -> error("recorder_disabled", "Hands recorder is disabled in this build.")
                 action in HandsSecureSettingsTools.ACTIONS -> checkNotNull(secureSettingsTools.execute(action, args) { executionPermit() })
                 action in HandsDeviceTools.ACTIONS -> checkNotNull(deviceTools.execute(action, args) { executionPermit() })
+                action in HandsConnectivityTools.ACTIONS -> ok(checkNotNull(connectivityTools.execute(action, args) { executionPermit() }))
+                action in HandsPimTelephonyTools.ACTIONS -> ok(checkNotNull(pimTelephonyTools.execute(action, args) { executionPermit() }))
+                action in HandsPackageIntentTools.ACTIONS -> ok(checkNotNull(packageIntentTools.execute(action, args) { executionPermit() }))
+                action in HandsCameraOcrTools.ACTIONS -> ok(checkNotNull(cameraOcrTools.execute(action, args) { executionPermit() }))
+                action in HandsEventEngine.ACTIONS -> ok(checkNotNull(eventEngine.execute(action, client.id, args) { executionPermit() }))
                 action in SCREEN_ACTIONS -> screenCommand(action, args) { executionPermit() }
                 else -> directCommand(action, args)
             }
@@ -754,6 +840,32 @@ class HandsRuntime(
     }
 
     private fun screenCommand(action: String, args: JSONObject, checkAllowed: () -> Unit): JSONObject {
+        if (action in HandsUiMacros.ACTIONS) {
+            checkAllowed()
+            val macroResult = HandsUiMacros.execute(
+                action = action,
+                args = args,
+                checkAllowed = checkAllowed,
+                snapshotFn = {
+                    val snap = screenCommand("device.snapshot", args, checkAllowed)
+                    if (!snap.optBoolean("ok")) {
+                        val code = snap.optJSONObject("error")?.optString("code").takeIf { !it.isNullOrBlank() } ?: "observation_unavailable"
+                        throw IllegalStateException(code)
+                    }
+                    snap.getJSONObject("result")
+                },
+                actionFn = { subAct, subArgs ->
+                    val sub = if (subAct == "device.clipboard.set") directCommand(subAct, subArgs)
+                    else screenCommand(subAct, subArgs, checkAllowed)
+                    if (!sub.optBoolean("ok")) {
+                        val code = sub.optJSONObject("error")?.optString("code").takeIf { !it.isNullOrBlank() } ?: "action_failed"
+                        throw IllegalStateException(code)
+                    }
+                    sub.optJSONObject("result") ?: JSONObject()
+                },
+            )
+            return ok(macroResult)
+        }
         val st = state.value
         val km = context.getSystemService(KeyguardManager::class.java)
         val locked = km?.isKeyguardLocked == true
@@ -791,8 +903,10 @@ class HandsRuntime(
         }
 
         val display = if (agent) effectiveDisplayId.takeIf { it > 0 } ?: throw IllegalStateException("agent_screen_unavailable") else 0
-        if (display == 0 && (locked || !screenOn)) throw IllegalStateException(if (locked) "screen_locked" else "screen_off")
-        val privileged = agent || st.backend == "shizuku" || (st.backend == "hybrid" && !accessibilityReady())
+        if (display == 0 && (locked || !screenOn) && action != "device.display.move_task") {
+            throw IllegalStateException(if (locked) "screen_locked" else "screen_off")
+        }
+        val privileged = agent || st.backend == "shizuku" || (st.backend == "hybrid" && !accessibilityReady()) || action == "device.display.move_task"
         val targetPkg = args.optString("package")
         val protected = st.protectedPackages + context.packageName
         check(!DeviceLanePolicy.isProtected(targetPkg, protected)) { "protected_package" }
@@ -803,7 +917,7 @@ class HandsRuntime(
             check(shizuku.status.value.bound) { "shizuku_unavailable" }
             if (privilegedSession == 0L) privilegedSession = shizuku.beginSession()
             val foreground = shizuku.foregroundPackage(display)
-            if (action !in setOf("device.open_app", "device.apps", "device.snapshot", "device.screenshot")) {
+            if (action !in setOf("device.open_app", "device.apps", "device.snapshot", "device.screenshot", "device.display.move_task")) {
                 check(!foreground.isNullOrBlank()) { "screen_unavailable" }
             }
             if (!foreground.isNullOrBlank()) {
@@ -829,8 +943,27 @@ class HandsRuntime(
             observation = view
             val (w, h) = service.displaySize()
             return JSONObject().put("app", view.app).put("size", JSONObject().put("w", w).put("h", h))
-                .put("nodes", JSONArray(view.nodes.map { node -> JSONObject().put("ref", node.ref).put("role", node.role)
-                    .put("text", node.text).put("clickable", node.clickable).put("bounds", JSONArray(node.bounds)) }))
+                .put("nodes", JSONArray(view.nodes.map { node ->
+                    JSONObject()
+                        .put("ref", node.ref)
+                        .put("role", node.role)
+                        .put("text", node.text)
+                        .put("content_desc", node.contentDesc)
+                        .put("description", node.contentDesc)
+                        .put("resource_id", node.resourceId)
+                        .put("hint", node.hint)
+                        .put("clickable", node.clickable)
+                        .put("long_clickable", node.longClickable)
+                        .put("checkable", node.checkable)
+                        .put("checked", node.checked)
+                        .put("selected", node.selected)
+                        .put("editable", node.editable)
+                        .put("enabled", node.enabled)
+                        .put("focused", node.focused)
+                        .put("scrollable", node.scrollable)
+                        .put("password", node.password)
+                        .put("bounds", JSONArray(node.bounds))
+                }))
                 .put("captured_at_ms", view.capturedAtMs).put("generation", view.generation).put("window_id", view.windowId)
                 .put("snapshot_id", view.snapshotId).put("display_id", 0)
         }
@@ -872,6 +1005,42 @@ class HandsRuntime(
                     service.clickAt(x, y)
                 }
             }
+            "device.long_press" -> {
+                val duration = args.optLong("duration_ms", 650L).coerceIn(400L, 5000L)
+                val ref = args.optString("ref")
+                if (ref.isNotBlank()) {
+                    service.longClick(node(ref), duration)
+                } else {
+                    val (w, h) = service.displaySize()
+                    val x = coordinate(args, "x", w); val y = coordinate(args, "y", h)
+                    service.longClickAt(x, y, duration)
+                }
+            }
+            "device.double_tap" -> {
+                val ref = args.optString("ref")
+                if (ref.isNotBlank()) {
+                    service.doubleTap(node(ref))
+                } else {
+                    val (w, h) = service.displaySize()
+                    val x = coordinate(args, "x", w); val y = coordinate(args, "y", h)
+                    service.doubleTapAt(x, y)
+                }
+            }
+            "device.pinch" -> {
+                val (w, h) = service.displaySize()
+                val c = when {
+                    args.has("ref") -> center(args.getString("ref"))
+                    args.has("x") && args.has("y") -> coordinate(args, "x", w) to coordinate(args, "y", h)
+                    else -> (w / 2f) to (h / 2f)
+                }
+                val scale = args.optDouble("scale", 1.5)
+                require(scale.isFinite() && scale > 0.0 && scale <= 10.0)
+                val duration = args.optLong("duration_ms", 350L).coerceIn(50L, 2000L)
+                val minEdge = minOf(w, h).toFloat()
+                val startR = if (scale >= 1.0) minEdge * 0.08f else minEdge * 0.32f
+                val endR = (startR * scale.toFloat()).coerceIn(16f, minEdge * 0.45f)
+                service.pinch(c.first, c.second, startR, endR, duration)
+            }
             "device.swipe" -> {
                 val (w, h) = service.displaySize()
                 val from = if (args.has("from_ref")) center(args.getString("from_ref")) else if (args.has("dx") || args.has("dy")) w / 2f to h / 2f
@@ -896,7 +1065,23 @@ class HandsRuntime(
                 }
                 service.swipe(SwipeSpec(points[0].coerceIn(0f, w - 1f), points[1].coerceIn(0f, h - 1f), points[2].coerceIn(0f, w - 1f), points[3].coerceIn(0f, h - 1f), 350))
             }
-            "device.type" -> service.type(args.getString("text").also { require(it.length <= 16000) })
+            "device.type" -> {
+                val text = args.optString("text", "")
+                val submit = args.optBoolean("submit", false)
+                val ref = args.optString("ref")
+                if (ref.isNotBlank()) {
+                    if (!service.click(node(ref))) return error("action_failed", "Android did not focus the referenced input")
+                    Thread.sleep(60L)
+                }
+                val typed = if (text.isNotEmpty()) {
+                    require(text.length <= 16000)
+                    service.type(text)
+                } else true
+                if (typed && submit) {
+                    Thread.sleep(60L)
+                    service.submitFocused()
+                } else typed
+            }
             "device.press" -> service.press(args.getString("key"))
             "device.open_app" -> service.openApp(targetPkg.also { require(it.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+"))) })
             else -> false
@@ -921,10 +1106,24 @@ class HandsRuntime(
             "device.media.control" -> JSONObject(DirectToolbox.mediaControl(context, args.getString("session_id"), args.getString("action"), args.long("position_ms")))
             "device.clipboard.set" -> JSONObject().put("written", DirectToolbox.clipboardSet(context, args.getString("text")))
             "device.clipboard.get" -> when (val clip = DirectToolbox.clipboardGet(context)) {
-                is DirectToolbox.ClipRead.Text -> JSONObject().put("text", clip.text)
-                is DirectToolbox.ClipRead.Empty -> JSONObject().put("text", "")
+                is DirectToolbox.ClipRead.Text -> JSONObject().put("text", clip.text).put("source", "direct")
+                is DirectToolbox.ClipRead.Empty -> JSONObject().put("text", "").put("source", "direct")
                 is DirectToolbox.ClipRead.NotText -> return error("clipboard_not_text", "The clipboard does not contain text")
-                is DirectToolbox.ClipRead.Blocked -> return error("clipboard_read_blocked", "Android does not permit this background clipboard read")
+                is DirectToolbox.ClipRead.Blocked -> {
+                    val shizukuClip = if (shizuku.status.value.bound) {
+                        runCatching { shizuku.execute("device.clipboard.get", args, 0) }
+                            .getOrNull()
+                            ?.takeIf { it.optBoolean("ok") }
+                            ?.optJSONObject("result")
+                    } else null
+                    shizukuClip ?: ClipboardOverlayProbe.tryRead(context)?.let { overlay ->
+                        JSONObject()
+                            .put("text", overlay.text)
+                            .put("has_text", overlay.hasText)
+                            .put("has_clip", overlay.hasClip)
+                            .put("source", "overlay_probe")
+                    } ?: return error("clipboard_read_blocked", "Android blocked background clipboard read; connect Shizuku or grant Display over other apps")
+                }
             }
             "device.notifications.nls" -> JSONObject(DirectToolbox.nlsStatus(context))
             "device.display.brightness.get" -> JSONObject(DisplayToolbox.brightnessGet(context))
@@ -978,10 +1177,15 @@ class HandsRuntime(
     }
 
     private fun failure(t: Exception): JSONObject {
+        val rawMsg = t.message
+        if (rawMsg?.startsWith("permission_missing:") == true) {
+            val perm = rawMsg.removePrefix("permission_missing:")
+            return error("permission_missing", "Grant $perm in Hands -> Access to use this feature")
+        }
         val code = if (t is DeviceObservationException) t.code else when (t) {
             is SecurityException -> "permission_denied"
             is IllegalArgumentException -> if (t.message == "local_consent_required") "local_consent_required" else "bad_args"
-            else -> t.message?.takeIf { it.matches(Regex("[a-z_]{3,50}")) } ?: "action_failed"
+            else -> rawMsg?.takeIf { it.matches(Regex("[a-z_]{3,50}")) } ?: "action_failed"
         }
         val message = when (code) {
             "local_consent_required" -> "Use the screen and backend selected in Hands."
@@ -1026,7 +1230,21 @@ class HandsRuntime(
         private val LOCAL_PERMISSION_PAGES = mapOf("accessibility" to "accessibility", "notification_listener" to "notifications",
             "dnd_access" to "dnd", "usage_access" to "usage", "write_settings" to "brightness",
             "app_details" to "app_settings", "battery_optimization" to "app_settings")
-        private val SCREEN_ACTIONS = setOf("device.snapshot", "device.screenshot", "device.click", "device.swipe", "device.scroll", "device.type", "device.press", "device.open_app", "device.apps")
+        private val SCREEN_ACTIONS = setOf(
+            "device.snapshot",
+            "device.screenshot",
+            "device.click",
+            "device.long_press",
+            "device.double_tap",
+            "device.pinch",
+            "device.swipe",
+            "device.scroll",
+            "device.type",
+            "device.press",
+            "device.open_app",
+            "device.apps",
+            "device.display.move_task",
+        ) + HandsUiMacros.ACTIONS
         private val PASSIVE_ACTIONS = setOf("device.display.brightness.get", "device.device.info", "device.audio.volume.get",
             "device.media.sessions", "device.media.now_playing", "device.notifications.nls", "device.power.battery", "device.battery",
             "device.power.state", "device.power.thermal", "device.thermal",
@@ -1040,7 +1258,17 @@ class HandsRuntime(
             "device.recorder.call_sync",
             "device.recorder.audio.pull",
         )
-        val CAPABILITIES = SCREEN_ACTIONS + HandsDeviceTools.ACTIONS + HandsNotifications.ACTIONS + RECORDER_ACTIONS + HandsSecureSettingsTools.ACTIONS + setOf("device.secure_entry", "device.permissions", "device.status", "device.arm", "device.arm.renew", "device.disarm",
+        val CAPABILITIES = SCREEN_ACTIONS +
+            HandsDeviceTools.ACTIONS +
+            HandsNotifications.ACTIONS +
+            RECORDER_ACTIONS +
+            HandsSecureSettingsTools.ACTIONS +
+            HandsConnectivityTools.ACTIONS +
+            HandsPimTelephonyTools.ACTIONS +
+            HandsPackageIntentTools.ACTIONS +
+            HandsCameraOcrTools.ACTIONS +
+            HandsEventEngine.ACTIONS +
+            setOf("device.secure_entry", "device.permissions", "device.status", "device.arm", "device.arm.renew", "device.disarm",
             "device.agent_screen.start", "device.agent_screen.status", "device.agent_screen.stop", "device.device.info",
             "device.audio.volume.get", "device.audio.volume.set", "device.audio.ringer", "device.media.sessions",
             "device.media.now_playing", "device.media.control", "device.clipboard.get", "device.clipboard.set",

@@ -33,6 +33,16 @@ try:
         TELEMETRY, GATE_GET, GATE_SET, SHELL, POWER_WAKE, KEYGUARD_DISMISS, SHIZUKU_CONNECT,
         RECORDER_STATUS, TRANSCRIPTS_LIST, TRANSCRIPTS_SEARCH, TRANSCRIPTS_ACK,
         RECORDER_CONTROL, RECORDER_CALL_SYNC, RECORDER_AUDIO_PULL,
+        LONG_PRESS, DOUBLE_TAP, PINCH, DISPLAY_MOVE_TASK, UI_WAIT_FOR, UI_SCROLL_UNTIL, UI_BATCH,
+        WIFI_STATUS, WIFI_SCAN, WIFI_SET, BLUETOOTH_STATUS, BLUETOOTH_DEVICES, BLUETOOTH_SET, NETWORK_CONTROL,
+        LOCATION_CURRENT, SENSORS_LIST, SENSORS_READ, HAPTICS_VIBRATE, AUDIO_ROUTE,
+        CALLS_STATE, CALLS_CONTROL, CALENDAR_CREATE, CALENDAR_UPDATE, CALENDAR_DELETE,
+        CONTACTS_CREATE, CONTACTS_UPDATE, CONTACTS_DELETE, MEDIASTORE_RECENT,
+        SCHEDULER_SET, SCHEDULER_LIST, SCHEDULER_CANCEL,
+        OPEN_URI, INTENT_LAUNCH, PACKAGES_INSPECT, PACKAGES_MANAGE,
+        CAMERA_CAPTURE, CAMERA_SCAN_QR, OCR_SNAPSHOT,
+        EVENTS_SUBSCRIBE, EVENTS_UNSUBSCRIBE, EVENTS_LIST, EVENTS_POLL,
+        WEBHOOKS_SET, WEBHOOKS_LIST, WEBHOOKS_DELETE, WEBHOOKS_TEST,
     )
     from .tools import TOOLSET, _room_guard, armed_hint, bind_stores, make_handlers
     from .working_lease import WorkingLeaseManager
@@ -63,6 +73,16 @@ except ImportError:  # script/tests on sys.path
         TELEMETRY, GATE_GET, GATE_SET, SHELL, POWER_WAKE, KEYGUARD_DISMISS, SHIZUKU_CONNECT,
         RECORDER_STATUS, TRANSCRIPTS_LIST, TRANSCRIPTS_SEARCH, TRANSCRIPTS_ACK,
         RECORDER_CONTROL, RECORDER_CALL_SYNC, RECORDER_AUDIO_PULL,
+        LONG_PRESS, DOUBLE_TAP, PINCH, DISPLAY_MOVE_TASK, UI_WAIT_FOR, UI_SCROLL_UNTIL, UI_BATCH,
+        WIFI_STATUS, WIFI_SCAN, WIFI_SET, BLUETOOTH_STATUS, BLUETOOTH_DEVICES, BLUETOOTH_SET, NETWORK_CONTROL,
+        LOCATION_CURRENT, SENSORS_LIST, SENSORS_READ, HAPTICS_VIBRATE, AUDIO_ROUTE,
+        CALLS_STATE, CALLS_CONTROL, CALENDAR_CREATE, CALENDAR_UPDATE, CALENDAR_DELETE,
+        CONTACTS_CREATE, CONTACTS_UPDATE, CONTACTS_DELETE, MEDIASTORE_RECENT,
+        SCHEDULER_SET, SCHEDULER_LIST, SCHEDULER_CANCEL,
+        OPEN_URI, INTENT_LAUNCH, PACKAGES_INSPECT, PACKAGES_MANAGE,
+        CAMERA_CAPTURE, CAMERA_SCAN_QR, OCR_SNAPSHOT,
+        EVENTS_SUBSCRIBE, EVENTS_UNSUBSCRIBE, EVENTS_LIST, EVENTS_POLL,
+        WEBHOOKS_SET, WEBHOOKS_LIST, WEBHOOKS_DELETE, WEBHOOKS_TEST,
     )
     from tools import TOOLSET, _room_guard, armed_hint, bind_stores, make_handlers
     from working_lease import WorkingLeaseManager
@@ -182,6 +202,17 @@ def _prompt(_info=None) -> str:
         "mobile_gate_get and mobile_gate_set inspect and toggle Hands system gates (backend, target display, accessibility service, notification streaming, protected packages, keep-awake) remotely. "
         "mobile_shell executes privileged shell commands via Shizuku (UID 2000, com.android.shell) with full adb capabilities. "
         "mobile_power_wake turns on the display. mobile_keyguard_dismiss dismisses or unlocks the lockscreen. mobile_shizuku_connect connects or binds Hands to Shizuku's privileged service. "
+        "Expanded controls: mobile_long_press, mobile_double_tap, mobile_pinch, mobile_display_move_task, "
+        "mobile_ui_wait_for, mobile_ui_scroll_until, mobile_ui_batch (macros on phone or agent screen); "
+        "mobile_type now supports full Unicode (Indic scripts/emojis/newlines), optional ref/snapshot_id, clear, and Enter submit; "
+        "mobile_press supports all 27 keys plus notifications/quick_settings/split_screen/power_dialog/screenshot_key. "
+        "Connectivity & hardware: mobile_wifi_status/scan/set, mobile_bluetooth_status/devices/set, mobile_network_control, "
+        "mobile_location_current, mobile_sensors_list/read, mobile_haptics_vibrate, mobile_audio_route. "
+        "Telephony, direct PIM & scheduling: mobile_calls_state/control, mobile_calendar_create/update/delete, "
+        "mobile_contacts_create/update/delete, mobile_mediastore_recent, mobile_scheduler_set/list/cancel. "
+        "Deep intents, packages, camera & OCR: mobile_open_uri, mobile_intent_launch, mobile_packages_inspect/manage, "
+        "mobile_camera_capture/scan_qr, mobile_ocr_snapshot. "
+        "Push events & webhooks: mobile_events_subscribe/unsubscribe/list/poll, mobile_webhooks_set/list/delete/test (SSE GET /v1/events + signed HTTP POST webhooks to Hermes or OpenClaw). "
         "Phone files: mobile_files_access reports the All files grant and mounted shared-storage roots; "
         "use mobile_arm(direct_only=true) for file/direct-API tasks without enabling Accessibility, "
         "including when the operator explicitly switched it off. This mode blocks screen tools even if "
@@ -305,6 +336,16 @@ def register(ctx):
         TELEMETRY, GATE_GET, GATE_SET, SHELL, POWER_WAKE, KEYGUARD_DISMISS, SHIZUKU_CONNECT,
         RECORDER_STATUS, TRANSCRIPTS_LIST, TRANSCRIPTS_SEARCH, TRANSCRIPTS_ACK,
         RECORDER_CONTROL, RECORDER_CALL_SYNC, RECORDER_AUDIO_PULL,
+        LONG_PRESS, DOUBLE_TAP, PINCH, DISPLAY_MOVE_TASK, UI_WAIT_FOR, UI_SCROLL_UNTIL, UI_BATCH,
+        WIFI_STATUS, WIFI_SCAN, WIFI_SET, BLUETOOTH_STATUS, BLUETOOTH_DEVICES, BLUETOOTH_SET, NETWORK_CONTROL,
+        LOCATION_CURRENT, SENSORS_LIST, SENSORS_READ, HAPTICS_VIBRATE, AUDIO_ROUTE,
+        CALLS_STATE, CALLS_CONTROL, CALENDAR_CREATE, CALENDAR_UPDATE, CALENDAR_DELETE,
+        CONTACTS_CREATE, CONTACTS_UPDATE, CONTACTS_DELETE, MEDIASTORE_RECENT,
+        SCHEDULER_SET, SCHEDULER_LIST, SCHEDULER_CANCEL,
+        OPEN_URI, INTENT_LAUNCH, PACKAGES_INSPECT, PACKAGES_MANAGE,
+        CAMERA_CAPTURE, CAMERA_SCAN_QR, OCR_SNAPSHOT,
+        EVENTS_SUBSCRIBE, EVENTS_UNSUBSCRIBE, EVENTS_LIST, EVENTS_POLL,
+        WEBHOOKS_SET, WEBHOOKS_LIST, WEBHOOKS_DELETE, WEBHOOKS_TEST,
     ) if mobile_enabled else ():
         ctx.register_tool(
             name=schema["name"],

@@ -256,6 +256,8 @@ class RelayState:
         self.lanes: dict[str, object] = {}
         # Per-device armed / foreground hints from phone status frames.
         self.live_meta: dict[str, dict] = {}
+        self.hands_events: list[dict] = []
+        self.hands_event_cap = 200
         self.lock = threading.Lock()
         self.lane_write_lock = threading.Lock()
         self.notif_deliveries: dict[tuple[str, str, str], tuple[float, str]] = {}
@@ -1138,6 +1140,10 @@ class CompanionHandler(BaseHTTPRequestHandler):
         if path in ("/companion/host/metrics", "/companion/host/status") and self._operator_ok():
             return True
         header = self.headers.get("Authorization") or ""
+        if path == "/companion/hands/event":
+            secret = (os.environ.get("HERMES_HANDS_WEBHOOK_SECRET") or "").strip()
+            if secret and header == f"Bearer {secret}":
+                return True
         if path.startswith("/companion/peers/turn"):
             # Relay-to-relay: only a granted peer credential may ask this host for a turn.
             return self.state.peers.authorized(header) is not None
@@ -1329,6 +1335,28 @@ class CompanionHandler(BaseHTTPRequestHandler):
                 if isinstance(res, dict) and "armed" in res:
                     self.state._apply_live_meta(device_id, res)
                 return self._json(result)
+            if path == "/companion/hands/event" and self.command == "POST":
+                body = self._read_json()
+                ev = {
+                    "seq": body.get("seq"),
+                    "type": str(body.get("type") or "unknown"),
+                    "timestamp_ms": body.get("timestamp_ms") or int(time.time() * 1000),
+                    "payload": body.get("payload") if isinstance(body.get("payload"), dict) else {},
+                    "received_at": time.time(),
+                }
+                with self.state.lock:
+                    self.state.hands_events.append(ev)
+                    if len(self.state.hands_events) > self.state.hands_event_cap:
+                        del self.state.hands_events[: len(self.state.hands_events) - self.state.hands_event_cap]
+                    buffered = len(self.state.hands_events)
+                return self._json({"ok": True, "accepted": True, "buffered": buffered})
+            if path == "/companion/hands/events" and self.command == "GET":
+                query = parse_qs(urlparse(self.path).query)
+                after = int((query.get("after_seq") or ["0"])[0] or 0)
+                limit = min(200, max(1, int((query.get("limit") or ["50"])[0] or 50)))
+                with self.state.lock:
+                    events = [e for e in self.state.hands_events if int(e.get("seq") or 0) > after][-limit:]
+                return self._json({"ok": True, "events": events, "count": len(events)})
             if path in ("/companion/host/metrics", "/companion/host/status") and self.command == "GET":
                 try:
                     return self._json(collect_metrics(workspace_dir()))

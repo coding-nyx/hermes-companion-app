@@ -100,7 +100,7 @@ class HandsClient(
             val holder = if (action in setOf("device.disarm", "device.arm.renew")) requestedLease
                 else leases[controllerId]?.lastOrNull()
             holder?.let { body.put("lease_id", it) }
-            if (action in setOf("device.click", "device.swipe", "device.scroll") &&
+            if (action in setOf("device.click", "device.long_press", "device.double_tap", "device.pinch", "device.type", "device.swipe", "device.scroll") &&
                 listOf("ref", "from_ref", "to_ref").any { arguments.optString(it).isNotBlank() } && !arguments.has("snapshot_id")) {
                 val snapshot = snapshots[controllerId] ?: return HandsReply(false, errorCode = "stale_ref", message = "Obtain a fresh snapshot for this controller")
                 arguments.put("snapshot_id", snapshot)
@@ -334,7 +334,7 @@ class HandsClient(
 
     companion object {
         private val PROTECTED_RULE = Regex("^[a-z_][a-z0-9_]*(\\.[a-z0-9_]+)+(\\.\\*)?$")
-        private val INVALIDATE_OBSERVATION = setOf("device.arm", "device.disarm", "device.click", "device.type", "device.swipe",
+        private val INVALIDATE_OBSERVATION = setOf("device.arm", "device.disarm", "device.click", "device.long_press", "device.double_tap", "device.pinch", "device.type", "device.swipe",
             "device.scroll", "device.press", "device.open_app", "device.screenshot", "device.agent_screen.start", "device.agent_screen.stop")
         fun controllerId(origin: String, profile: String): String = MessageDigest.getInstance("SHA-256")
             .digest((origin.trimEnd('/') + "\n" + profile).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

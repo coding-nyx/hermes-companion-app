@@ -364,6 +364,18 @@ data class SnapshotNode(
     val text: String = "",
     val clickable: Boolean = false,
     val bounds: List<Int> = emptyList(),
+    val resourceId: String = "",
+    val contentDesc: String = "",
+    val hint: String = "",
+    val checked: Boolean = false,
+    val checkable: Boolean = false,
+    val selected: Boolean = false,
+    val enabled: Boolean = true,
+    val focused: Boolean = false,
+    val scrollable: Boolean = false,
+    val editable: Boolean = false,
+    val longClickable: Boolean = false,
+    val password: Boolean = false,
 )
 
 @Serializable

@@ -124,6 +124,7 @@ class MainActivity : ComponentActivity() {
                             notification.launch(Manifest.permission.POST_NOTIFICATIONS) else startHost()
                     },
                     onStopService = { startService(Intent(this, HandsHostService::class.java).setAction(HandsHostService.STOP)) },
+                    onUnattendedRearm = runtime::setAllowUnattendedRearm,
                     onAlwaysOn = { enabled ->
                         runtime.setAlwaysOn(enabled)
                         if (enabled) {
@@ -449,6 +450,7 @@ fun HandsScreen(
     initialTab: Int = 0,
     onAccessibilityToggle: (Boolean) -> Unit = { onAccessibility() },
     onAlwaysOn: (Boolean) -> Unit = {},
+    onUnattendedRearm: (Boolean) -> Unit = {},
     onBatteryOptimization: () -> Unit = {},
 ) {
     var tab by remember(initialTab) { mutableIntStateOf(initialTab) }
@@ -491,7 +493,7 @@ fun HandsScreen(
             when (tab) {
                 0 -> ControlTab(state, engine, permissions, privacyActive, onStart, onStopService, onDisarm, onBackend,
                     onTarget, onShizuku, onOpenShizuku, onOverlay, onNotifications, onStartScreen, onProtect,
-                    onPrivateEntry, onAccessibilityToggle, onAlwaysOn, onBatteryOptimization)
+                    onPrivateEntry, onAccessibilityToggle, onAlwaysOn, onUnattendedRearm, onBatteryOptimization)
                 1 -> ClientsTab(state, clients, remote, onRemote, onPair, onCopyFingerprint, onCreateToken, onRevokeClient, onRevoke)
                 2 -> AccessTab(permissions, onPermission, onRefreshPermissions, onCopySecureGrant, onAccessibilityToggle)
                 else -> AlertsTab(state, notificationSharing, permissions, onNotificationSharing, onStopSharing, onPermission)
@@ -521,6 +523,7 @@ private fun ControlTab(
     onPrivateEntry: () -> Unit,
     onAccessibilityToggle: (Boolean) -> Unit,
     onAlwaysOn: (Boolean) -> Unit,
+    onUnattendedRearm: (Boolean) -> Unit,
     onBatteryOptimization: () -> Unit,
 ) {
     var protectDraft by remember(state.protectedPackages) { mutableStateOf(state.protectedPackages.joinToString("\n")) }
@@ -547,6 +550,13 @@ private fun ControlTab(
             { onAlwaysOn(!state.alwaysOn) },
             Modifier.testTag("hands.always_on.toggle"),
             summary = "Start automatically after a restart or update.",
+        )
+        PreferenceToggle(
+            "Re-arm without asking",
+            state.allowUnattendedRearm,
+            { onUnattendedRearm(!state.allowUnattendedRearm) },
+            Modifier.testTag("hands.unattended_rearm.toggle"),
+            summary = "Let a paired agent turn phone control back on after a restart or when its time runs out.",
         )
         if (!state.batteryUnrestricted && (state.alwaysOn || state.serving)) {
             Box(Modifier.padding(top = 12.dp)) {

@@ -23,11 +23,12 @@ class HandsHttpServer(
     private val port: Int = 8765,
     private val remoteIdentity: TlsIdentity? = null,
     private val pair: ((JSONObject, String) -> JSONObject)? = null,
+    private val streamEvents: (((JSONObject) -> Unit) -> () -> Unit)? = null,
 ) : AutoCloseable {
     @Volatile private var socket: ServerSocket? = null
     @Volatile private var closed = false
     private val clients = java.util.concurrent.ConcurrentHashMap.newKeySet<Socket>()
-    private val workers = ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(8))
+    private val workers = ThreadPoolExecutor(2, 16, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16))
     private val deadlines = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private val connectionRate = RequestRate(600, 1200)
     private val pairingRate = RequestRate(5, 30)
@@ -144,6 +145,12 @@ class HandsHttpServer(
                 }
                 request[0] == "POST" && request[1] == "/v1/commands" -> jsonBody(393216)
                 request[0] == "GET" && request[1] == "/v1/status" && bodyLength == 0 -> null
+                request[0] == "GET" && (request[1] == "/v1/events" || request[1].startsWith("/v1/events?")) && bodyLength == 0 && streamEvents != null -> {
+                    readDeadline.cancel(false)
+                    client.soTimeout = 0
+                    serveEventStream(client, request[1])
+                    return
+                }
                 else -> { respond(client, 404, error("not_found", "Unknown API route")); return }
             }
             readDeadline.cancel(false)
@@ -178,6 +185,38 @@ class HandsHttpServer(
         val bytes = body.toString().toByteArray(Charsets.UTF_8)
         val headers = "HTTP/1.1 $status Response\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         client.getOutputStream().apply { write(headers.toByteArray(Charsets.US_ASCII)); write(bytes); flush() }
+    }
+
+    private fun serveEventStream(client: Socket, rawPath: String) {
+        val queryTypes = rawPath.substringAfter("types=", "").substringBefore('&')
+            .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val queue = java.util.concurrent.LinkedBlockingQueue<JSONObject>(128)
+        val unsubscribe = checkNotNull(streamEvents).invoke { ev -> queue.offer(ev) }
+        try {
+            val out = client.getOutputStream()
+            val headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+            out.write(headers.toByteArray(Charsets.US_ASCII))
+            out.write("event: ready\ndata: {\"ok\":true}\n\n".toByteArray(Charsets.UTF_8))
+            out.flush()
+            while (!closed && !client.isClosed && !Thread.currentThread().isInterrupted) {
+                val ev = queue.poll(20, TimeUnit.SECONDS)
+                if (ev == null) {
+                    out.write(": heartbeat\n\n".toByteArray(Charsets.US_ASCII))
+                    out.flush()
+                } else {
+                    val evType = ev.optString("type")
+                    if (queryTypes.isEmpty() || "*" in queryTypes || evType in queryTypes) {
+                        val frame = "id: ${ev.optLong("seq")}\nevent: $evType\ndata: $ev\n\n"
+                        out.write(frame.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Normal SSE client disconnect or server shutdown.
+        } finally {
+            unsubscribe()
+        }
     }
 
     @Synchronized override fun close() {

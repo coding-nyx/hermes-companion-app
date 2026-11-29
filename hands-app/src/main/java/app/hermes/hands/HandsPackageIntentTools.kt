@@ -1,0 +1,233 @@
+package app.hermes.hands
+
+import android.app.ActivityOptions
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+
+/**
+ * Deep URI/Intent launching and privileged/non-privileged package inspection & management.
+ */
+internal class HandsPackageIntentTools(
+    private val context: Context,
+    private val isProtectedPackage: (String) -> Boolean,
+    private val runShell: ((String) -> JSONObject)? = null,
+) {
+    fun execute(action: String, args: JSONObject, checkAllowed: () -> Unit): JSONObject? {
+        if (action !in ACTIONS) return null
+        checkAllowed()
+        return when (action) {
+            "device.open_uri" -> openUri(args)
+            "device.intent.launch" -> launchIntent(args)
+            "device.packages.inspect" -> inspectPackages(args)
+            "device.packages.manage" -> managePackage(args)
+            else -> null
+        }
+    }
+
+    private fun openUri(args: JSONObject): JSONObject {
+        val uriText = args.getString("uri").trim()
+        require(uriText.isNotEmpty()) { "uri is required" }
+        val pkg = args.optString("package").takeIf { it.isNotBlank() }?.also {
+            if (isProtectedPackage(it)) throw IllegalStateException("protected_package")
+        }
+        val mime = args.optString("mime_type").takeIf { it.isNotBlank() }
+        val displayId = args.optInt("display_id", 0)
+        if (displayId > 0) {
+            val cmdFn = runShell ?: throw IllegalStateException("shizuku_required")
+            val pkgFlag = if (pkg != null) " -p ${shellQuote(pkg)}" else ""
+            val mimeFlag = if (mime != null) " -t ${shellQuote(mime)}" else ""
+            val cmd = "am start --user 0 --display $displayId --windowingMode 1 -a android.intent.action.VIEW -d ${shellQuote(uriText)}$pkgFlag$mimeFlag"
+            val res = cmdFn(cmd)
+            if (res.optInt("exit_code", -1) != 0) throw IllegalStateException("uri_launch_failed")
+            return JSONObject().put("opened", true).put("uri", uriText).put("display_id", displayId).put("source", "shizuku")
+        }
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            if (mime != null) setDataAndType(Uri.parse(uriText), mime) else data = Uri.parse(uriText)
+            if (pkg != null) setPackage(pkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(intent)
+        return JSONObject().put("opened", true).put("uri", uriText).put("display_id", 0)
+    }
+
+    private fun launchIntent(args: JSONObject): JSONObject {
+        val actionName = args.optString("action").takeIf { it.isNotBlank() }
+        val pkg = args.optString("package").takeIf { it.isNotBlank() }?.also {
+            if (isProtectedPackage(it)) throw IllegalStateException("protected_package")
+        }
+        val className = args.optString("class_name").takeIf { it.isNotBlank() }
+        val dataUri = args.optString("data_uri").takeIf { it.isNotBlank() }
+        val mime = args.optString("mime_type").takeIf { it.isNotBlank() }
+        val broadcast = args.optBoolean("broadcast", false)
+        val displayId = args.optInt("display_id", 0)
+        require(actionName != null || (pkg != null && className != null) || dataUri != null) { "invalid_intent" }
+
+        val intent = Intent().apply {
+            if (actionName != null) action = actionName
+            if (pkg != null && className != null) component = ComponentName(pkg, className)
+            else if (pkg != null) setPackage(pkg)
+            if (dataUri != null && mime != null) setDataAndType(Uri.parse(dataUri), mime)
+            else if (dataUri != null) data = Uri.parse(dataUri)
+            else if (mime != null) type = mime
+            val extras = args.optJSONObject("extras")
+            if (extras != null) {
+                extras.keys().forEach { key ->
+                    when (val value = extras.get(key)) {
+                        is Boolean -> putExtra(key, value)
+                        is Int -> putExtra(key, value)
+                        is Long -> putExtra(key, value)
+                        is Double -> putExtra(key, value)
+                        is String -> putExtra(key, value)
+                    }
+                }
+            }
+            if (!broadcast) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        if (broadcast) {
+            context.sendBroadcast(intent)
+            return JSONObject().put("sent", true).put("broadcast", true)
+        }
+
+        val options = if (displayId > 0) {
+            ActivityOptions.makeBasic().apply { launchDisplayId = displayId }.toBundle()
+        } else null
+        context.startActivity(intent, options)
+        return JSONObject()
+            .put("launched", true)
+            .put("action", actionName.orEmpty())
+            .put("package", pkg.orEmpty())
+            .put("display_id", displayId)
+    }
+
+    private fun inspectPackages(args: JSONObject): JSONObject {
+        val pm = context.packageManager
+        val pkg = args.optString("package").takeIf { it.isNotBlank() }
+        if (pkg != null) {
+            val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or PackageManager.GET_SIGNING_CERTIFICATES
+            val info: PackageInfo = try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(flags.toLong()))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkg, flags)
+                }
+            } catch (_: PackageManager.NameNotFoundException) {
+                throw IllegalStateException("package_not_found")
+            }
+            val appInfo = info.applicationInfo
+            val perms = JSONArray()
+            val req = info.requestedPermissions.orEmpty()
+            val reqFlags = info.requestedPermissionsFlags
+            for (i in req.indices) {
+                val granted = reqFlags != null && i < reqFlags.size && (reqFlags[i] and PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0
+                perms.put(JSONObject().put("name", req[i]).put("granted", granted))
+            }
+            val sigDigest = runCatching {
+                val sig = info.signingInfo?.apkContentsSigners?.firstOrNull()
+                sig?.let {
+                    MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) }
+                }.orEmpty()
+            }.getOrDefault("")
+            val launcher = pm.getLaunchIntentForPackage(pkg)?.component?.className.orEmpty()
+            return JSONObject()
+                .put("package", info.packageName)
+                .put("label", appInfo?.loadLabel(pm)?.toString().orEmpty())
+                .put("version_name", info.versionName.orEmpty())
+                .put("version_code", info.longVersionCode)
+                .put("enabled", appInfo?.enabled ?: false)
+                .put("system_app", ((appInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM) != 0)
+                .put("target_sdk", appInfo?.targetSdkVersion ?: 0)
+                .put("min_sdk", appInfo?.minSdkVersion ?: 0)
+                .put("launcher_activity", launcher)
+                .put("first_install_time_ms", info.firstInstallTime)
+                .put("last_update_time_ms", info.lastUpdateTime)
+                .put("signing_sha256", sigDigest)
+                .put("protected", isProtectedPackage(pkg))
+                .put("permissions", perms)
+        }
+
+        val query = args.optString("query").trim().lowercase()
+        val includeSystem = args.optBoolean("include_system", false)
+        val limit = args.optInt("limit", 120).coerceIn(1, 500)
+        val installed = if (Build.VERSION.SDK_INT >= 33) {
+            pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getInstalledPackages(0)
+        }
+        val items = JSONArray()
+        for (info in installed) {
+            val appInfo = info.applicationInfo ?: continue
+            val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            if (!includeSystem && isSystem) continue
+            val label = appInfo.loadLabel(pm).toString()
+            if (query.isNotEmpty() && !info.packageName.lowercase().contains(query) && !label.lowercase().contains(query)) continue
+            items.put(
+                JSONObject()
+                    .put("package", info.packageName)
+                    .put("label", label.take(120))
+                    .put("version_name", info.versionName.orEmpty())
+                    .put("version_code", info.longVersionCode)
+                    .put("enabled", appInfo.enabled)
+                    .put("system_app", isSystem)
+                    .put("protected", isProtectedPackage(info.packageName)),
+            )
+            if (items.length() >= limit) break
+        }
+        return JSONObject().put("packages", items).put("count", items.length())
+    }
+
+    private fun managePackage(args: JSONObject): JSONObject {
+        val pkg = args.getString("package").trim()
+        require(pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+"))) { "invalid_package" }
+        if (isProtectedPackage(pkg)) throw IllegalStateException("protected_package")
+        val op = args.getString("operation").lowercase()
+        val cmdFn = runShell ?: throw IllegalStateException("shizuku_required")
+
+        val shellCmd = when (op) {
+            "grant", "revoke" -> {
+                val perm = args.getString("permission").trim()
+                require(perm.matches(Regex("[A-Za-z][A-Za-z0-9_.]*"))) { "invalid_permission" }
+                "pm $op ${shellQuote(pkg)} ${shellQuote(perm)}"
+            }
+            "force_stop" -> "am force-stop ${shellQuote(pkg)}"
+            "clear_cache" -> "rm -rf /sdcard/Android/data/${shellQuote(pkg)}/cache/* 2>/dev/null; cmd package clear --cache-only --user 0 ${shellQuote(pkg)} || pm clear --cache-only ${shellQuote(pkg)}"
+            "disable" -> {
+                if (pkg == context.packageName) throw IllegalStateException("cannot_disable_self")
+                "pm disable-user --user 0 ${shellQuote(pkg)}"
+            }
+            "enable" -> "pm enable ${shellQuote(pkg)}"
+            else -> throw IllegalArgumentException("unsupported_package_operation")
+        }
+        val res = cmdFn(shellCmd)
+        val ok = res.optInt("exit_code", -1) == 0
+        if (!ok) throw IllegalStateException("package_manage_failed")
+        return JSONObject()
+            .put("ok", true)
+            .put("package", pkg)
+            .put("operation", op)
+            .put("stdout", res.optString("stdout").trim())
+    }
+
+    private fun shellQuote(value: String): String = "'" + value.replace("'", "'\"'\"'") + "'"
+
+    companion object {
+        val ACTIONS = setOf(
+            "device.open_uri",
+            "device.intent.launch",
+            "device.packages.inspect",
+            "device.packages.manage",
+        )
+    }
+}

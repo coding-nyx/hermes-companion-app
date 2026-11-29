@@ -2,6 +2,8 @@ package app.hermes.hands.engine
 
 import android.app.UiAutomation
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -15,6 +17,9 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -313,7 +318,18 @@ class PrivilegedHandsService @Keep constructor(context: Context) : IHandsService
             if (arguments.length > 32_768) throw Failure("invalid_arguments", "Arguments exceed the command limit")
             val args = JSONObject(arguments)
             val epoch = args.optLong("_hands_session", -1)
-            val systemActions = setOf("device.shell.exec", "device.power.wake", "device.keyguard.dismiss", "device.apps.install", "device.apps.uninstall")
+            val systemActions = setOf(
+                "device.shell.exec",
+                "device.power.wake",
+                "device.keyguard.dismiss",
+                "device.apps.install",
+                "device.apps.uninstall",
+                "device.clipboard.get",
+                "device.open_uri",
+                "device.intent.launch",
+                "device.packages.manage",
+                "device.display.move_task",
+            )
             if (action !in systemActions) {
                 sessions.require(epoch)
                 commandEpoch = epoch
@@ -451,21 +467,53 @@ class PrivilegedHandsService @Keep constructor(context: Context) : IHandsService
                     observations.remove(displayId)
                     JSONObject().put("display_id", displayId).put("input_submitted", true).put("delivery_verified", false)
                 }
-                "device.type" -> {
-                    input(displayId, "text", EnginePolicy.text(args.getString("text")))
+                "device.long_press" -> {
+                    val (width, height) = size(displayId)
+                    val xy = if (args.has("ref")) resolveRef(displayId, args) else {
+                        val values = args.optJSONArray("xy")
+                        (values?.getDouble(0) ?: args.getDouble("x")) to (values?.getDouble(1) ?: args.getDouble("y"))
+                    }
+                    val duration = args.optInt("duration_ms", 650).coerceIn(400, 5000)
+                    val cx = EnginePolicy.coordinate(xy.first, width)
+                    val cy = EnginePolicy.coordinate(xy.second, height)
+                    input(displayId, "swipe", cx, cy, cx, cy, duration.toString())
                     observations.remove(displayId)
-                    JSONObject().put("display_id", displayId).put("input_submitted", true).put("delivery_verified", false)
+                    JSONObject().put("display_id", displayId).put("input_submitted", true).put("long_press", true).put("duration_ms", duration)
                 }
-                "device.press" -> {
-                    val name = args.getString("key").lowercase()
-                    if (displayId != 0 && name in setOf("home", "recents")) throw Failure("unsupported_agent_key",
-                        "Home and Recents can affect the phone on some Android builds; use open_app or Back on the agent screen")
-                    val key = EnginePolicy.keys[name]
-                        ?: throw Failure("invalid_key", "Unsupported key")
-                    input(displayId, "keyevent", key.toString())
+                "device.double_tap" -> {
+                    val (width, height) = size(displayId)
+                    val xy = if (args.has("ref")) resolveRef(displayId, args) else {
+                        val values = args.optJSONArray("xy")
+                        (values?.getDouble(0) ?: args.getDouble("x")) to (values?.getDouble(1) ?: args.getDouble("y"))
+                    }
+                    val cx = EnginePolicy.coordinate(xy.first, width)
+                    val cy = EnginePolicy.coordinate(xy.second, height)
+                    input(displayId, "tap", cx, cy)
+                    try { Thread.sleep(60L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+                    input(displayId, "tap", cx, cy)
                     observations.remove(displayId)
-                    JSONObject().put("display_id", displayId).put("input_submitted", true).put("delivery_verified", false)
+                    JSONObject().put("display_id", displayId).put("input_submitted", true).put("double_tap", true)
                 }
+                "device.pinch" -> {
+                    val (width, height) = size(displayId)
+                    val xy = when {
+                        args.has("ref") -> resolveRef(displayId, args)
+                        args.has("x") && args.has("y") -> args.getDouble("x") to args.getDouble("y")
+                        else -> (width / 2.0) to (height / 2.0)
+                    }
+                    val scale = args.optDouble("scale", 1.5)
+                    if (!scale.isFinite() || scale <= 0.0 || scale > 10.0) {
+                        throw Failure("invalid_arguments", "Pinch scale must be between 0.01 and 10.0")
+                    }
+                    val duration = EnginePolicy.duration(args.optInt("duration_ms", 350))
+                    injectPinch(displayId, xy.first.toFloat(), xy.second.toFloat(), width.toFloat(), height.toFloat(), scale, duration)
+                    observations.remove(displayId)
+                    JSONObject().put("display_id", displayId).put("input_submitted", true).put("scale", scale)
+                }
+                "device.type" -> typeText(displayId, args)
+                "device.press" -> pressKey(displayId, args)
+                "device.clipboard.get" -> readClipboard()
+                "device.display.move_task" -> moveTaskToDisplay(args, displayId)
                 "device.open_app" -> openApp(args, displayId)
                 "device.apps" -> {
                     val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
@@ -616,9 +664,20 @@ class PrivilegedHandsService @Keep constructor(context: Context) : IHandsService
         output.put(JSONObject().put("ref", ref)
             .put("role", node.className?.toString()?.substringAfterLast('.').orEmpty())
             .put("text", if (password) "[private]" else privateValues.sanitize(node.text?.toString().orEmpty()).take(240))
+            .put("content_desc", if (password) "" else privateValues.sanitize(node.contentDescription?.toString().orEmpty()).take(240))
             .put("description", if (password) "" else privateValues.sanitize(node.contentDescription?.toString().orEmpty()).take(240))
-            .put("clickable", node.isClickable).put("editable", node.isEditable).put("enabled", node.isEnabled)
-            .put("focused", node.isFocused).put("password", password).put("scrollable", node.isScrollable)
+            .put("resource_id", node.viewIdResourceName.orEmpty().take(160))
+            .put("hint", if (password || Build.VERSION.SDK_INT < 26) "" else privateValues.sanitize(node.hintText?.toString().orEmpty()).take(160))
+            .put("clickable", node.isClickable)
+            .put("long_clickable", node.isLongClickable)
+            .put("checkable", node.isCheckable)
+            .put("checked", node.isChecked)
+            .put("selected", node.isSelected)
+            .put("editable", node.isEditable)
+            .put("enabled", node.isEnabled)
+            .put("focused", node.isFocused)
+            .put("password", password)
+            .put("scrollable", node.isScrollable)
             .put("bounds", JSONArray(listOf(rect.left, rect.top, rect.right, rect.bottom))))
         onNode?.invoke(ref, node)
         for (index in 0 until node.childCount) {
@@ -906,6 +965,264 @@ class PrivilegedHandsService @Keep constructor(context: Context) : IHandsService
 
     private fun checkOwner() {
         if (Binder.getCallingUid() != ownerUid) throw SecurityException("Caller is not the Hands application")
+    }
+
+    private fun typeText(displayId: Int, args: JSONObject): JSONObject {
+        val text = args.optString("text", "")
+        val clear = args.optBoolean("clear", false)
+        val submit = args.optBoolean("submit", false)
+        if (!clear && text.isEmpty()) throw Failure("invalid_text", "Supply text or clear=true")
+        if (text.length > 4000) throw Failure("invalid_text", "Text exceeds 4000 characters")
+        if (args.has("ref")) {
+            val (width, height) = size(displayId)
+            val xy = resolveRef(displayId, args)
+            input(displayId, "tap", EnginePolicy.coordinate(xy.first, width), EnginePolicy.coordinate(xy.second, height))
+            try { Thread.sleep(80L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        }
+        var method = "input_text"
+        if (clear) {
+            val replaced = setFocusedNodeText(displayId, text)
+            if (replaced) {
+                method = "accessibility_set_text"
+            } else if (text.isNotEmpty()) {
+                input(displayId, "keyevent", "123")
+                pasteViaShellClipboard(displayId, text)
+                method = "clipboard_paste"
+            }
+        } else if (EnginePolicy.isDirectAscii(text)) {
+            input(displayId, "text", EnginePolicy.text(text))
+        } else {
+            val pasted = runCatching { pasteViaShellClipboard(displayId, text) }.getOrDefault(false)
+            if (pasted) {
+                method = "clipboard_paste"
+            } else if (setFocusedNodeText(displayId, text)) {
+                method = "accessibility_set_text"
+            } else {
+                throw Failure("type_failed", "Could not inject Unicode text into focused input")
+            }
+        }
+        if (submit) {
+            try { Thread.sleep(60L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+            input(displayId, "keyevent", "66")
+        }
+        observations.remove(displayId)
+        return JSONObject()
+            .put("display_id", displayId)
+            .put("input_submitted", true)
+            .put("method", method)
+            .put("submitted", submit)
+            .put("cleared", clear)
+            .put("delivery_verified", false)
+    }
+
+    private fun setFocusedNodeText(displayId: Int, text: String): Boolean {
+        return withAutomation { automation ->
+            withRoot(automation, displayId) { root ->
+                val target = findEditableFocus(root) ?: return@withRoot false
+                val bundle = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                }
+                try {
+                    target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, bundle)
+                } finally {
+                    bundle.clear()
+                }
+            } == true
+        }
+    }
+
+    private fun findEditableFocus(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isEditable && node.isEnabled && (node.isFocused || node.isAccessibilityFocused)) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val match = findEditableFocus(child)
+            if (match != null) {
+                if (match !== child) child.recycle()
+                return match
+            }
+            child.recycle()
+        }
+        return null
+    }
+
+    private fun pasteViaShellClipboard(displayId: Int, text: String): Boolean {
+        val cm = shellContext.getSystemService(ClipboardManager::class.java) ?: return false
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var ok = false
+        Handler(Looper.getMainLooper()).post {
+            try {
+                cm.setPrimaryClip(ClipData.newPlainText("hands", text))
+                ok = true
+            } catch (_: Throwable) {
+                ok = false
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(1500, TimeUnit.MILLISECONDS)
+        if (!ok) return false
+        try { Thread.sleep(50L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        input(displayId, "keyevent", "279")
+        return true
+    }
+
+    private fun pressKey(displayId: Int, args: JSONObject): JSONObject {
+        val name = args.getString("key").lowercase()
+        when (name) {
+            "notifications" -> {
+                command(listOf("/system/bin/cmd", "statusbar", "expand-notifications"))
+            }
+            "quick_settings" -> {
+                command(listOf("/system/bin/cmd", "statusbar", "expand-settings"))
+            }
+            "collapse_statusbar" -> {
+                command(listOf("/system/bin/cmd", "statusbar", "collapse"))
+            }
+            "power_dialog" -> {
+                input(displayId, "keyevent", "--longpress", "26")
+            }
+            "screenshot_key" -> {
+                input(displayId, "keyevent", "120")
+            }
+            "lock_screen" -> {
+                input(displayId, "keyevent", "26")
+            }
+            else -> {
+                if (displayId != 0 && name in setOf("home", "recents")) {
+                    throw Failure(
+                        "unsupported_agent_key",
+                        "Home and Recents can affect the phone on some Android builds; use open_app or Back on the agent screen",
+                    )
+                }
+                val key = EnginePolicy.keys[name] ?: throw Failure("invalid_key", "Unsupported key")
+                input(displayId, "keyevent", key.toString())
+            }
+        }
+        observations.remove(displayId)
+        return JSONObject().put("display_id", displayId).put("key", name).put("input_submitted", true).put("delivery_verified", false)
+    }
+
+    private fun injectPinch(
+        displayId: Int,
+        cx: Float,
+        cy: Float,
+        width: Float,
+        height: Float,
+        scale: Double,
+        durationMs: Int,
+    ) {
+        val minEdge = minOf(width, height)
+        val startRadius = if (scale >= 1.0) minEdge * 0.08f else minEdge * 0.32f
+        val endRadius = (startRadius * scale.toFloat()).coerceIn(16f, minEdge * 0.45f)
+        val steps = (durationMs / 16).coerceIn(8, 60)
+        val downTime = SystemClock.uptimeMillis()
+        val setDisplayId = runCatching {
+            MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+        }.getOrNull()
+
+        fun buildEvent(eventTime: Long, action: Int, pointerCount: Int, r: Float): MotionEvent {
+            val props = Array(pointerCount) { idx ->
+                MotionEvent.PointerProperties().apply {
+                    id = idx
+                    toolType = MotionEvent.TOOL_TYPE_FINGER
+                }
+            }
+            val coords = Array(pointerCount) { idx ->
+                val sign = if (idx == 0) -1f else 1f
+                MotionEvent.PointerCoords().apply {
+                    x = (cx + sign * r).coerceIn(1f, width - 1f)
+                    y = (cy + sign * r * 0.4f).coerceIn(1f, height - 1f)
+                    pressure = 1f
+                    size = 1f
+                }
+            }
+            val ev = MotionEvent.obtain(
+                downTime, eventTime, action, pointerCount, props, coords,
+                0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0,
+            )
+            if (displayId != 0) runCatching { setDisplayId?.invoke(ev, displayId) }
+            return ev
+        }
+
+        withAutomation { automation ->
+            fun send(ev: MotionEvent) {
+                try { automation.injectInputEvent(ev, true) } finally { ev.recycle() }
+            }
+            send(buildEvent(downTime, MotionEvent.ACTION_DOWN, 1, startRadius))
+            val pDown = (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) or MotionEvent.ACTION_POINTER_DOWN
+            send(buildEvent(downTime + 8, pDown, 2, startRadius))
+            for (step in 1..steps) {
+                val frac = step.toFloat() / steps
+                val r = startRadius + (endRadius - startRadius) * frac
+                val t = downTime + 8 + (durationMs.toLong() * step / steps)
+                send(buildEvent(t, MotionEvent.ACTION_MOVE, 2, r))
+                try { Thread.sleep(16L) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
+            }
+            val endTime = SystemClock.uptimeMillis()
+            val pUp = (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) or MotionEvent.ACTION_POINTER_UP
+            send(buildEvent(endTime, pUp, 2, endRadius))
+            send(buildEvent(endTime + 8, MotionEvent.ACTION_UP, 1, endRadius))
+        }
+    }
+
+    private fun readClipboard(): JSONObject {
+        val cm = shellContext.getSystemService(ClipboardManager::class.java)
+            ?: throw Failure("clipboard_unavailable", "ClipboardManager unavailable in shell context")
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var text = ""
+        var hasClip = false
+        var error: Throwable? = null
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val clip = cm.primaryClip
+                hasClip = clip != null && clip.itemCount > 0
+                if (hasClip && clip != null) {
+                    text = clip.getItemAt(0).coerceToText(shellContext)?.toString().orEmpty()
+                }
+            } catch (t: Throwable) {
+                error = t
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(1500, TimeUnit.MILLISECONDS)
+        error?.let { throw Failure("clipboard_read_failed", it.message ?: "Failed to read shell clipboard") }
+        return JSONObject()
+            .put("text", text)
+            .put("has_text", text.isNotEmpty())
+            .put("has_clip", hasClip)
+            .put("source", "shizuku_shell")
+    }
+
+    private fun moveTaskToDisplay(args: JSONObject, defaultDisplayId: Int): JSONObject {
+        val targetDisplayId = args.optInt("target_display_id", defaultDisplayId)
+        target(targetDisplayId)
+        var taskId = args.optInt("task_id", -1)
+        val pkg = args.optString("package").takeIf { it.isNotBlank() }?.let { EnginePolicy.packageName(it) }
+        if (taskId < 0) {
+            val allTasks = tasks(-1)
+            val match = if (pkg != null) {
+                allTasks.firstOrNull {
+                    it.topActivity?.packageName == pkg || it.baseActivity?.packageName == pkg
+                }
+            } else {
+                tasks(0).firstOrNull()
+            } ?: throw Failure("task_not_found", "No matching running task found to move")
+            taskId = match.taskId
+        }
+        val manager = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
+        val moveRoot = manager.javaClass.methods.firstOrNull {
+            (it.name == "moveRootTaskToDisplay" || it.name == "moveTaskToDisplay") && it.parameterTypes.size == 2
+        } ?: throw Failure("move_task_unsupported", "This Android build does not expose moveRootTaskToDisplay")
+        moveRoot.isAccessible = true
+        moveRoot.invoke(manager, taskId, targetDisplayId)
+        observations.remove(0)
+        observations.remove(targetDisplayId)
+        return JSONObject()
+            .put("moved", true)
+            .put("task_id", taskId)
+            .put("target_display_id", targetDisplayId)
+            .also { if (pkg != null) it.put("package", pkg) }
     }
 
     /** Independent displays have no primary status/navigation inset to inherit in a relay. */
