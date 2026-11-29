@@ -154,15 +154,22 @@ Speech detection (`ContinuousUtteranceDetector`):
   (so reverb tails end the turn), raised 1.5× while Hermes is audible on the loudspeaker. Soft passages
   about 15 dB under the speech do not split a sentence. It ends after the pacing silence, or after four
   seconds with no dip (noise that arrived mid-utterance, which then seeds the floor). The silence is adaptive around
-  the pacing setting: an utterance with under a second of voiced audio waits 300 ms longer (a hesitation), one with
-  over four seconds waits 200 ms less, always within 600 to 1,400 ms. `adaptiveQuietMs` is the whole rule.
+  the pacing setting: an utterance with 0.6 to 1 s of voiced audio waits 300 ms longer (a hesitation), one with over four
+  seconds waits 200 ms less, always within 600 to 1,400 ms. Under 0.6 s ("stop", "yes", "no") and anything said over
+  Hermes' voice keeps the plain setting. `adaptiveQuietMs` is the whole rule.
 - An onset with under 200 ms of voiced frames is discarded as noise and not uploaded.
 
-Hold and merge: a transcript that reads as cut off (ends on a comma, dash, ellipsis, hesitation or a word like
-"and", "the", "about", or contains "um"/"uh" without a question mark) is held for up to 1.5 s (`TurnMerge.HOLD_MS`). A
-continuation that arrives within that time is joined to it ("Um, I was going to ask about, tomorrow's weather.") and sent
-once; otherwise the fragment is sent as it was (`hold_expired` in the log). Finished sentences are never held. Muting
-or ending the call drops a held fragment. Barge-in still stops audible playback on the first words, held or not.
+Hold and merge: a transcript that reads as cut off is held for up to 1.5 s of quiet (`TurnMerge.HOLD_MS`). That means it
+ends on a comma, dash, ellipsis or a hesitation ("um", "uh"), on a word like "and", "the", "about" or "to" (and, in a run
+of more than three words, "so", "then", "that", "like", "well" or "from") with no closing full stop, or contains "um"/"uh"
+without one. A sentence that ends with a full stop, question mark or exclamation mark is never held for what it
+contains, and neither are backchannels ("mm-hmm", "uh-huh") or short commands and answers ("stop", "yes", "no", "cancel",
+"pause"). The wait counts only quiet time: while the caller is speaking, an utterance is queued or a transcription is
+running, the fragment keeps waiting, up to three times the hold in all. A continuation that arrives is joined to it
+("Um, I was going to ask about, tomorrow's weather.") and sent once; otherwise the fragment is sent as it was
+(`hold_expired` in the log). Muting or ending the call drops a held fragment. The control phrases "stop talking" and
+"cancel the task" are matched on the single utterance before any merge and drop a held fragment. Barge-in still stops
+audible playback on the first words, held or not.
 
 Barge-in: an onset only ducks audible playback. It commits (stops the reply and
 supersedes or steers the turn) once STT returns real words. A discarded onset, an

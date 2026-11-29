@@ -12,9 +12,15 @@ internal object TurnMerge {
     private val hesitations = setOf("um", "umm", "uh", "uhh", "er", "erm", "hmm", "hm", "mm")
     /** Words a finished sentence almost never ends on. Prepositions are left out: "go on" and "log in" are complete. */
     private val continuers = setOf(
-        "and", "but", "so", "or", "because", "then", "if", "to", "the", "a", "an", "of", "with", "that", "which",
-        "about", "my", "your", "i", "i'm", "i'd", "i'll", "like", "well", "also", "plus", "from", "into", "than",
+        "and", "but", "or", "because", "if", "to", "the", "a", "an", "of", "with", "which",
+        "about", "my", "your", "i", "i'm", "i'd", "i'll", "also", "plus", "into", "than",
     )
+
+    /** Words that end plenty of complete sentences ("Do it then.", "Like that."): a hint only in a longer, unpunctuated run. */
+    private val weakContinuers = setOf("so", "then", "that", "like", "well", "from")
+
+    /** Acknowledgement sounds, not the start of a thought. */
+    private val backchannel = Regex("(m+h?m+|mm+[ -]?hm+|uh[ -]?huh|uh[ -]?uh|huh|hmm+)")
 
     /** Words that make a short utterance a command or an answer: it goes out at once, whatever it ends on. */
     private val commandWords = setOf("stop", "yes", "no", "cancel", "pause", "yeah", "nope", "okay", "ok", "sure")
@@ -37,10 +43,13 @@ internal object TurnMerge {
         val words = text.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return false
         if (words.size <= 3 && words.any { it in commandWords }) return false
+        if (backchannel.matches(text.lowercase().trim().trimEnd('.', '!', ',', ' '))) return false
         if (words.last() in hesitations) return true
-        // A closing full stop is the recogniser's own sign the thought ended; trailing connectives count only without one.
-        if (!text.endsWith(".") && words.last() in continuers) return true
-        // A speaker still hesitating ("um, I was going to ask about, uh, tomorrow") has not got to the point.
+        // A closing full stop is the recogniser's own sign the thought ended, so what comes before it decides nothing.
+        if (text.endsWith(".")) return false
+        if (words.last() in continuers) return true
+        if (words.size > 3 && words.last() in weakContinuers) return true
+        // A speaker still hesitating ("um I was going to ask about tomorrow") has not got to the point.
         return words.any { it in hesitations }
     }
 
