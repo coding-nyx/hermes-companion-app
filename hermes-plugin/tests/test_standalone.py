@@ -201,6 +201,14 @@ class StandaloneOperatorTests(unittest.TestCase):
             self.assertEqual(msgs[0]["content"], "hello bishop")
 
     def test_list_sessions_newest_started_first_with_started_at_and_limit(self):
+        # Session ids are "sess-<profile>-<epoch ms>", so two creations in the same millisecond would share an id and
+        # this test would compare a row with itself. A deterministic clock keeps the two creations apart.
+        import itertools
+        clock = itertools.count(1_800_000_000_000, 1_000)
+        with patch("standalone._now_ms", lambda: next(clock)):
+            self._list_sessions_newest_started_first()
+
+    def _list_sessions_newest_started_first(self):
         first = self._json("POST", "/api/sessions?profile=coder", {"title": "first"}, status=201)["session"]
         op = self.relay.RequestHandlerClass.state.operator
         with op.lock:
