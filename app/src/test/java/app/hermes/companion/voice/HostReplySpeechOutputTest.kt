@@ -170,6 +170,52 @@ class HostReplySpeechOutputTest {
         assertTrue(local.closed)
     }
 
+    private fun failingStreamFixture(test: TestScope) = Fixture(test, events = listOf(SpeechStreamEvent.Ready,
+        SpeechStreamEvent.Failed(DashboardException("speech_stream_403", "private provider detail"))))
+
+    @Test fun aLongToolWaitAfterTheFirstSentenceDoesNotFailThePhoneVoice() = runTest {
+        val f = failingStreamFixture(this)
+        f.output.feedToken("Checking now.") // no sentence boundary yet: the full stop is the last character so far
+        runCurrent()
+        advanceTimeBy(30_000); runCurrent()
+        assertTrue("a tool run is not a broken voice", f.errors.isEmpty())
+        f.output.feedToken(" The build passed. Anything else?")
+        runCurrent()
+        assertEquals("the held first sentence goes out with what followed", listOf("Checking now. The build passed. Anything else? "), f.local.single().texts)
+        f.local.single().events.onStart(); runCurrent()
+        advanceTimeBy(30_000); runCurrent()
+        assertTrue(f.errors.isEmpty())
+        f.output.finishFeed(); runCurrent()
+        f.local.single().events.onCompleted(); runCurrent()
+        assertEquals(1, f.completed)
+        assertTrue(f.errors.isEmpty())
+    }
+
+    @Test fun aPhoneVoiceThatNeverStartsAfterTextWasHandedToItStillFailsAfterFifteenSeconds() = runTest {
+        val f = failingStreamFixture(this)
+        f.output.feedToken("One sentence. Then more")
+        runCurrent()
+        assertEquals(listOf("One sentence. "), f.local.single().texts)
+        advanceTimeBy(14_000); runCurrent()
+        assertTrue(f.errors.isEmpty())
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(listOf(NO_VOICE_PROBLEM), f.errors)
+    }
+
+    @Test fun eachHandOffToAStalledPhoneVoiceRestartsTheWait() = runTest {
+        val f = failingStreamFixture(this)
+        f.output.feedToken("First one. ")
+        runCurrent()
+        f.local.single().events.onStart(); runCurrent() // it speaks, then goes quiet
+        advanceTimeBy(20_000); runCurrent()
+        f.output.feedToken("Second one. ")
+        runCurrent()
+        advanceTimeBy(14_000); runCurrent()
+        assertTrue("fifteen seconds count from the latest hand-off", f.errors.isEmpty())
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(listOf(NO_VOICE_PROBLEM), f.errors)
+    }
+
     @Test fun aReplyWithNothingToSayCompletesWithoutWakingEitherVoice() = runTest {
         val f = Fixture(this)
         f.output.feedToken("```kotlin\nx()\n```")

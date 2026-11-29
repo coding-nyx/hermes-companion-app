@@ -47,12 +47,14 @@ internal class HostReplySpeechOutput(
         var host: SpeechOutput? = null
         var offline: SpeechOutput? = null
         var watchdog: Job? = null
+        var epoch = 0L
     }
 
     private fun current(): Reply {
         reply?.let { return it }
         val turn = Reply()
         val epoch = ++serial
+        turn.epoch = epoch
         reply = turn
         if (phoneVoice) { startOffline(turn, epoch); return turn }
         fun live() = epoch == serial && turn.host != null
@@ -108,7 +110,6 @@ internal class HostReplySpeechOutput(
             scope.launch { yield(); if (epoch == serial) action() }
         }
         try {
-            turn.watchdog = scope.launch { delay(15_000); if (epoch == serial) phoneUnavailable() }
             turn.offline = offline(SpeechCallbacks(
                 { post {
                     turn.watchdog?.cancel(); turn.watchdog = null
@@ -133,6 +134,8 @@ internal class HostReplySpeechOutput(
             turn.speech.commit(batch)
             if (batch.text.isBlank()) continue
             engine.feedToken(batch.text + " ")
+            // The wait for the voice to begin counts from the latest hand-off, never from a tool wait with nothing to say.
+            armWatchdog(turn)
             turn.spoken.append(batch.text).append(' ')
             if (turn.offlineStarted) onOfflineText(batch.text)
         }
@@ -140,6 +143,12 @@ internal class HostReplySpeechOutput(
             turn.offlineFinished = true
             if (turn.spoken.isEmpty()) complete() else engine.finishFeed()
         }
+    }
+
+    private fun armWatchdog(turn: Reply) {
+        turn.watchdog?.cancel()
+        val epoch = turn.epoch
+        turn.watchdog = scope.launch { delay(15_000); if (epoch == serial) phoneUnavailable() }
     }
 
     /** The phone has no voice to use: say so, and let the next reply try the host again. */
