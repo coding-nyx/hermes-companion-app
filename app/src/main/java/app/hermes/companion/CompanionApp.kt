@@ -61,6 +61,15 @@ class CompanionApp : Application() {
         private set
     /** What the user allowed for incoming calls (off by default) and the history behind the limits. Phone only. */
     val callsStore by lazy { app.hermes.companion.calls.CallsStore(this) }
+    /** Call push through the user's own ntfy server. Off until a server is set. */
+    val callPush: app.hermes.companion.calls.CallPush by lazy {
+        app.hermes.companion.calls.UnifiedPushCalls(
+            store = callsStore, port = app.hermes.companion.calls.AndroidPushPort(this), scope = appScope,
+            api = { origin -> deviceCreds.load(origin)?.let { cred -> clientFor(origin).also { it.companionAuth = "${cred.deviceId}:${cred.credential}" }.let { app.hermes.companion.data.remote.CallsApi(it) } } },
+            origins = { deviceCreds.loadAll().map { it.origin } },
+            onInvitation = { origin, id -> incomingCalls.onNotice(origin, id) },
+        )
+    }
     /** Hermes calls you: receives a notice, checks the phone's own consent and limits, rings. */
     val incomingCalls: app.hermes.companion.calls.IncomingCalls by lazy {
         val notifier = app.hermes.companion.calls.AndroidCallNotifier(this)
@@ -112,6 +121,8 @@ class CompanionApp : Application() {
         // otherwise race channel creation, and the user could not find them in Settings to tune
         // until one had already fired.
         runCatching { WakeNotifier.ensureChannels(this) }
+        // Calls: bring the push registration back after a restart. Does nothing until the user sets a ntfy server.
+        runCatching { if (callsStore.pushServer.isNotBlank()) callPush.refresh() }
         if (sticky.stayConnected || sticky.notifStreamEnabled) {
             val stay = android.content.Intent(this, StayConnectedService::class.java)
             runCatching { androidx.core.content.ContextCompat.startForegroundService(this, stay) }

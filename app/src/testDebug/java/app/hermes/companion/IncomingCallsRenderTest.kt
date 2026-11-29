@@ -54,6 +54,7 @@ class IncomingCallsRenderTest {
         override fun sendTest() { log += "test" }
         override fun openFullScreenSettings() { log += "fullscreen" }
         override fun clearHistory() { log += "clear" }
+        override fun setPushServer(url: String) { log += "push:$url" }
     }
 
     private val populated = IncomingCallsSettingsUi(
@@ -147,6 +148,15 @@ class IncomingCallsRenderTest {
         assertEquals(listOf("agent:ops:true", "agent:coder:false", "schedule:daily:true", "quiet:false:22:00-08:00", "test", "fullscreen", "clear"), host.log)
     }
 
+    @Test fun theNtfyServerIsAFieldWithItsStatusAndNoServerByDefault() {
+        val host = Recording(populated.copy(pushStatus = "Optional. Use your own ntfy server to get calls while Companion is closed."))
+        page(host)
+        rule.onNodeWithTag("calls.push.status").assertTextContains("Optional", substring = true)
+        rule.onNodeWithTag("calls.push.input").performScrollTo().performTextInput("https://ntfy.example.com")
+        rule.onNodeWithTag("calls.push.save").performScrollTo().performClick()
+        assertEquals(listOf("push:https://ntfy.example.com"), host.log)
+    }
+
     @Test fun quietHoursAreChangedInHalfHourStepsInASheet() {
         val host = Recording(populated)
         page(host)
@@ -202,6 +212,6 @@ class IncomingCallsRenderTest {
         val host = Recording(populated)
         page(host)
         val text = rule.onRoot().printToString()
-        for (internal in listOf("Studio", "MCP", "ARM", "Hybrid", "UnifiedPush", "ntfy")) assertFalse(internal, text.contains(internal))
+        for (internal in listOf("Studio", "MCP", "ARM", "Hybrid", "UnifiedPush", "FCM", "Firebase")) assertFalse(internal, text.contains(internal))
     }
 }

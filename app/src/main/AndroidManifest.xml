@@ -103,6 +103,12 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.HermesCompanion" />
         <receiver android:name=".calls.IncomingCallReceiver" android:exported="false" />
+        <!-- Call push from the user's UnifiedPush app (for example ntfy). Delivers an invitation id only; the phone fetches the rest over authenticated HTTP. -->
+        <service android:name=".calls.CallPushService" android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+            </intent-filter>
+        </service>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

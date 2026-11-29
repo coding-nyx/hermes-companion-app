@@ -154,6 +154,8 @@ dependencies {
     implementation(project(":core-backend"))
     implementation(libs.androidx.security.crypto)
     implementation("com.google.firebase:firebase-messaging:25.0.1")
+    // Call push through the user's own ntfy server (UnifiedPush). 3.0.x is built with the Kotlin version this project uses; no Google service.
+    implementation("org.unifiedpush.android:connector:3.0.10")
     implementation("io.github.webrtc-sdk:android:150.7871.01")
     implementation(project(":core-voice"))
     implementation(project(":core-model"))

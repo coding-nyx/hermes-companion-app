@@ -71,7 +71,12 @@ class CallsSettingsTest {
             override fun showMissed(invitation: app.hermes.companion.domain.CallInvitation) {}
             override fun fullScreenAllowed() = true
         }, api = { CallsApi(client) }, deviceId = { "dev_me" }, inCall = { false }, dndActive = { false })
-        settings = AppCallsSettings(store, calls, { listOf(origin) }, { "Lab" }, { origin to mapOf("coder" to "Coder") }, context, scope, clock = { noon })
+        val push = UnifiedPushCalls(store, object : PushPort {
+            override fun useDistributor(onResult: (Boolean) -> Unit) = onResult(false)
+            override fun register(instance: String) {}
+            override fun unregister(instance: String) {}
+        }, scope, api = { CallsApi(client) }, origins = { listOf(origin) }, onInvitation = { _, _ -> })
+        settings = AppCallsSettings(store, calls, push, { listOf(origin) }, { "Lab" }, { origin to mapOf("coder" to "Coder") }, context, scope, clock = { noon })
     }
 
     @After fun tearDown() { scope.cancel(); host.shutdown() }
@@ -182,6 +187,17 @@ class CallsSettingsTest {
         settings.clearHistory()
         assertTrue(settings.ui.value.history.isEmpty())
         assertNull(store.history().firstOrNull())
+    }
+
+    @Test fun theNtfyServerIsASettingThatDefaultsToNone() {
+        assertEquals("", settings.ui.value.pushServer)
+        assertTrue(settings.ui.value.pushStatus.startsWith("Optional"))
+        settings.setPushServer("https://ntfy.example.com/")
+        assertEquals("https://ntfy.example.com", settings.ui.value.pushServer)
+        assertTrue("no push app installed", settings.ui.value.pushStatus.startsWith("Install a push app"))
+        settings.setPushServer("")
+        assertEquals("", store.pushServer)
+        assertTrue(settings.ui.value.pushStatus.startsWith("Optional"))
     }
 
     @Test fun fullScreenAccessIsReportedForTheLockScreen() {

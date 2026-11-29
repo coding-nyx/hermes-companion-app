@@ -33,6 +33,7 @@ import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
 import app.hermes.companion.design.EmptyState
 import app.hermes.companion.design.GroupedSection
+import app.hermes.companion.design.HairlineField
 import app.hermes.companion.design.PreferenceRow
 import app.hermes.companion.design.PreferenceToggle
 import app.hermes.companion.design.SheetHeading
@@ -100,6 +101,13 @@ internal fun ColumnScope.IncomingCallsContent(ui: IncomingCallsSettingsUi, host:
                     value = "Allowed", onClick = host::openFullScreenSettings, modifier = Modifier.testTag("calls.fullscreen"))
                 else -> PreferenceRow("Show calls over the lock screen", "Calls open full screen when the phone is locked.", modifier = Modifier.testTag("calls.fullscreen"))
             }
+        }
+        GroupedSection("When Companion is closed", padded = true) {
+            var server by remember(ui.pushServer) { mutableStateOf(ui.pushServer) }
+            Text(ui.pushStatus, style = CompanionType.Caption, modifier = Modifier.testTag("calls.push.status"))
+            HairlineField(server, { server = it }, placeholder = "Your ntfy server, like https://ntfy.example.com", onDone = { host.setPushServer(server) },
+                modifier = Modifier.testTag("calls.push.input"))
+            ActionButton("Save", { host.setPushServer(server) }, Modifier.testTag("calls.push.save"), ActionKind.SECONDARY)
         }
         GroupedSection("Try it") {
             PreferenceRow("Send a test call", ui.testNotice ?: "Your host rings this phone once.", onClick = host::sendTest, enabled = ui.canTest && !ui.testBusy,

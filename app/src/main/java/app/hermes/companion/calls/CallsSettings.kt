@@ -65,6 +65,7 @@ val LocalCallsSettings = staticCompositionLocalOf<CallsSettingsHost> { CallsSett
 class AppCallsSettings(
     private val store: CallsStore,
     private val calls: IncomingCalls,
+    private val push: CallPush,
     /** Hosts this phone is paired with (canonical origins). */
     private val origins: () -> List<String>,
     private val hostName: (String) -> String,
@@ -75,7 +76,7 @@ class AppCallsSettings(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : CallsSettingsHost {
     constructor(app: CompanionApp, context: Context, scope: CoroutineScope) : this(
-        app.callsStore, app.incomingCalls, { app.deviceCreds.loadAll().map { it.origin } }, { app.hostName(it) },
+        app.callsStore, app.incomingCalls, app.callPush, { app.deviceCreds.loadAll().map { it.origin } }, { app.hostName(it) },
         { app.conversationState?.value?.let { s -> s.origin to s.profiles.associate { p -> p.id to p.displayName } } ?: (null to emptyMap()) },
         context, scope)
     private val _ui = MutableStateFlow(IncomingCallsSettingsUi())
@@ -85,6 +86,7 @@ class AppCallsSettings(
 
     init {
         scope.launch { calls.history.collect { rebuild() } }
+        scope.launch { push.state.collect { rebuild() } }
         rebuild()
     }
 
@@ -125,6 +127,7 @@ class AppCallsSettings(
             notificationsAllowed = nm?.areNotificationsEnabled() != false,
             history = history.take(20).map { CallHistoryRow(it.agent, it.reason, outcomeText(it), it.atMs) },
             testBusy = testBusy, testNotice = testNotice,
+            pushServer = store.pushServer, pushStatus = push.statusText(),
             canTest = policy.enabled && hosts.isNotEmpty(),
         )
     }
@@ -197,6 +200,8 @@ class AppCallsSettings(
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
+
+    override fun setPushServer(url: String) { push.setServer(url); rebuild() }
 
     override fun clearHistory() { store.clearHistory(); calls.refreshHistory(); rebuild() }
 }

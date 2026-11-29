@@ -655,6 +655,8 @@ class DeviceNodeCoordinator(
                         }
                     }
                     app.incomingCalls.let { calls -> launch { calls.syncPolicy(listOf(deviceCreds.load(laneOrigin)?.origin ?: return@launch)) } }
+                    // Tell this host where a closed app can be reached (the user's own ntfy server), when push is set up.
+                    launch { app.callPush.registerWith(deviceCreds.load(laneOrigin)?.origin ?: return@launch) }
                     dispatchArmCommands(
                         client(laneOrigin).deviceCommands(),
                         armBusy = { command -> client(laneOrigin).replyDevice(DeviceLanePolicy.fail(command.commandId, "arm_pending")) },
