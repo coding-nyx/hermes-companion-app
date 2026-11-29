@@ -88,7 +88,7 @@ internal class SpeechWindow {
 }
 
 /** MediaDataSource avoids writing provider audio to disk. All player operations run on main. */
-class AndroidSpeechPlayer : SpeechPlayer {
+class AndroidSpeechPlayer(private val attributes: android.media.AudioAttributes = VoiceAudioSession.attributes) : SpeechPlayer {
     private var current: MediaPlayer? = null
     private var source: MemoryAudio? = null
     private var generation = 0L
@@ -99,7 +99,7 @@ class AndroidSpeechPlayer : SpeechPlayer {
         current = media
         try {
             source = MemoryAudio(audio.bytes.copyOf())
-            media.setAudioAttributes(VoiceAudioSession.attributes)
+            media.setAudioAttributes(attributes)
             media.setDataSource(source!!)
             media.setOnPreparedListener { if (epoch == generation) {
                 try { it.start(); onStart() } catch (_: RuntimeException) { stop(); onError() }

@@ -114,7 +114,7 @@ class CompanionViewModel(
         deviceCreds.load(origin)?.let { "${it.deviceId}:${it.credential}" }
     }
     private var dictationInput: SpeechInput? = null
-    private val readAloud = MessageReadAloud(VoiceAudioSession(runtime),
+    private val readAloud = MessageReadAloud(ReadAloudAudioSession(runtime),
         { id -> _state.update { it.withReadAloudPlayback(id) } },
         { error -> noteError(error) }, { action -> runtime.mainExecutor.execute(action) })
     private var readAloudConversationEpoch = 0L
@@ -135,11 +135,11 @@ class CompanionViewModel(
     }
     private fun speechInput(st: CompanionState): SpeechInput = dictationInputs.create(st.speechBackend, st.transcriptionSource)
     private fun speechOutput(st: CompanionState, cb: SpeechCallbacks): SpeechOutput = when (st.speechBackend) {
-        SpeechBackend.SYSTEM -> TextToSpeechEngine(runtime, cb.onStart, cb.onCompleted, cb.onError, VoiceAudioSession.attributes)
+        SpeechBackend.SYSTEM -> TextToSpeechEngine(runtime, cb.onStart, cb.onCompleted, cb.onError, VoiceAudioSession.mediaAttributes)
         SpeechBackend.HOST -> {
             if (_state.value.hostVoiceSettings?.streaming == true) {
-                StreamingHostSpeechOutput(viewModelScope, transport(st), AndroidPcmSpeechPlayer(viewModelScope), AndroidSpeechPlayer(), cb)
-            } else HostSpeechOutput(viewModelScope, transport(st), AndroidSpeechPlayer(), cb)
+                StreamingHostSpeechOutput(viewModelScope, transport(st), AndroidPcmSpeechPlayer.forReadAloud(viewModelScope), AndroidSpeechPlayer(VoiceAudioSession.mediaAttributes), cb)
+            } else HostSpeechOutput(viewModelScope, transport(st), AndroidSpeechPlayer(VoiceAudioSession.mediaAttributes), cb)
         }
     }
     fun setSpeechChoice(choice: SpeechChoice) {
