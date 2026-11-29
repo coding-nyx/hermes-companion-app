@@ -339,7 +339,7 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                         kind = ActionKind.TERTIARY, modifier = Modifier.padding(top = 16.dp).testTag("voice.controls.interrupt"))
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            Row(Modifier.fillMaxWidth().padding(start = CompanionSpace.Page, end = CompanionSpace.Page, top = CompanionSpace.Sm, bottom = CompanionSpace.Xl),
                 horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.Top) {
                 CallControl(if (muted) "mic_off" else "mic", if (muted) "Unmute" else "Mute", muted, onMute,
                     if (muted) "Resume microphone" else "Mute microphone", Modifier.testTag("voice.controls.mute"),

@@ -77,14 +77,14 @@ fun PreferenceRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = CompanionType.RowTitle, color = if (enabled) CompanionColor.Text else CompanionColor.TextMute)
                 if (!summary.isNullOrBlank()) Text(summary, style = CompanionType.Caption)
-                if (large && !value.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (large && !value.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                     if (valueBusy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
                     Text(value, style = CompanionType.Secondary)
                 }
             }
             // Values stay on one line; a long one ends in an ellipsis instead of wrapping beside the title.
             if (!large && !value.isNullOrBlank()) Row(Modifier.widthIn(max = 160.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                 if (valueBusy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
                 Text(value, style = CompanionType.Secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }

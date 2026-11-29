@@ -488,7 +488,7 @@ fun HandsScreen(
                 .verticalScroll(scroll)
                 .padding(horizontal = CompanionSpace.Page)
                 .padding(top = 12.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+            verticalArrangement = Arrangement.spacedBy(CompanionSpace.Xl),
         ) {
             when (tab) {
                 0 -> ControlTab(state, engine, permissions, privacyActive, onStart, onStopService, onDisarm, onBackend,
@@ -887,7 +887,7 @@ fun PairingDialog(
                 .background(LocalCompanionTokens.current.colors.scrim)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = dismiss)
                 .testTag("hands.pair.scrim")
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xl),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
@@ -933,7 +933,7 @@ fun RemotePairingPanel(
                 Text("Give this code to your agent, then approve its request here.", style = CompanionType.Secondary)
                 InsetWell {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                         // The code stays on one line: it grows with text size only up to 1.3x.
                         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
                         val codeStyle = CompanionType.CodeDisplay.let { if (fontScale <= 1.3f) it else it.copy(
@@ -959,7 +959,7 @@ fun RemotePairingPanel(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Addresses", style = CompanionType.Meta)
                     remote.endpoints.forEach { CopyableValue(it, "Address", "Copy address $it", style = CompanionType.MonoSmall) }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(CompanionSpace.Sm))
                     Text("Check this phone's fingerprint before sending the code", style = CompanionType.Meta)
                     CopyableValue(remote.fingerprint.chunked(4).joinToString(" "), "Fingerprint", "Copy fingerprint",
                         style = CompanionType.MonoSmall, copyValue = remote.fingerprint, singleLine = false)

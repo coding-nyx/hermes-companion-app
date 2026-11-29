@@ -43,7 +43,7 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
             .background(CompanionColor.VoidSurface).border(if (focused) 2.dp else 1.dp, if (focused) LocalCompanionTokens.current.colors.focus else CompanionColor.LineStrong, shape).semantics { contentDescription = placeholder },
         decorationBox = { input ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 10.dp, end = if (value.isEmpty()) 10.dp else 0.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                 MaterialSymbol("search", searchIconColor, size = 20.dp)
                 Box(Modifier.weight(1f).padding(vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) Text(placeholder, style = CompanionType.Label.copy(color = CompanionColor.TextMute, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), maxLines = 1,

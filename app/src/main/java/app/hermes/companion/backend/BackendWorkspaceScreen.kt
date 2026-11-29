@@ -102,7 +102,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 IconButton(onClick=back,modifier=Modifier.size(48.dp).testTag("backend.chat.back").semantics {contentDescription="Back to bots"}) {ControlIcon(ControlGlyph.BACK)}
                 // The avatar is the bot's: its tint and initial, even when the chat has its own title.
                 IdentityAvatar(headerThread.botId.ifBlank { headerThread.id },
-                    state.bots.find { it.id == headerThread.botId }?.name ?: headerThread.title,Modifier.padding(end=10.dp),size=28.dp,group=headerThread.group)
+                    state.bots.find { it.id == headerThread.botId }?.name ?: headerThread.title,Modifier.padding(end=CompanionSpace.Md),size=28.dp,group=headerThread.group)
             }),
             actions={
                 if (state.thread == null && state.section in setOf("Bots", "Chats")) {

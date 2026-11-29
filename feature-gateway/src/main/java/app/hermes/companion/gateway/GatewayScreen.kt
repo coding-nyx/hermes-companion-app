@@ -250,7 +250,7 @@ private fun HelpText(text: String, modifier: Modifier = Modifier) = Text(text, s
 @Composable
 private fun ServiceStatus(name: String, tag: String, state: HudState) {
     val color = when (state) { HudState.ON -> CompanionColor.Text; HudState.DEGRADED -> CompanionColor.Warn; HudState.OFF -> CompanionColor.TextMute }
-    Row(Modifier.heightIn(min = 32.dp).testTag("gateway.$tag"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.heightIn(min = 32.dp).testTag("gateway.$tag"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
         Text("•", color = color)
         Text("$name · ${hudLabel(state)}", style = CompanionType.Caption, color = color)
     }
