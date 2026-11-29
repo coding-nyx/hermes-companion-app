@@ -590,7 +590,7 @@ class RelayCallsTests(RelayCallsBase):
         status, out = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))
         self.assertEqual(status, 201, out)
         inv = out["invitation"]
-        self.assertEqual(out["invitation"]["delivery"], {"lane": True})
+        self.assertEqual(out["invitation"]["delivery"], {"lane": True, "push": "none"})
         # The lane frame carries the id only, never the reason.
         self.assertEqual(self.lane.frames[-1]["type"], "companion.call.invite")
         self.assertEqual(self.lane.frames[-1]["invitation_id"], inv["id"])
@@ -690,6 +690,134 @@ class RelayCallsTests(RelayCallsBase):
         self.call("POST", "/companion/device/revoke", {"device_id": self.a_id})
         self.assertEqual(self.svc.data["invitations"][inv["id"]]["state"], "cancelled")
         self.assertNotIn(self.a_id, self.svc.data["devices"])
+
+
+class RelayCallsPushTests(RelayCallsBase):
+    ENDPOINT = "https://ntfy.example.net/upAbC123"
+
+    def setUp(self):
+        super().setUp()
+        self.posts = []
+        self.fail_with = None
+
+        def fake_post(endpoint, body):
+            if self.fail_with is not None:
+                raise self.fail_with
+            self.posts.append((endpoint, json.loads(body.decode()), body))
+            return 200
+
+        self.state.call_push = fake_post
+        self.state.lanes.pop(self.a_id, None)  # the app is closed: only push can reach it
+        self.set_policy()
+
+    def register(self, endpoint=None, device="a"):
+        return self.call("POST", "/companion/calls/push", {"kind": "unifiedpush", "endpoint": endpoint or self.ENDPOINT}, device=device)
+
+    def wait_delivery(self, inv_id, key="push", until=("sent",)):
+        import time
+        for _ in range(200):
+            inv = self.svc.data["invitations"][inv_id]
+            if str(inv.get("delivery", {}).get(key)) .startswith(until):
+                return inv["delivery"]
+            time.sleep(0.01)
+        self.fail(f"delivery never reached {until}: {self.svc.data['invitations'][inv_id].get('delivery')}")
+
+    def test_a_closed_app_without_push_is_unreachable_and_with_push_it_rings(self):
+        status, out = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))
+        self.assertEqual((status, out["error"]), (503, "device_unreachable"))
+        self.assertEqual(self.register()[0], 200)
+        status, out = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))
+        self.assertEqual(status, 201, out)
+        self.assertEqual(out["invitation"]["delivery"], {"lane": False, "push": "pending"})
+        self.wait_delivery(out["invitation"]["id"])
+        endpoint, content, raw = self.posts[0]
+        self.assertEqual(endpoint, self.ENDPOINT)
+        self.assertEqual(content, {"type": "call.invite", "id": out["invitation"]["id"]})
+
+    def test_the_push_carries_only_an_id_and_a_type_never_the_reason_or_context(self):
+        self.register()
+        out = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id, reason="Secret deploy reason", context="private context"))[1]
+        self.wait_delivery(out["invitation"]["id"])
+        raw = self.posts[0][2].decode()
+        for leak in ("Secret", "private", "coder", "session", self.a_id):
+            self.assertNotIn(leak, raw)
+        self.assertLessEqual(len(raw), 80)
+
+    def test_lane_and_push_both_fire_when_the_lane_is_up(self):
+        self.state.lanes[self.a_id] = self.lane
+        self.register()
+        out = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))[1]
+        self.wait_delivery(out["invitation"]["id"])
+        self.assertEqual(self.lane.frames[-1]["invitation_id"], out["invitation"]["id"])
+        self.assertEqual(self.posts[0][1]["id"], out["invitation"]["id"])
+        self.assertEqual(len(self.posts), 1)
+
+    def test_a_failing_push_never_breaks_the_call_it_is_recorded(self):
+        self.register()
+        self.fail_with = OSError("provider down")
+        out = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))
+        self.assertEqual(out[0], 201)
+        delivery = self.wait_delivery(out[1]["invitation"]["id"], until=("failed",))
+        self.assertEqual(delivery["push"], "failed:OSError")
+        self.assertEqual(self.svc.data["invitations"][out[1]["invitation"]["id"]]["state"], "pending")
+
+    def test_a_non_2xx_answer_is_a_failure_too(self):
+        self.register()
+        self.state.call_push = lambda endpoint, body: 502
+        out = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))[1]
+        self.assertEqual(self.wait_delivery(out["invitation"]["id"], until=("failed",))["push"], "failed:502")
+
+    def test_clearing_the_endpoint_makes_the_phone_unreachable_again(self):
+        self.register()
+        self.assertEqual(self.call("POST", "/companion/calls/push", {"kind": "none"}, device="a")[0], 200)
+        self.assertFalse(self.svc.has_push(self.a_id))
+        status, out = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))
+        self.assertEqual((status, out["error"]), (503, "device_unreachable"))
+
+    def test_registration_is_phone_authenticated_and_per_device(self):
+        status, out = self.call("POST", "/companion/calls/push", {"kind": "unifiedpush", "endpoint": self.ENDPOINT})
+        self.assertEqual((status, out["error"]), (403, "device_only"))
+        self.register(device="b", endpoint="https://ntfy.example.net/upB")
+        self.assertEqual(self.svc.push_endpoint(self.a_id), "")
+        self.assertEqual(self.svc.push_endpoint(self.devices["b"].device_id), "https://ntfy.example.net/upB")
+
+    def test_endpoint_validation(self):
+        for bad in ("", "ftp://x/y", "javascript:alert(1)", "https://user:pw@ntfy.example.net/x", "http://127.0.0.1:9120/x",
+                    "http://localhost/x", "http://169.254.169.254/latest/meta-data", "http://[::1]/x", "http://0.0.0.0/x",
+                    "https://ntfy.example.net/" + "a" * 600, 7, None):
+            status, out = self.call("POST", "/companion/calls/push", {"kind": "unifiedpush", "endpoint": bad}, device="a")
+            self.assertEqual((status, out["error"]), (400, "invalid_args"), bad)
+        self.assertFalse(self.svc.has_push(self.a_id))
+        self.assertEqual(self.call("POST", "/companion/calls/push", {"kind": "fcm"}, device="a")[0], 400)
+        for ok in ("https://ntfy.example.net/upX", "http://100.64.0.7:8080/upX", "http://nas.tailnet.ts.net/upX?x=1"):
+            self.assertEqual(self.register(ok)[0], 200, ok)
+
+    def test_an_allowlist_restricts_push_hosts(self):
+        with patch.dict(os.environ, {"HERMES_COMPANION_PUSH_HOSTS": "ntfy.example.net, nas.lan"}):
+            self.assertEqual(self.register("https://ntfy.example.net/up1")[0], 200)
+            self.assertEqual(self.register("https://nas.lan/up1")[0], 200)
+            status, out = self.register("https://evil.example.org/up1")
+            self.assertEqual((status, out["error"]), (400, "invalid_args"))
+
+    def test_the_endpoint_is_never_in_the_audit_log_history_or_policy_view(self):
+        self.register()
+        out = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))[1]
+        self.wait_delivery(out["invitation"]["id"])
+        for text in (json.dumps(self.svc.audit_tail(100)), json.dumps(self.call("GET", "/companion/calls/history", device="a")[1]),
+                     json.dumps(self.call("GET", "/companion/calls/policy", device="a")[1]),
+                     json.dumps(self.call("GET", f"/companion/calls/status/{out['invitation']['id']}")[1])):
+            self.assertNotIn("upAbC123", text)
+
+    def test_a_push_never_rings_by_itself_the_invitation_must_exist_and_be_live(self):
+        """The phone only rings for an id the host confirms for it: an unknown, foreign or stale id is a 404 or a terminal state."""
+        self.register()
+        status, out = self.call("GET", "/companion/calls/inv_" + "0" * 24, device="a")
+        self.assertEqual(status, 404)
+        inv = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))[1]["invitation"]
+        self.clock.advance(60)
+        got = self.call("GET", f"/companion/calls/{inv['id']}", device="a")[1]["invitation"]
+        self.assertEqual(got["state"], "expired")
+        self.assertEqual(self.call("GET", f"/companion/calls/{inv['id']}", device="b")[0], 404)
 
 
 class RelayCallsAuthzTests(RelayCallsBase):

@@ -676,6 +676,52 @@ class CallService:
                     rows.pop(name, None)
 
 
+PUSH_BODY_MAX = 4096
+PUSH_TIMEOUT_S = 6.0
+
+
+def push_body(inv: dict) -> bytes:
+    """What a push provider sees: the invitation id and a type, nothing else. The phone fetches the rest over authenticated HTTP."""
+    return json.dumps({"type": "call.invite", "id": inv["id"]}, separators=(",", ":")).encode()
+
+
+def validate_push_endpoint(raw: Any) -> str:
+    """A UnifiedPush endpoint the phone registered. Plain http(s) to a host the owner could run (a Tailscale or LAN ntfy);
+    never credentials in the URL, never loopback or link-local (cloud metadata) addresses, and, when
+    HERMES_COMPANION_PUSH_HOSTS lists hosts, only those. Raises CallError(invalid_args) otherwise."""
+    import ipaddress
+    from urllib.parse import urlparse
+
+    if not isinstance(raw, str) or not raw or len(raw) > 512:
+        raise CallError("invalid_args", "endpoint must be a URL of at most 512 characters")
+    url = urlparse(raw.strip())
+    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
+        raise CallError("invalid_args", "endpoint must be an http(s) URL without credentials")
+    host = url.hostname.lower()
+    try:
+        ip = ipaddress.ip_address(host)
+        blocked = ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+    except ValueError:
+        blocked = host in ("localhost", "localhost.localdomain") or host.endswith(".localhost")
+    if blocked:
+        raise CallError("invalid_args", "endpoint host is not allowed")
+    allowed = [h.strip().lower() for h in (os.environ.get("HERMES_COMPANION_PUSH_HOSTS") or "").split(",") if h.strip()]
+    if allowed and host not in allowed:
+        raise CallError("invalid_args", "endpoint host is not on this host's push allowlist")
+    return url.geturl()
+
+
+def default_push_post(endpoint: str, body: bytes) -> int:
+    """POST an invitation id to a UnifiedPush endpoint with urgent priority. Returns the HTTP status, or raises OSError."""
+    import urllib.request
+
+    req = urllib.request.Request(endpoint, data=body, method="POST",
+                                 headers={"Content-Type": "application/json", "Priority": "5", "Cache-Control": "no-store"})
+    with urllib.request.urlopen(req, timeout=PUSH_TIMEOUT_S) as resp:
+        resp.read(256)
+        return resp.status
+
+
 def lane_invite_frame(inv: dict) -> dict:
     """Device-lane notice. Carries only the id; the phone fetches the invitation over authenticated HTTP."""
     return {

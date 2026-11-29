@@ -93,6 +93,25 @@ class CallsMockTests(unittest.TestCase):
         self.assertEqual(self.call("POST", "/companion/calls/invite", {"reason": "x"}, auth=True)[1]["error"], "host_only")
         server.CALLS.set_enabled(True)
 
+    def test_push_registration_and_delivery_carry_only_an_id(self):
+        posts = []
+        server.PUSH_POST = lambda endpoint, body: posts.append((endpoint, body)) or 200
+        self.addCleanup(setattr, server, "PUSH_POST", server.default_push_post)
+        server.LANES.clear()  # the app is closed
+        self.call("POST", "/companion/calls/policy", POLICY, auth=True)
+        self.assertEqual(self.invite()[1]["error"], "device_unreachable")
+        bad = self.call("POST", "/companion/calls/push", {"kind": "unifiedpush", "endpoint": "http://127.0.0.1/x"}, auth=True)
+        self.assertEqual((bad[0], bad[1]["error"]), (400, "invalid_args"))
+        self.assertEqual(self.call("POST", "/companion/calls/push", {"kind": "unifiedpush", "endpoint": "https://ntfy.example.net/upX"}, auth=True)[0], 200)
+        status, out = self.invite()
+        self.assertEqual(status, 201)
+        import time
+        for _ in range(100):
+            if posts:
+                break
+            time.sleep(0.01)
+        self.assertEqual(json.loads(posts[0][1]), {"type": "call.invite", "id": out["invitation"]["id"]})
+
     def test_test_call_and_kill_switch(self):
         self.call("POST", "/companion/calls/policy", dict(POLICY, agents={}), auth=True)
         self.assertEqual(self.call("POST", "/companion/calls/test", {}, auth=True)[0], 201)

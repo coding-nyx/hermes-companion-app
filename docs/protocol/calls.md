@@ -62,7 +62,7 @@ returns `409 state_conflict {state}`. `answered` also accepts `ended_at_ms` and 
 | `GET /companion/calls/policy` | stored policy + `known_agents`, `known_schedules`, `paused`, `host_enabled`, `limits` |
 | `POST /companion/calls/policy` | policy (below) → `{ok, policy, known_agents, paused, …}`. **Device auth only.** Keyed by the authenticated device; a body `device_id` is ignored |
 | `POST /companion/calls/test` | `{}` → `201 {ok, invitation}` (trigger `test`; needs master switch on) |
-| `POST /companion/calls/push` | `{kind:"unifiedpush", endpoint}` or `{kind:"none"}` → registers/clears the call push endpoint |
+| `POST /companion/calls/push` | `{kind:"unifiedpush", endpoint}` or `{kind:"none"}` → registers/clears the endpoint the host may post invitation ids to. The endpoint must be an `http(s)` URL of at most 512 characters, without credentials, not loopback or link-local, and on `HERMES_COMPANION_PUSH_HOSTS` when that is set. It is never logged or returned |
 | `POST /companion/calls/kill` | `{enabled:false\|true}` (loopback). Host global flag; `false` cancels live invitations. Also `HERMES_COMPANION_CALLS=0` |
 | `GET /companion/calls/audit?limit=` | newest audit rows (loopback) |
 
@@ -100,7 +100,7 @@ minutes without consuming caps. State reports are idempotent per (id, state).
 
 On create the host (a) writes `{"type":"companion.call.invite","invitation_id","device_id","expires_at"}`
 on the device lane when it is up and (b) POSTs `{"type":"call.invite","id":"inv_…"}` to the device's
-registered UnifiedPush endpoint with `Priority: urgent`. The push never carries reason or context. With
+registered UnifiedPush endpoint with `Priority: urgent` (body `{"type":"call.invite","id":"inv_…"}`, nothing else). A failed push is recorded in `delivery.push` and in the audit log and never fails the call. The phone only accepts an endpoint on the ntfy server the user configured in Settings, and tries each paired host for an id it received by push. With
 neither path the tool fails `device_unreachable` and nothing is counted. The phone de-duplicates by id
 and drops anything the fetch does not confirm as live.
 

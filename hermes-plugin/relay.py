@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlparse
 try:
     from .calls import CallError, CallService, FEATURE as CALLS_FEATURE, RESERVED_IDS as CALLS_RESERVED
     from .calls import default_audit_path as calls_audit_path, default_store_path as calls_store_path
-    from .calls import lane_cancel_frame, lane_invite_frame
+    from .calls import default_push_post, lane_cancel_frame, lane_invite_frame, push_body, validate_push_endpoint
     from .connection_mode import ConnectionMode, default_path as connection_mode_path
     from .drift import self_test
     from .rooms import RoomController, RoomError, RoomEvents, RoomStore
@@ -43,7 +43,7 @@ try:
 except ImportError:  # script/tests on sys.path
     from calls import CallError, CallService, FEATURE as CALLS_FEATURE, RESERVED_IDS as CALLS_RESERVED
     from calls import default_audit_path as calls_audit_path, default_store_path as calls_store_path
-    from calls import lane_cancel_frame, lane_invite_frame
+    from calls import default_push_post, lane_cancel_frame, lane_invite_frame, push_body, validate_push_endpoint
     from connection_mode import ConnectionMode, default_path as connection_mode_path
     from drift import self_test
     from rooms import RoomController, RoomError, RoomEvents, RoomStore
@@ -255,6 +255,8 @@ class RelayState:
     ):
         self.connection = connection or ConnectionMode()
         self.calls = calls or CallService(calls_store_path(), calls_audit_path())
+        # Posts an invitation id to a phone's UnifiedPush endpoint. Replaceable so tests never touch the network.
+        self.call_push = default_push_post
         self.routing_lock = threading.RLock()
         self.operator_connections = set()
         self.pairing = pairing or PairingStore()
@@ -1489,9 +1491,25 @@ class CompanionHandler(BaseHTTPRequestHandler):
         raise CallError("ambiguous_device", "several phones are paired; pass device or set a default", 400)
 
     def _calls_deliver(self, inv: dict) -> dict:
+        """Tell the phone an invitation exists: on the device lane when it is up, and by push for a closed app. Ids only."""
+        calls = self.state.calls
         lane = self.state.send_lane_frame(inv["device_id"], lane_invite_frame(inv))
-        delivery = {"lane": lane}
-        self.state.calls.set_delivery(inv["id"], **delivery)
+        endpoint = calls.push_endpoint(inv["device_id"])
+        delivery = {"lane": lane, "push": "pending" if endpoint else "none"}
+        calls.set_delivery(inv["id"], **delivery)
+        if endpoint:
+            body, inv_id, post = push_body(inv), inv["id"], self.state.call_push
+
+            def _send() -> None:
+                try:
+                    status = post(endpoint, body)
+                    outcome = "sent" if 200 <= int(status) < 300 else f"failed:{int(status)}"
+                except Exception as exc:  # noqa: BLE001 - a push failure must never break the tool call
+                    outcome = f"failed:{type(exc).__name__}"
+                calls.set_delivery(inv_id, push=outcome)
+                calls.audit("push", invitation_id=inv_id, device_id=inv["device_id"], outcome=outcome)
+
+            threading.Thread(target=_send, name="calls-push", daemon=True).start()
         return delivery
 
     def _calls(self, path: str):
@@ -1562,7 +1580,18 @@ class CompanionHandler(BaseHTTPRequestHandler):
         return self._json({"ok": False, "error": "not_found"}, 404)
 
     def _calls_push(self, device_id: str, body: dict) -> dict:
-        raise CallError("invalid_args", "push registration arrives with delivery", 400)
+        """The phone registers (or clears) the UnifiedPush endpoint this host may post invitation ids to."""
+        if not isinstance(body, dict):
+            raise CallError("invalid_args", "body must be an object")
+        kind = body.get("kind")
+        if kind == "none":
+            self.state.calls.set_push(device_id, None)
+            return {"ok": True, "push": "none"}
+        if kind != "unifiedpush":
+            raise CallError("invalid_args", "kind must be unifiedpush or none")
+        endpoint = validate_push_endpoint(body.get("endpoint"))
+        self.state.calls.set_push(device_id, {"kind": "unifiedpush", "endpoint": endpoint, "registered_at": int(time.time() * 1000)})
+        return {"ok": True, "push": "unifiedpush"}
 
     def _rooms(self, path: str):
         ctl = self.state.room_controller
