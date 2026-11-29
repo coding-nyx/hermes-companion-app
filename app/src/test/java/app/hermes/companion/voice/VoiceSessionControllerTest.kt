@@ -231,6 +231,57 @@ class VoiceSessionControllerTest {
         }
     }
 
+    /** Phone-listening fixture on the test dispatcher's virtual clock: nothing here sleeps in real time. */
+    private fun virtualFixture(model: FakeTranscriber, cue: ThinkingCue? = null, source: TranscriptionSource = TranscriptionSource.PHONE) =
+        Fixture(source = source, transcriber = model, virtualTime = true, cue = cue)
+
+    @Test fun aContinuationSpokenForTwoSecondsAfterTheFragmentStillMerges() = runBlocking {
+        val model = FakeTranscriber("Um, I was going to ask about", "tomorrow's weather.")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            assertTrue("held, not sent", f.chat.sent.isEmpty())
+            f.advance(1_000)
+            f.mic.onset() // the caller resumes before the 1.5 s hold is up...
+            f.advance(2_000) // ...and keeps talking well past it
+            assertTrue("still waiting for them to finish", f.chat.sent.isEmpty())
+            f.mic.finish(byteArrayOf(1))
+            assertEquals(listOf("Um, I was going to ask about, tomorrow's weather."), f.chat.texts)
+            f.advance(10_000)
+            assertEquals("sent once", 1, f.chat.sent.size)
+        }
+    }
+
+    @Test fun aSlowTranscriptionOfTheContinuationExtendsTheHold() = runBlocking {
+        val model = FakeTranscriber("So, I was thinking about", "the budget for next quarter.")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            assertTrue(f.chat.sent.isEmpty())
+            f.advance(1_400)
+            val gate = CompletableDeferred<Unit>().also { model.gate = it }
+            f.mic.utterance(byteArrayOf(1)) // the continuation is being transcribed when the hold would end
+            f.advance(1_200)
+            assertTrue("a transcription in progress keeps the fragment waiting", f.chat.sent.isEmpty())
+            gate.complete(Unit)
+            f.advance(0)
+            assertEquals(listOf("So, I was thinking about, the budget for next quarter."), f.chat.texts)
+        }
+    }
+
+    @Test fun theHoldIsStillBoundedWhenTheCallerNeverFinishes() = runBlocking {
+        val model = FakeTranscriber("Um, so")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.mic.onset() // an onset that never becomes an utterance
+            f.advance(3_900)
+            assertTrue(f.chat.sent.isEmpty())
+            f.advance(1_000)
+            assertEquals(listOf("Um, so"), f.chat.texts)
+        }
+    }
+
     @Test fun aFragmentThatNeverContinuesIsSentAfterTheHold() = runBlocking {
         Fixture(holdMs = 300).use { f ->
             f.start()
@@ -836,7 +887,8 @@ class VoiceSessionControllerTest {
     private class Fixture(transcriptionDelay: Long = 0, settingsDelay: Long = 0, transcript: String = "hello",
         transcriptionStatus: Int = 200, source: TranscriptionSource = TranscriptionSource.HOST,
         transcriber: UtteranceTranscriber? = null, speechAvailable: Boolean? = null, openError: Throwable? = null,
-        realtimeHost: Boolean = false, holdMs: Long = 1_500, cue: ThinkingCue? = null, cueAfterMs: Long = 1_200) : AutoCloseable {
+        realtimeHost: Boolean = false, holdMs: Long = 1_500, cue: ThinkingCue? = null, cueAfterMs: Long = 1_200,
+        virtualTime: Boolean = false) : AutoCloseable {
         val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
         /** A host whose voice chat mode is realtime: the chained path is not what it advertises. */
         private val realtimeField = if (realtimeHost) """{"key":"voice.voice_chat_mode","value":"gpt-live","type":"string"}""" else ""
@@ -877,9 +929,12 @@ class VoiceSessionControllerTest {
             }
             voice = VoiceSessionController(app, state, chat, audioFactory = { audio }, captureFactory = { mic },
                 speechOutputFactory = { _, _, cb, _ -> Output(cb).also(outputs::add) }, transcribers = provider, holdMs = holdMs,
-                holdDelay = { ms -> withContext(Dispatchers.Default) { delay(ms) } }, thinkingCue = cue, cueAfterMs = cueAfterMs)
+                holdDelay = if (virtualTime) { ms -> delay(ms) } else { ms -> withContext(Dispatchers.Default) { delay(ms) } },
+                thinkingCue = cue, cueAfterMs = cueAfterMs)
         }
         suspend fun start() { voice.start(); withTimeout(10000) { state.first { it.voiceMicrophoneReady } } }
+        /** Moves the virtual clock the controller's timers run on, then lets everything that became due run. */
+        fun advance(ms: Long) { main.scheduler.advanceTimeBy(ms); main.scheduler.runCurrent() }
         /** A spoken request reaching Hermes, without going through transcription. */
         suspend fun submitTurn(text: String) {
             val before = chat.sent.size

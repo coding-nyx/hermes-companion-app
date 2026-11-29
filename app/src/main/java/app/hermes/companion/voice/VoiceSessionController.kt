@@ -44,6 +44,9 @@ class VoiceSessionController(
     private var held: String? = null
     private var holdJob: Job? = null
     private var cueJob: Job? = null
+    /** Utterances waiting for, or in, transcription: a held fragment keeps waiting while the caller is mid-thought. */
+    private var queuedUtterances = 0
+    private var transcribing = false
     private var requests: Channel<Request>? = null
     private var generation = 0L
     private var callJob: Job? = null
@@ -282,12 +285,14 @@ class VoiceSessionController(
             onHostProblem = { problem -> android.util.Log.w("VoiceCall", "Host voice unavailable, using phone voice: $problem") },
         )
         // Slow transcription drops the oldest waiting utterance rather than ending the call.
-        val utterances = Channel<Utterance>(2, BufferOverflow.DROP_OLDEST, onUndeliveredElement = { it.wav.fill(0); if (!hearing) output?.duck(false) })
+        val utterances = Channel<Utterance>(2, BufferOverflow.DROP_OLDEST, onUndeliveredElement = { queuedUtterances = (queuedUtterances - 1).coerceAtLeast(0); it.wav.fill(0); if (!hearing) output?.duck(false) })
         call.launch {
             try {
                 for (utterance in utterances) {
+                    queuedUtterances = (queuedUtterances - 1).coerceAtLeast(0)
                     val wav = utterance.wav
                     if (utterance.inputEpoch != inputGeneration || isMicrophoneMuted) { wav.fill(0); continue }
+                    transcribing = true
                     try {
                         timings.utterance(utterance.endpointMs.toLong())
                         update { it.copy(voiceStreamState = VoiceStreamState.TRANSCRIBING, voiceHearing = false) }
@@ -308,6 +313,7 @@ class VoiceSessionController(
                             }
                         }
                     } finally {
+                        transcribing = false
                         wav.fill(0)
                         // Whatever the outcome, a reply that keeps playing must return to full volume.
                         if (generation == epoch && !hearing) output?.duck(false)
@@ -332,7 +338,7 @@ class VoiceSessionController(
             { wav -> if (generation == epoch) {
                 hearing = false
                 update { it.copy(voiceHearing = false) }
-                utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio, utteranceEchoRisk, capture?.lastEndpointSilenceMs ?: 0))
+                if (utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio, utteranceEchoRisk, capture?.lastEndpointSilenceMs ?: 0)).isSuccess) queuedUtterances++
             } else wav.fill(0) },
             { error -> if (generation == epoch) fail(error) },
             onNoise = { if (generation == epoch) { hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } } },
@@ -497,12 +503,21 @@ class VoiceSessionController(
         if (scope == null || !TurnMerge.looksIncomplete(text)) { submit(text); return }
         held = text
         holdJob = scope.launch {
-            holdDelay(holdMs)
-            if (generation == epoch && held == text && !isMicrophoneMuted) {
-                held = null; holdJob = null
-                timings.holdExpired()
-                submit(text)
+            // Only quiet time counts toward the hold: while the caller is speaking or a transcription is pending the
+            // continuation is on its way. The wait is still bounded, at three times the hold.
+            val step = minOf(HOLD_STEP_MS, holdMs)
+            var quiet = 0L
+            var elapsed = 0L
+            while (true) {
+                holdDelay(step)
+                elapsed += step
+                if (generation != epoch || held != text || isMicrophoneMuted) return@launch
+                if (!(hearing || transcribing || queuedUtterances > 0)) quiet += step
+                if (quiet >= holdMs || elapsed >= holdMs * 3) break
             }
+            held = null; holdJob = null
+            timings.holdExpired()
+            submit(text)
         }
     }
     private fun dropHeld() { holdJob?.cancel(); holdJob = null; held = null }
@@ -698,6 +713,7 @@ class VoiceSessionController(
     }
 
     private companion object {
+        const val HOLD_STEP_MS = 250L
         const val SEND_STALLED = "The previous message is still sending. Try again in a moment."
         /** Every non-reasoning assistant segment after the caller's latest message, joined as spoken. */
         fun turnText(messages: List<ChatMessage>): String {
