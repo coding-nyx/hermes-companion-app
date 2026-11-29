@@ -95,7 +95,8 @@ class AppCallsSettings(
         scope.launch { calls.syncPolicy(origins()); rebuild() }
     }
 
-    private fun rebuild() {
+    /** Synchronized: a late host sync and a switch tapped meanwhile must not write an older snapshot over a newer one. */
+    @Synchronized private fun rebuild() {
         val policy = store.policy()
         val history = store.history()
         val now = clock()
