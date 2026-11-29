@@ -30,6 +30,11 @@ internal class DeviceSocket(private val http: OkHttpClient) {
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     val commands: SharedFlow<DeviceCommand> = _commands.asSharedFlow()
+    private val _calls = MutableSharedFlow<CallLaneEvent>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Incoming-call notices from the host. They carry an invitation id only; the phone fetches the rest over HTTP. */
+    val callEvents: SharedFlow<CallLaneEvent> = _calls.asSharedFlow()
+    @Volatile var incomingCalls: Boolean = false
+        private set
     private val rejected = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun consumeRejection(id: String): String? = rejected.remove(id)
     private val acknowledged = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -159,6 +164,7 @@ internal class DeviceSocket(private val http: OkHttpClient) {
                     .orEmpty()
                 passiveNotificationStream = "passive_notification_stream_v1" in features && "notification_delivery_ack_v1" in features
                 passiveTranscriptStream = "passive_transcript_stream_v1" in features && "transcript_delivery_ack_v1" in features
+                incomingCalls = "incoming_calls_v1" in features
                 deviceId = obj.str("device_id")
                 opened.set(true)
                 if (!helloDone.isCompleted) helloDone.complete(deviceId)
@@ -178,6 +184,12 @@ internal class DeviceSocket(private val http: OkHttpClient) {
                         rejected[id] = obj.str("code").take(64)
                         onNotificationDisposition?.invoke()
                     }
+                }
+            }
+            "companion.call.invite", "companion.call.cancel" -> {
+                val id = obj.str("invitation_id")
+                if (opened.get() && CallLaneEvent.validId(id)) {
+                    _calls.tryEmit(CallLaneEvent(cancel = type == "companion.call.cancel", invitationId = id, expiresAtMs = obj.str("expires_at").toLongOrNull() ?: 0L))
                 }
             }
             "mobile.controller.command" -> {
@@ -226,5 +238,13 @@ internal class DeviceSocket(private val http: OkHttpClient) {
             }
         }
         append('"')
+    }
+}
+
+/** A host notice about an invitation. Never carries text: [invitationId] is fetched over authenticated HTTP before anything rings. */
+data class CallLaneEvent(val cancel: Boolean, val invitationId: String, val expiresAtMs: Long = 0L) {
+    companion object {
+        private val ID = Regex("^inv_[0-9a-f]{24}$")
+        fun validId(id: String): Boolean = ID.matches(id)
     }
 }
