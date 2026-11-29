@@ -64,7 +64,7 @@ class CyberpunkChatControlsRenderTest {
         rule.setContent { CompanionTheme {
             CompositionLocalProvider(LocalDensity provides Density(2f, 2f)) {
                 VoiceControlsSheet(voice().copy(voicePauseReason = "Synthetic permission recovery explanation. "
-                    .repeat(12)), {}, {}, {}, { stopped = true }, {})
+                    .repeat(12)), {}, {}, AudioRouteActions.None, { stopped = true }, {})
             }
         } }
         rule.onNodeWithTag("voice.controls.stop").assertIsDisplayed().assertHeightIsAtLeast(48.dp)

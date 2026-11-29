@@ -46,7 +46,7 @@ class HostSpeechDeviceTest {
             lateinit var output: HostSpeechOutput
             i.runOnMainSync {
                 assertTrue("Another call owns audio", audio.acquire { error = "focus lost"; done.countDown() })
-                assertTrue(audio.useSpeaker(true))
+                assertTrue(audio.autoRoute())
                 output = HostSpeechOutput(scope, NativeSpeechTransport(client, origin, profile), AndroidSpeechPlayer(),
                     SpeechCallbacks({ started = true }, { done.countDown() }, { error = it; done.countDown() }))
                 output.feedToken("Host speech playback test. One two three.")

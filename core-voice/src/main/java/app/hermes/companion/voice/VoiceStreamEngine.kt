@@ -73,7 +73,8 @@ class VoiceStreamEngine(
                 onError("Voice audio is unavailable; finish any active call and try again")
                 return@launch
             }
-            val routed = routeChoice?.let { audioSession.selectRoute(it) } ?: audioSession.autoRoute()
+            // A pick the platform no longer offers falls back to the rules; the call is not for ending over a route.
+            val routed = (routeChoice?.let { audioSession.selectRoute(it) }?.takeIf { it }) ?: audioSession.autoRoute()
             if (!routed) {
                 fail("The selected voice audio route is unavailable")
                 return@launch

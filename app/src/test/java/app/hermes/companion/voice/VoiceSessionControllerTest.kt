@@ -3,6 +3,10 @@ package app.hermes.companion.voice
 import android.app.Application
 import app.hermes.companion.*
 import app.hermes.companion.model.*
+import app.hermes.companion.voice.route.AudioRoute
+import app.hermes.companion.voice.route.RouteKind
+import app.hermes.companion.voice.route.RouteNotice
+import app.hermes.companion.voice.route.RouteState
 import app.hermes.companion.voice.stt.HostTranscriber
 import app.hermes.companion.voice.stt.SpeechSupport
 import app.hermes.companion.voice.stt.SpeechUnavailableException
@@ -198,6 +202,87 @@ class VoiceSessionControllerTest {
             assertEquals(1, f.chat.sent.size)
             assertEquals(0, f.outputs.single().stops)
             assertEquals(VoiceStreamState.SPEAKING, f.state.value.voiceStreamState)
+        }
+    }
+
+    private val speaker = AudioRoute(1, RouteKind.SPEAKER)
+    private val buds = AudioRoute(4, RouteKind.BLUETOOTH, "Galaxy Buds2")
+
+    @Test fun onAHeadsetTheEchoGuardsStandDownSoYouCanRepeatWhatHermesJustSaid() = runBlocking {
+        Fixture(transcript = "once upon a time there was a dragon").use { f ->
+            f.start()
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            assertEquals(buds, f.state.value.voiceRoutes.active)
+            assertFalse("a headset cannot feed Hermes back into the microphone", f.mic.echoRisk)
+            f.submitTurn("Tell me a story")
+            f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
+            f.mic.utterance(byteArrayOf(1))
+            withTimeout(10000) { while (f.chat.sent.size < 2) delay(10) }
+            assertEquals("the same words are the caller's own on a headset", 2, f.chat.sent.size)
+        }
+    }
+
+    @Test fun theLoudspeakerKeepsTheEchoGuards() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = speaker)
+            assertTrue(f.mic.echoRisk)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            assertFalse(f.mic.echoRisk)
+            f.audio.route.value = RouteState(available = listOf(speaker), active = speaker, notice = RouteNotice.HEADSET_REMOVED)
+            assertTrue("back on the speaker the guards return", f.mic.echoRisk)
+        }
+    }
+
+    @Test fun aRouteChangeRebuildsTheMicrophoneAndNeverEndsTheCall() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.audio.route.value = RouteState(available = listOf(speaker), active = speaker)
+            assertEquals("the first route is not a change", 0, f.mic.routeChanges)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            assertEquals(1, f.mic.routeChanges)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds, notice = RouteNotice.HEADSET_CONNECTED)
+            assertEquals("a notice alone is not a new route", 1, f.mic.routeChanges)
+            f.audio.route.value = RouteState(available = listOf(speaker), active = speaker, notice = RouteNotice.HEADSET_REMOVED)
+            assertEquals(2, f.mic.routeChanges)
+            assertTrue(f.voice.isActive)
+            assertNull(f.state.value.error)
+            assertEquals(RouteNotice.HEADSET_REMOVED, f.state.value.voiceRoutes.notice)
+        }
+    }
+
+    @Test fun aRouteThatIsStillSettlingDoesNotRebuildTheMicrophoneTwice() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = speaker)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = speaker, pending = buds)
+            assertEquals(0, f.mic.routeChanges)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            assertEquals(1, f.mic.routeChanges)
+        }
+    }
+
+    @Test fun pickingARouteReachesTheAudioSessionAndAutomaticReturnsToTheRules() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            val startAutos = f.audio.autos
+            f.voice.selectRoute(4)
+            assertEquals(listOf(4), f.audio.picks)
+            f.voice.selectRoute(null)
+            assertEquals(startAutos + 1, f.audio.autos)
+            f.voice.clearRouteNotice(); f.voice.refreshRoutes()
+            assertEquals(1, f.audio.clearedNotices); assertEquals(1, f.audio.refreshes)
+        }
+    }
+
+    @Test fun endingTheCallClearsTheRoutesAndRestoresTheEchoGuards() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.audio.route.value = RouteState(available = listOf(buds), active = buds)
+            f.voice.stopStream()
+            assertEquals(RouteState(), f.state.value.voiceRoutes)
+            f.start()
+            assertTrue("a new call starts on the cautious side", f.mic.echoRisk)
         }
     }
 
@@ -645,6 +730,9 @@ class VoiceSessionControllerTest {
     private class Capture : CallSpeechCapture {
         override var muted = false
         override var outputAudible = false
+        override var echoRisk = true
+        @Volatile var routeChanges = 0
+        override fun routeChanged() { routeChanges++ }
         @Volatile var starts = 0
         var utterance: (ByteArray) -> Unit = {}
         var onset: () -> Unit = {}
@@ -660,9 +748,17 @@ class VoiceSessionControllerTest {
     }
     private class Audio(private val available: () -> Boolean = { true }) : VoiceAudioSessionControl {
         var held = false
+        val route = MutableStateFlow(RouteState())
+        var autos = 0; var clearedNotices = 0; var refreshes = 0
+        val picks = mutableListOf<Int>()
+        override val routes: kotlinx.coroutines.flow.StateFlow<RouteState> get() = route
         override fun acquire(onLost: () -> Unit): Boolean { held = available(); return held }
-        override fun useSpeaker(enabled: Boolean) = held
-        override fun release() { held = false }
+        override fun autoRoute(): Boolean { autos++; return held }
+        override fun selectRoute(id: Int): Boolean { picks += id; return held }
+        override fun clearRouteNotice() { clearedNotices++ }
+        override fun refreshRoutes() { refreshes++ }
+        /** Like the real router, releasing the session forgets the routes. */
+        override fun release() { held = false; route.value = RouteState() }
     }
     private class Output(val callbacks: SpeechCallbacks) : SpeechOutput {
         val tokens = mutableListOf<String>(); val finals = mutableListOf<String>(); var finishes = 0

@@ -31,6 +31,48 @@ class VoiceStreamEngineTest {
             assertEquals(listOf("A real thought"), f.prompts)
         }
     }
+    @Test fun theCallStartsOnTheAutomaticRoute() = runTest {
+        Fixture(this).use { f ->
+            f.engine.startStream(); runCurrent()
+            assertEquals(1, f.audio.autos)
+            assertTrue(f.audio.picks.isEmpty())
+        }
+    }
+
+    @Test fun aRoutePickedBeforeStartIsApplied() = runTest {
+        Fixture(this).use { f ->
+            f.engine.selectRoute(4)
+            f.engine.startStream(); runCurrent()
+            assertEquals(listOf(4), f.audio.picks)
+            assertEquals(0, f.audio.autos)
+            assertTrue(f.errors.isEmpty())
+        }
+    }
+
+    @Test fun aPickedRouteThatIsGoneFallsBackToAutomaticInsteadOfEndingTheCall() = runTest {
+        Fixture(this).use { f ->
+            f.audio.accepts = { false }
+            f.engine.selectRoute(4)
+            f.engine.startStream(); runCurrent()
+            assertEquals(1, f.audio.autos)
+            assertTrue(f.errors.isEmpty())
+            assertEquals(VoiceStreamState.LISTENING, f.engine.state)
+        }
+    }
+
+    @Test fun pickingAndClearingWhileActiveReachTheSessionAndAutomaticForgetsThePick() = runTest {
+        Fixture(this).use { f ->
+            f.engine.startStream(); runCurrent()
+            f.engine.selectRoute(7); runCurrent()
+            assertEquals(listOf(7), f.audio.picks)
+            f.engine.autoRoute(); runCurrent()
+            assertEquals(2, f.audio.autos)
+            f.engine.stopStream(); runCurrent()
+            f.engine.startStream(); runCurrent()
+            assertEquals("the earlier pick is not replayed", listOf(7), f.audio.picks)
+        }
+    }
+
     @Test fun aDuplicateTranscriptFromThePreviousTurnCannotSubmitANewPrompt() = runTest {
         Fixture(this).use { f ->
             f.engine.startStream(); runCurrent()
@@ -345,6 +387,10 @@ class VoiceStreamEngineTest {
         var lost: () -> Unit = {}
         override fun acquire(onLost: () -> Unit): Boolean { lost = onLost; held = granted; return granted }
         override fun release() { if (held) { releases++; held = false } }
-        override fun useSpeaker(enabled: Boolean) = held
+        val picks = mutableListOf<Int>()
+        var autos = 0
+        var accepts: (Int) -> Boolean = { true }
+        override fun autoRoute(): Boolean { autos++; return held }
+        override fun selectRoute(id: Int): Boolean { picks += id; return held && accepts(id) }
     }
 }

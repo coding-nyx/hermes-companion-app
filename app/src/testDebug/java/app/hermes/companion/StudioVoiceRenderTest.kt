@@ -10,6 +10,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import app.companion.backend.*
 import app.hermes.companion.backend.BackendWorkspaceScreen
+import app.hermes.companion.backend.SAMPLE_PHONE
+import app.hermes.companion.backend.SAMPLE_SPEAKER
+import app.hermes.companion.backend.sampleRoutes
 import app.hermes.companion.design.CompanionTheme
 import app.hermes.companion.model.*
 import kotlinx.coroutines.*
@@ -55,7 +58,7 @@ class StudioVoiceRenderTest {
 
     private fun listening() = CompanionState(origin = connection.endpoint, hostName = "Fixture host",
         activeProfileId = "knight", voiceSessionTitle = "Knight live session", voiceStreamState = VoiceStreamState.LISTENING,
-        voiceMicrophoneReady = true, voiceSpeaker = true)
+        voiceMicrophoneReady = true, voiceRoutes = sampleRoutes(SAMPLE_SPEAKER))
 
     private fun mount(dark: Boolean = true, scale: Float = 1f, sample: Boolean = false,
         workspaceState: (BackendWorkspaceState) -> BackendWorkspaceState = { it }) {
@@ -75,7 +78,7 @@ class StudioVoiceRenderTest {
                     companionState = companion,
                     onStartOrOpenVoice = { check(!sample); starts++; companion = listening() },
                     onToggleVoiceMicrophone = { check(!sample); mutes++; companion = companion.copy(voiceMicrophoneMuted = !companion.voiceMicrophoneMuted) },
-                    onToggleVoiceSpeaker = { check(!sample); speakers++; companion = companion.copy(voiceSpeaker = !companion.voiceSpeaker) },
+                    audioRoutes = AudioRouteActions(onSelect = { check(!sample); speakers++; companion = companion.copy(voiceRoutes = sampleRoutes(it ?: SAMPLE_SPEAKER)) }),
                     onStopVoiceStream = { check(!sample); stops++; companion = companion.copy(voiceStreamState = VoiceStreamState.IDLE) },
                     onReturnToVoiceConversation = { check(!sample) },
                     onVoiceClick = { check(!sample); dictations++ },
@@ -240,8 +243,7 @@ class StudioVoiceRenderTest {
         rule.onNodeWithTag("voice.controls.title").assertTextEquals("knight")
         rule.onNodeWithTag("voice.controls.mute").assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "On"))
-        rule.onNodeWithTag("voice.stage.speaker").assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "On"))
+        rule.onNodeWithTag("voice.stage.speaker").assertIsDisplayed().assertContentDescriptionContains("Audio plays on Speaker", substring = true)
         rule.onNodeWithTag("voice.controls.stop").assertIsDisplayed().assert(hasText("End"))
         rule.onNodeWithTag("voice.level").assertIsDisplayed()
         rule.onNodeWithText("Open Hermes controls").assertDoesNotExist()
@@ -257,8 +259,8 @@ class StudioVoiceRenderTest {
         rule.onNodeWithText("Speak when you are ready.").assertDoesNotExist()
         rule.onNodeWithText("Your mic is muted.").assertIsDisplayed()
         rule.onNodeWithTag("voice.stage.speaker").performClick()
-        rule.onNodeWithTag("voice.stage.speaker")
-            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Off"))
+        rule.onNodeWithTag("voice.route.row.$SAMPLE_PHONE").performClick()
+        rule.onNodeWithTag("voice.stage.speaker").assertContentDescriptionContains("Audio plays on Phone", substring = true)
         assertEquals(1, speakers)
         rule.onNodeWithTag("voice.controls.stop").performClick()
         rule.onNodeWithTag("voice.controls").assertDoesNotExist()
@@ -272,8 +274,8 @@ class StudioVoiceRenderTest {
         rule.onNodeWithTag("voice.controls.mute").performClick()
         assertTrue(rule.onAllNodesWithText("Mic muted", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         rule.onNodeWithTag("voice.stage.speaker").performClick()
-        rule.onNodeWithTag("voice.stage.speaker")
-            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Off"))
+        rule.onNodeWithTag("voice.route.row.$SAMPLE_PHONE").performClick()
+        rule.onNodeWithTag("voice.stage.speaker").assertContentDescriptionContains("Audio plays on Phone", substring = true)
         rule.onNodeWithTag("voice.controls.stop").performClick()
         rule.onNodeWithTag("voice.controls").assertDoesNotExist()
         assertEquals(0, starts + stops + mutes + speakers + dictations + reads + hermesTools)
@@ -406,7 +408,7 @@ class StudioVoiceRenderTest {
         var interrupts = 0
         rule.setContent {
             CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
-                VoiceControlsSheet(current, onDismiss = {}, onMute = {}, onSpeaker = {}, onStop = {}, onConversation = {},
+                VoiceControlsSheet(current, onDismiss = {}, onMute = {}, routes = AudioRouteActions.None, onStop = {}, onConversation = {},
                     onInterrupt = { interrupts++ })
             }
         }

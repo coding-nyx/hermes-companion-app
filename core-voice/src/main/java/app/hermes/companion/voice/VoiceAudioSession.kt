@@ -1,16 +1,12 @@
 package app.hermes.companion.voice
 
 import android.content.Context
-import android.content.BroadcastReceiver
-import android.content.Intent
-import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import androidx.core.content.ContextCompat
 import app.hermes.companion.voice.route.AndroidAudioPort
 import app.hermes.companion.voice.route.AudioManagerRouter
 import app.hermes.companion.voice.route.AudioPort
@@ -31,7 +27,6 @@ class VoiceAudioSession(private val context: Context, port: AudioPort? = null) :
     }
     override val routes: StateFlow<RouteState> get() = router.state
     private var request: AudioFocusRequest? = null
-    private var receiver: BroadcastReceiver? = null
     private var ownsMode = false
 
     override fun acquire(onLost: () -> Unit): Boolean {
@@ -51,19 +46,11 @@ class VoiceAudioSession(private val context: Context, port: AudioPort? = null) :
         try {
             manager.mode = AudioManager.MODE_IN_COMMUNICATION
             ownsMode = true
+            // Unplugging a headset reroutes a call; it does not end it. The router follows device changes itself.
             router.start()
-            // Unplugging a headset reroutes a call; it does not end it.
-            val noisy = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && request != null)
-                        android.util.Log.i("VoiceAudio", "Audio route changed during voice")
-                }
-            }
-            ContextCompat.registerReceiver(context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
-                ContextCompat.RECEIVER_NOT_EXPORTED)
-            receiver = noisy
             return true
         } catch (e: RuntimeException) {
+            android.util.Log.w("VoiceAudio", "Call audio setup failed: ${e.javaClass.simpleName}")
             release()
             return false
         }
@@ -82,8 +69,6 @@ class VoiceAudioSession(private val context: Context, port: AudioPort? = null) :
     override fun release() {
         val old = request ?: return
         request = null
-        receiver?.let { runCatching { context.unregisterReceiver(it) } }
-        receiver = null
         runCatching { router.stop() }
         // MODE_NORMAL releases this process's mode request; it does not restore another app's mode.
         if (ownsMode) runCatching { manager.mode = AudioManager.MODE_NORMAL }

@@ -973,11 +973,11 @@ class CompanionViewModel(
         if (_state.value.openSessionId != null) _state.update { it.copy(tab = MainTab.THREADS, chatMinimized = false) }
     }
 
-    fun toggleVoiceSpeaker() {
-        val enabled = !_state.value.voiceSpeaker
-        _state.update { it.copy(voiceSpeaker = enabled) }
-        voiceStream.useSpeaker(enabled)
-    }
+    /** Pick where call audio plays; null returns to automatic (a connected headset, else the speaker). */
+    fun selectVoiceRoute(id: Int?) = voiceStream.selectRoute(id)
+    fun clearVoiceRouteNotice() = voiceStream.clearRouteNotice()
+    /** Re-read audio devices once the nearby-devices permission was granted. */
+    fun refreshVoiceRoutes() = voiceStream.refreshRoutes()
 
     // ---- chat: ChatSessionManager ----
     fun openSession(session: SessionRef) {

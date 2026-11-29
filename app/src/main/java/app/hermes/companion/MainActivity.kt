@@ -314,6 +314,20 @@ class MainActivity : FragmentActivity() {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
+                // Headsets: Android lists Bluetooth audio devices only to an app that holds the nearby-devices permission.
+                val audioRoutes = AudioRouteActions(
+                    onSelect = vm::selectVoiceRoute,
+                    onClearNotice = vm::clearVoiceRouteNotice,
+                    onAllowBluetooth = {
+                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                            vm.refreshVoiceRoutes()
+                        } else {
+                            pendingPermissionAction = { vm.refreshVoiceRoutes() }
+                            pendingPermissionDeny = { vm.noteError("Bluetooth headsets stay unlisted until you allow nearby devices in Settings.") }
+                            permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        }
+                    },
+                )
                 val withStudioMicrophonePermission: (() -> Unit) -> Unit = { action ->
                     val target = runCatching { studioVoiceTarget(vm.backendWorkspace.state.value) }
                         .onFailure { vm.noteError(it.message) }.getOrNull()
@@ -339,7 +353,7 @@ class MainActivity : FragmentActivity() {
                         if (vm.state.value.isVoiceStreamActive || !vm.speechBlocked()) withStudioMicrophonePermission { vm.startStudioVoice() }
                     },
                     onToggleVoiceMicrophone = vm::toggleVoiceMicrophone,
-                    onToggleVoiceSpeaker = vm::toggleVoiceSpeaker,
+                    audioRoutes = audioRoutes,
                     onStopVoiceStream = { vm.stopVoiceStream() },
                     onReturnToVoiceConversation = vm::returnToStudioVoiceConversation,
                     onStopVoicePlayback = vm::stopVoicePlayback,
@@ -547,7 +561,7 @@ class MainActivity : FragmentActivity() {
                     onVoicePacing = vm::setVoicePacing, onStopVoicePlayback = vm::stopVoicePlayback, onLoadVoiceOptions = vm::loadVoiceOptions,
                     onVoiceClick = dictate,
                     onToggleVoiceStream = toggleVoiceStream,
-                    onToggleVoiceSpeaker = vm::toggleVoiceSpeaker,
+                    audioRoutes = audioRoutes,
                     onToggleVoiceMicrophone = vm::toggleVoiceMicrophone,
                     onStopVoiceStream = { vm.stopVoiceStream() },
                     onReturnToVoiceConversation = vm::returnToVoiceConversation,
