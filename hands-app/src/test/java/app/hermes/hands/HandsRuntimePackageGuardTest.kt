@@ -119,4 +119,43 @@ class HandsRuntimePackageGuardTest {
         val args = JSONObject().put("x", 1)
         assertSame(args, guard("device.click", args).getOrThrow())
     }
+
+    private val viaShizukuCalls = mutableListOf<JSONObject>()
+    private val viaInstallerCalls = mutableListOf<JSONObject>()
+    private fun run(action: String, args: JSONObject, bound: () -> Boolean): Result<JSONObject> = runCatching {
+        runtime.runPackageAction(action, args, bound, { true },
+            { viaShizukuCalls += it; JSONObject().put("ok", true).put("via", "shizuku") }, { viaInstallerCalls += it; JSONObject().put("ok", true).put("via", "installer") })
+    }
+
+    @Test fun shizukuDroppingAfterTheGuardRefusesTheInstallInsteadOfUsingTheUnstagedPath() {
+        val original = apk("com.example.app")
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        // Bound when the guard looks, gone by the time of dispatch.
+        val result = run("device.apps.install", JSONObject().put("path", original.path)) { reads.incrementAndGet() == 1 }
+        assertEquals("guard_unavailable", code(result))
+        assertTrue("nothing was dispatched on either path", viaShizukuCalls.isEmpty() && viaInstallerCalls.isEmpty())
+    }
+
+    @Test fun shizukuAppearingAfterTheGuardAlsoRefuses() {
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val result = run("device.apps.install", JSONObject().put("path", apk("com.example.app").path)) { reads.incrementAndGet() > 1 }
+        assertEquals("guard_unavailable", code(result)); assertTrue(viaShizukuCalls.isEmpty() && viaInstallerCalls.isEmpty())
+    }
+
+    @Test fun aSteadyStateGoesDownTheMatchingPathWithTheCheckedArguments() {
+        val unbound = run("device.apps.install", JSONObject().put("path", apk("com.example.app").path)) { false }.getOrThrow()
+        assertEquals("installer", unbound.getString("via"))
+        assertTrue("the installer got the staged copy", viaInstallerCalls.single().getString("path").startsWith(File(ctx.cacheDir, "hands-install").path))
+        val bound = run("device.apps.install", JSONObject().put("path", apk("com.example.app").path)) { true }.getOrThrow()
+        assertEquals("shizuku", bound.getString("via")); assertTrue(viaShizukuCalls.single().has("deny_packages"))
+    }
+
+    @Test fun uninstallFollowsTheSameRule() {
+        val flips = java.util.concurrent.atomic.AtomicInteger()
+        assertEquals("guard_unavailable", code(run("device.apps.uninstall", JSONObject().put("package", "com.example.old").put("silent", true)) { flips.incrementAndGet() == 1 }))
+        assertTrue(viaShizukuCalls.isEmpty() && viaInstallerCalls.isEmpty())
+        assertEquals("shizuku", run("device.apps.uninstall", JSONObject().put("package", "com.example.old").put("silent", true)) { true }.getOrThrow().getString("via"))
+        assertEquals("installer", run("device.apps.uninstall", JSONObject().put("package", "com.example.old")) { true }.getOrThrow().getString("via"))
+        assertEquals("protected_package", code(run("device.apps.uninstall", JSONObject().put("package", "com.android.settings")) { true }))
+    }
 }

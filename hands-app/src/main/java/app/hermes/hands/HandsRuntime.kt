@@ -528,6 +528,23 @@ class HandsRuntime(
     }.getOrNull()
 
     /**
+     * Guards and then runs an install or uninstall. Whether Shizuku is bound is read once, used for both the guard and
+     * the choice of path, and read again before dispatch: if it changed in between (Shizuku dropped), the command is
+     * refused with `guard_unavailable` rather than sent down the other path with arguments checked for this one.
+     */
+    internal fun runPackageAction(
+        action: String, args: JSONObject, shizukuBound: () -> Boolean, serviceEnforcesGuard: () -> Boolean,
+        viaShizuku: (JSONObject) -> JSONObject, viaInstaller: (JSONObject) -> JSONObject,
+    ): JSONObject {
+        val bound = shizukuBound()
+        val checked = guardPackageAction(action, args, bound, serviceEnforcesGuard)
+        check(shizukuBound() == bound) { "guard_unavailable" }
+        val silentUninstall = action == "device.apps.uninstall" && args.optBoolean("silent", false)
+        val privileged = bound && (action == "device.apps.install" || silentUninstall)
+        return if (privileged) viaShizuku(checked) else viaInstaller(checked)
+    }
+
+    /**
      * The one rule for opening, installing and uninstalling apps (see [LaunchGuard]): refuses with `protected_package`
      * (or `apk_unreadable`, `guard_unavailable`) and returns the arguments to act on. For an install through the
      * installer screen, the APK is copied to a private file, its package name is checked on the copy, and the copy is
@@ -868,16 +885,10 @@ class HandsRuntime(
                     require(cmd.isNotBlank()) { "bad_args" }
                     shizuku.execute("device.shell.exec", args, 0)
                 }
-                action == "device.apps.install" -> {
-                    val checked = guardPackageAction(action, args, shizuku.status.value.bound) { shizuku.packageGuardCapable() }
-                    if (shizuku.status.value.bound) shizuku.execute("device.apps.install", checked, 0)
-                    else checkNotNull(deviceTools.execute(action, checked) { executionPermit() })
-                }
-                action == "device.apps.uninstall" -> {
-                    val checked = guardPackageAction(action, args, shizuku.status.value.bound) { shizuku.packageGuardCapable() }
-                    if (checked.optBoolean("silent", false) && shizuku.status.value.bound) shizuku.execute("device.apps.uninstall", checked, 0)
-                    else checkNotNull(deviceTools.execute(action, checked) { executionPermit() })
-                }
+                action == "device.apps.install" || action == "device.apps.uninstall" -> runPackageAction(
+                    action, args, { shizuku.status.value.bound }, { shizuku.packageGuardCapable() },
+                    { checked -> shizuku.execute(action, checked, 0) },
+                    { checked -> checkNotNull(deviceTools.execute(action, checked) { executionPermit() }) })
                 action == "device.secure_entry" -> ok(secureEntry.command(owner, args) { executionPermit(allowPrivate = true) })
                 action in HandsNotifications.ACTIONS -> checkNotNull(notifications.command(client.id, action, args) { executionPermit() })
                 action in RECORDER_ACTIONS -> error("recorder_disabled", "Hands recorder is disabled in this build.")
