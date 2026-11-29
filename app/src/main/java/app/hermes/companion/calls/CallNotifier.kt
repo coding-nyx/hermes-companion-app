@@ -19,7 +19,8 @@ import app.hermes.companion.domain.WakePolicy
 
 /** What the call engine needs from the notification shade. Faked in tests. */
 interface CallNotifier {
-    fun showRinging(invitation: CallInvitation)
+    /** [nonce] is the invitation's own, stored by the call engine, so Answer and Decline keep working after a restart. */
+    fun showRinging(invitation: CallInvitation, nonce: String)
     fun cancelRinging()
     fun showMissed(invitation: CallInvitation)
     /** False when Android has this app's notifications off: a call could not be shown, so it must not ring (or count as missed). */
@@ -63,38 +64,38 @@ class AndroidCallNotifier(
         })
     }
 
-    private fun activityIntent(invitation: CallInvitation, action: String, request: Int): PendingIntent {
+    private fun activityIntent(invitation: CallInvitation, nonce: String, action: String, request: Int): PendingIntent {
         val intent = Intent(context, IncomingCallActivity::class.java).setAction(action)
             .putExtra(IncomingCallActivity.EXTRA_ID, invitation.id).putExtra(IncomingCallActivity.EXTRA_ORIGIN, invitation.origin)
-            .putExtra(MainActivity.EXTRA_NONCE, nonce())
+            .putExtra(IncomingCallIntents.EXTRA_NONCE, nonce)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return PendingIntent.getActivity(context, request, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    private fun declineIntent(invitation: CallInvitation): PendingIntent {
+    private fun declineIntent(invitation: CallInvitation, nonce: String): PendingIntent {
         val intent = Intent(context, IncomingCallReceiver::class.java).setAction(IncomingCallReceiver.DECLINE)
             .putExtra(IncomingCallActivity.EXTRA_ID, invitation.id).putExtra(IncomingCallActivity.EXTRA_ORIGIN, invitation.origin)
-            .putExtra(MainActivity.EXTRA_NONCE, nonce())
+            .putExtra(IncomingCallIntents.EXTRA_NONCE, nonce)
         return PendingIntent.getBroadcast(context, REQUEST_DECLINE, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     /** Built separately from [showRinging] so a test can inspect exactly what the user will see and what the actions do. */
-    fun buildRinging(invitation: CallInvitation, now: Long = System.currentTimeMillis()): Notification {
+    fun buildRinging(invitation: CallInvitation, nonce: String, now: Long = System.currentTimeMillis()): Notification {
         val caller = Person.Builder().setName(invitation.agent).setKey("${invitation.origin}|${invitation.profile}").setBot(true).setImportant(true).build()
         val remaining = invitation.remainingMs(now).coerceAtLeast(1_000L)
         return NotificationCompat.Builder(context, CHANNEL_RINGING)
             .setSmallIcon(DesignR.drawable.ic_stat_companion)
             .setContentTitle("${invitation.agent} is calling")
             .setContentText(invitation.reason.ifBlank { "Hermes wants to talk" })
-            .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, declineIntent(invitation), activityIntent(invitation, IncomingCallActivity.ANSWER, REQUEST_ANSWER)))
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, declineIntent(invitation, nonce), activityIntent(invitation, nonce, IncomingCallActivity.ANSWER, REQUEST_ANSWER)))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(NotificationCompat.Builder(context, CHANNEL_RINGING).setSmallIcon(DesignR.drawable.ic_stat_companion)
                 .setContentTitle("Incoming call").build())
-            .setContentIntent(activityIntent(invitation, IncomingCallActivity.RING, REQUEST_RING))
+            .setContentIntent(activityIntent(invitation, nonce, IncomingCallActivity.RING, REQUEST_RING))
             // The system shows this over a locked screen only when the full-screen permission is on; otherwise it stays a heads-up card.
-            .setFullScreenIntent(activityIntent(invitation, IncomingCallActivity.RING, REQUEST_FULL_SCREEN), true)
+            .setFullScreenIntent(activityIntent(invitation, nonce, IncomingCallActivity.RING, REQUEST_FULL_SCREEN), true)
             .setOngoing(true)
             .setAutoCancel(false)
             .setOnlyAlertOnce(false)
@@ -103,11 +104,11 @@ class AndroidCallNotifier(
             .build()
     }
 
-    override fun showRinging(invitation: CallInvitation) {
+    override fun showRinging(invitation: CallInvitation, nonce: String) {
         val nm = manager ?: return
         if (!nm.areNotificationsEnabled()) return
         ensureChannels()
-        nm.notify(ID_RINGING, buildRinging(invitation))
+        nm.notify(ID_RINGING, buildRinging(invitation, nonce))
     }
 
     override fun cancelRinging() { manager?.cancel(ID_RINGING) }
@@ -125,6 +126,9 @@ class AndroidCallNotifier(
             .setContentText(invitation.reason.ifBlank { "Open the chat to reply" })
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            // On the lock screen nothing says who called or why.
+            .setPublicVersion(NotificationCompat.Builder(context, CHANNEL_MISSED).setSmallIcon(DesignR.drawable.ic_stat_companion)
+                .setContentTitle("Missed call").setCategory(NotificationCompat.CATEGORY_MISSED_CALL).build())
             .setContentIntent(open)
             .addAction(0, "Open chat", open)
             .setAutoCancel(true)

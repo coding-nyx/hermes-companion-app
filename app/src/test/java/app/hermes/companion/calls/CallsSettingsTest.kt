@@ -66,7 +66,7 @@ class CallsSettingsTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val client = DashboardClient().apply { bindOrigin(origin); companionAuth = "dev_me:secret" }
         val calls = IncomingCalls(store, scope, object : CallNotifier {
-            override fun showRinging(invitation: app.hermes.companion.domain.CallInvitation) { rung += "ring" }
+            override fun showRinging(invitation: app.hermes.companion.domain.CallInvitation, nonce: String) { rung += "ring" }
             override fun cancelRinging() { rung += "cancel" }
             override fun showMissed(invitation: app.hermes.companion.domain.CallInvitation) {}
             override fun fullScreenAllowed() = true

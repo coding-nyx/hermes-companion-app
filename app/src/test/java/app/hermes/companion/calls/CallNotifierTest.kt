@@ -44,7 +44,7 @@ class CallNotifierTest {
     }
 
     @Test fun theRingIsACallStyleCardWithAnswerDeclineAndAFullScreenIntent() {
-        val n = notifier.buildRinging(invitation, now)
+        val n = notifier.buildRinging(invitation, "nonce-1", now)
         // CallStyle shows the caller (the agent) as the title and labels the card "Incoming call" itself.
         assertEquals("coder", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals("Deploy is blocked", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
@@ -58,7 +58,7 @@ class CallNotifierTest {
     }
 
     @Test fun theLockScreenVersionNeverShowsTheReason() {
-        val n = notifier.buildRinging(invitation, now)
+        val n = notifier.buildRinging(invitation, "nonce-1", now)
         val public = n.publicVersion
         assertNotNull(public)
         assertEquals("Incoming call", public.extras.getString(Notification.EXTRA_TITLE))
@@ -67,13 +67,13 @@ class CallNotifierTest {
     }
 
     @Test fun answerAndFullScreenOpenTheCallScreenAndDeclineIsAnInternalBroadcast() {
-        val n = notifier.buildRinging(invitation, now)
+        val n = notifier.buildRinging(invitation, "nonce-1", now)
         val answer = shadowOf(n.actions.first { it.title.toString() == "Answer" }.actionIntent)
         assertTrue(answer.isActivityIntent)
         assertEquals(IncomingCallActivity::class.java.name, answer.savedIntent.component?.className)
         assertEquals(IncomingCallActivity.ANSWER, answer.savedIntent.action)
         assertEquals(invitation.id, answer.savedIntent.getStringExtra(IncomingCallActivity.EXTRA_ID))
-        assertEquals("nonce-1", answer.savedIntent.getStringExtra(MainActivity.EXTRA_NONCE))
+        assertEquals("nonce-1", answer.savedIntent.getStringExtra(IncomingCallIntents.EXTRA_NONCE))
         val decline = shadowOf(n.actions.first { it.title.toString() == "Decline" }.actionIntent)
         assertTrue(decline.isBroadcastIntent)
         assertEquals(IncomingCallReceiver::class.java.name, decline.savedIntent.component?.className)
@@ -85,6 +85,14 @@ class CallNotifierTest {
         for (pending in listOf(n.actions[0].actionIntent, n.actions[1].actionIntent, n.fullScreenIntent)) {
             assertTrue(shadowOf(pending).flags and android.app.PendingIntent.FLAG_IMMUTABLE != 0)
         }
+    }
+
+    @Test fun theMissedCallLockScreenVersionSaysNothingAboutWhoCalledOrWhy() {
+        val n = notifier.buildMissed(invitation)
+        assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
+        assertEquals("Missed call", n.publicVersion.extras.getString(Notification.EXTRA_TITLE))
+        assertNull(n.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT))
+        assertTrue(n.publicVersion.actions.isNullOrEmpty())
     }
 
     @Test fun aMissedCallOffersTheChatAndShowsTheAgent() {
@@ -99,7 +107,7 @@ class CallNotifierTest {
 
     @Test fun showingAndCancellingPostsAndRemovesTheRing() {
         val manager = context.getSystemService(NotificationManager::class.java)
-        notifier.showRinging(invitation)
+        notifier.showRinging(invitation, "nonce-1")
         assertEquals(1, shadowOf(manager).activeNotifications.count { it.id == AndroidCallNotifier.ID_RINGING })
         notifier.cancelRinging()
         assertEquals(0, shadowOf(manager).activeNotifications.count { it.id == AndroidCallNotifier.ID_RINGING })

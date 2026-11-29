@@ -43,6 +43,7 @@ class IncomingCallsTest {
     private lateinit var host: MockWebServer
     private lateinit var origin: String
     private lateinit var store: CallsStore
+    private lateinit var prefs: android.content.SharedPreferences
     private lateinit var calls: IncomingCalls
     private lateinit var scope: CoroutineScope
     private val notices = CopyOnWriteArrayList<String>()
@@ -54,10 +55,11 @@ class IncomingCallsTest {
     private var invitationJson: (String) -> String = { id -> invitation(id) }
 
     @Volatile private var notificationsOn = true
+    private val nonces = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private inner class FakeNotifier(val log: MutableList<String>) : CallNotifier {
         override fun notificationsAllowed() = notificationsOn
-        override fun showRinging(invitation: CallInvitation) { log += "ring:${invitation.id}" }
+        override fun showRinging(invitation: CallInvitation, nonce: String) { log += "ring:${invitation.id}"; nonces[invitation.id] = nonce }
         override fun cancelRinging() { log += "cancel" }
         override fun showMissed(invitation: CallInvitation) { log += "missed:${invitation.id}" }
         override fun fullScreenAllowed() = true
@@ -92,7 +94,8 @@ class IncomingCallsTest {
             start()
         }
         origin = host.url("/").toString().trimEnd('/')
-        store = CallsStore(ApplicationProvider.getApplicationContext<Application>().getSharedPreferences("calls-test-${System.nanoTime()}", 0))
+        prefs = ApplicationProvider.getApplicationContext<Application>().getSharedPreferences("calls-test-${System.nanoTime()}", 0)
+        store = CallsStore(prefs)
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val client = DashboardClient().apply { bindOrigin(origin); companionAuth = "$me:secret" }
         calls = IncomingCalls(store, scope, FakeNotifier(notices), api = { CallsApi(client, clock = { now.get() }) }, deviceId = { me },
@@ -484,5 +487,69 @@ class IncomingCallsTest {
         assertNull("and it was dropped, not kept for later", calls.consumeAnswer())
         calls.armAnswer(inv)
         assertEquals(inv.id, calls.consumeAnswer { it.profile == "coder" }?.id)
+    }
+
+    // ---- Answer and Decline from the shade keep working after the process died --------------------------------------
+
+    private fun realIntents(n: Int): Pair<android.content.Intent, android.content.Intent> {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val inv = calls.ringing.value!!
+        val notification = AndroidCallNotifier(context, nonce = { "unused" }).buildRinging(inv, nonces.getValue(id(n)))
+        fun intent(title: String) = org.robolectric.Shadows.shadowOf(notification.actions.first { it.title.toString() == title }.actionIntent).savedIntent
+        return intent("Answer") to intent("Decline")
+    }
+
+    private fun restarted(): IncomingCalls {
+        val client = DashboardClient().apply { bindOrigin(origin); companionAuth = "$me:secret" }
+        return IncomingCalls(store, scope, FakeNotifier(notices), api = { CallsApi(client, clock = { now.get() }) }, deviceId = { me },
+            inCall = { false }, dndActive = { false }, clock = { now.get() }, utcOffsetMinutes = { 0 })
+    }
+
+    @Test fun theRealAnswerAndDeclineIntentsAreValidInANewProcess() {
+        allow(); notice(1)
+        val (answer, decline) = realIntents(1)
+        val afterRestart = CallsStore(prefs)
+        assertTrue(IncomingCallIntents.valid(answer, afterRestart))
+        assertTrue(IncomingCallIntents.valid(decline, afterRestart))
+        assertEquals(id(1), IncomingCallIntents.id(answer))
+        assertEquals(origin, IncomingCallIntents.origin(answer))
+    }
+
+    @Test fun aColdDeclineFromTheShadeReachesTheHostAndAForgedOneDoesNot() {
+        allow(); notice(1)
+        val (_, decline) = realIntents(1)
+        val fresh = restarted()
+        reports.clear()
+        val forged = android.content.Intent(decline).putExtra(IncomingCallIntents.EXTRA_NONCE, "00".repeat(16))
+        assertFalse(runBlocking { IncomingCallIntents.decline(forged, store, fresh) })
+        val stranger = android.content.Intent(decline).putExtra(IncomingCallIntents.EXTRA_ID, id(2))
+        assertFalse(runBlocking { IncomingCallIntents.decline(stranger, store, fresh) })
+        assertTrue(reports.isEmpty())
+        assertTrue(runBlocking { IncomingCallIntents.decline(decline, store, fresh) })
+        waitFor("declined") { states() == listOf("declined") }
+        assertFalse("the buttons stop working once the call is over", IncomingCallIntents.valid(decline, store))
+    }
+
+    @Test fun aColdAnswerDrivenByTheRealIntentRunsEveryCheckAgainAndThenWorks() {
+        allow(); notice(1)
+        val (answer, _) = realIntents(1)
+        val fresh = restarted()
+        assertTrue(IncomingCallIntents.valid(answer, store))
+        // After the restart the activity fetches the invitation again, then answers: consent is checked once more.
+        store.setEnabled(false)
+        assertTrue(runBlocking { fresh.answer(IncomingCallIntents.origin(answer), IncomingCallIntents.id(answer)) } is AnswerResult.Gone)
+        store.setEnabled(true)
+        val result = runBlocking { fresh.answer(IncomingCallIntents.origin(answer), IncomingCallIntents.id(answer)) }
+        assertTrue(result is AnswerResult.Answered)
+        assertFalse("the nonce is spent by the answer", IncomingCallIntents.valid(answer, store))
+    }
+
+    @Test fun anIntentWithoutTheNonceOrFromTheOldPerProcessSchemeIsRefused() {
+        allow(); notice(1)
+        val (answer, _) = realIntents(1)
+        val bare = android.content.Intent().putExtra(IncomingCallIntents.EXTRA_ID, id(1)).putExtra(IncomingCallIntents.EXTRA_ORIGIN, origin)
+        assertFalse(IncomingCallIntents.valid(bare, store))
+        assertFalse(IncomingCallIntents.valid(android.content.Intent(answer).apply { removeExtra(IncomingCallIntents.EXTRA_NONCE) }, store))
+        assertFalse(IncomingCallIntents.valid(android.content.Intent(answer).putExtra("launch_nonce", "anything"), store.also { it.revokeNonce(id(1)) }))
     }
 }

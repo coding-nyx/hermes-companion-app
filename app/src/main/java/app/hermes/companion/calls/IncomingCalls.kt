@@ -97,7 +97,7 @@ class IncomingCalls(
 
     private suspend fun ring(invitation: CallInvitation) {
         _ringing.value = invitation
-        notifier.showRinging(invitation)
+        notifier.showRinging(invitation, store.issueNonce(invitation.id))
         runCatching { api(invitation.origin)?.report(invitation.origin, invitation.id, "ringing") }
         ringTimer?.cancel()
         ringTimer = scope.launch {
@@ -107,6 +107,7 @@ class IncomingCalls(
     }
 
     private suspend fun missed(invitation: CallInvitation) {
+        store.revokeNonce(invitation.id)
         _ringing.value = null
         notifier.cancelRinging()
         addRecord(invitation, "missed")
@@ -117,6 +118,7 @@ class IncomingCalls(
     /** The host cancelled (kill switch, revoked, answered elsewhere): stop ringing, record nothing as a miss. */
     fun onCancel(id: String) {
         if (_ringing.value?.id != id) return
+        store.revokeNonce(id)
         ringTimer?.cancel()
         _ringing.value = null
         notifier.cancelRinging()
@@ -125,6 +127,7 @@ class IncomingCalls(
     /** The master switch went off: whatever is ringing stops now. It is not recorded as a miss. */
     fun onCancelAll() {
         val current = _ringing.value
+        current?.let { store.revokeNonce(it.id) }
         ringTimer?.cancel()
         _ringing.value = null
         notifier.cancelRinging()
@@ -133,10 +136,12 @@ class IncomingCalls(
 
     suspend fun decline(origin: String, id: String) {
         val current = _ringing.value?.takeIf { it.id == id }
+        store.revokeNonce(id)
         ringTimer?.cancel()
         _ringing.value = null
         notifier.cancelRinging()
-        val invitation = current ?: return
+        // After a process restart nothing is ringing in memory: the user's Decline still tells the host, so it doesn't wait for a miss.
+        val invitation = current ?: run { runCatching { api(origin)?.report(origin, id, "declined") }; return }
         addRecord(invitation, "declined")
         runCatching { api(origin)?.report(origin, id, "declined") }
     }
@@ -157,6 +162,7 @@ class IncomingCalls(
             invitation = fetched
         }
         if (invitation.remainingMs(clock()) <= 0) return AnswerResult.Gone("This call has ended.")
+        store.revokeNonce(id)
         val report = try { host.report(origin, id, "answered") } catch (e: Exception) { null }
         // A refusal from the host (expired, cancelled, answered elsewhere) ends it. An unreachable host does not: the call can still happen.
         if (report != null && !report.accepted) {

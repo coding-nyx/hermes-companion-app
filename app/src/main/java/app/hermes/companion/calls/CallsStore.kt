@@ -117,6 +117,33 @@ class CallsStore(private val prefs: SharedPreferences) {
         get() = prefs.getString(PUSH_ENDPOINT, "").orEmpty()
         set(value) { prefs.edit().putString(PUSH_ENDPOINT, value).apply() }
 
+    // ---- per-invitation nonces ------------------------------------------------------------------------
+    // The Answer and Decline buttons of a ring carry a nonce stored here with the invitation, not one tied to the process:
+    // they keep working after Android restarts the app, and still can't be forged by another app or replayed once the call is over.
+
+    /** A fresh random nonce for [invitationId]; only the newest [NONCES_KEPT] are kept. */
+    fun issueNonce(invitationId: String): String = synchronized(lock) {
+        val bytes = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        val nonce = bytes.joinToString("") { "%02x".format(it) }
+        val all = nonces().also { it.remove(invitationId); it.put(invitationId, nonce) }
+        while (all.length() > NONCES_KEPT) all.remove(all.keys().next())
+        prefs.edit().putString(NONCES, all.toString()).apply()
+        nonce
+    }
+
+    fun nonceValid(invitationId: String, given: String?): Boolean = synchronized(lock) {
+        val stored = nonces().optString(invitationId, "")
+        stored.isNotEmpty() && !given.isNullOrEmpty() && java.security.MessageDigest.isEqual(stored.toByteArray(), given.toByteArray())
+    }
+
+    /** The call is over (answered, declined, missed, cancelled): its buttons stop working. */
+    fun revokeNonce(invitationId: String) = synchronized(lock) {
+        val all = nonces()
+        if (all.has(invitationId)) { all.remove(invitationId); prefs.edit().putString(NONCES, all.toString()).apply() }
+    }
+
+    private fun nonces(): JSONObject = prefs.getString(NONCES, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+
     /** Invitation ids already handled, so the same ring from the lane and from push shows once. */
     fun markHandled(id: String): Boolean = synchronized(lock) {
         val seen = prefs.getString(HANDLED, "").orEmpty().split(',').filter { it.isNotBlank() }
@@ -137,5 +164,7 @@ class CallsStore(private val prefs: SharedPreferences) {
         const val PUSH_SERVER = "push_server"
         const val PUSH_ENDPOINT = "push_endpoint"
         const val HANDLED = "handled"
+        const val NONCES = "nonces"
+        const val NONCES_KEPT = 8
     }
 }

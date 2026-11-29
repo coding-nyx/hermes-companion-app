@@ -93,4 +93,32 @@ class CallsStoreTest {
         s.pushEndpoint = "https://ntfy.example.com/upabc"
         assertEquals("https://ntfy.example.com/upabc", s.pushEndpoint)
     }
+
+    @Test fun anInvitationsNonceIsRandomPerInvitationSurvivesARestartAndDiesWithTheCall() {
+        val name = "nonce-${System.nanoTime()}"
+        val a = store(name).issueNonce("inv_a")
+        val b = store(name).issueNonce("inv_b")
+        assertEquals(32, a.length)
+        assertFalse(a == b)
+        val restarted = store(name)
+        assertTrue(restarted.nonceValid("inv_a", a))
+        assertTrue(restarted.nonceValid("inv_b", b))
+        assertFalse("another invitation's nonce", restarted.nonceValid("inv_a", b))
+        assertFalse(restarted.nonceValid("inv_a", ""))
+        assertFalse(restarted.nonceValid("inv_a", null))
+        assertFalse(restarted.nonceValid("inv_unknown", a))
+        restarted.revokeNonce("inv_a")
+        assertFalse(restarted.nonceValid("inv_a", a))
+        assertTrue(restarted.nonceValid("inv_b", b))
+        val fresh = restarted.issueNonce("inv_b")
+        assertFalse("a new ring replaces the old nonce", restarted.nonceValid("inv_b", b))
+        assertTrue(restarted.nonceValid("inv_b", fresh))
+    }
+
+    @Test fun onlyTheNewestNoncesAreKept() {
+        val s = store()
+        val first = s.issueNonce("inv_0")
+        repeat(10) { s.issueNonce("inv_${it + 1}") }
+        assertFalse(s.nonceValid("inv_0", first))
+    }
 }

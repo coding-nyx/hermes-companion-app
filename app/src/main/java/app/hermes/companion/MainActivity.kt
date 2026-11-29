@@ -205,8 +205,10 @@ class MainActivity : FragmentActivity() {
                 }
 
                 // An incoming call was answered on its own screen: take the user into that call's conversation and start voice.
-                LaunchedEffect(reconnect, intent.action) {
+                // The app lock still applies: voice never starts behind the lock overlay. The answer waits for the unlock, then continues.
+                LaunchedEffect(reconnect, intent.action, state.appLocked) {
                     if (intent.action != IncomingCallActivity.ACTION_ANSWER_CALL || !trusted(intent, app)) return@LaunchedEffect
+                    if (state.appLocked) return@LaunchedEffect
                     val id = intent.getStringExtra(IncomingCallActivity.EXTRA_ID).orEmpty()
                     intent.action = null
                     app.incomingCalls.answeredCall()?.takeIf { it.id == id }?.let { vm.answerCall(it) }

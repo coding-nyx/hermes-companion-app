@@ -106,10 +106,10 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private fun readIntent(intent: Intent, app: CompanionApp): Boolean {
-        if (intent.getStringExtra(MainActivity.EXTRA_NONCE) != app.launchNonce) return false
-        id = intent.getStringExtra(EXTRA_ID).orEmpty()
-        origin = intent.getStringExtra(EXTRA_ORIGIN).orEmpty()
-        return id.startsWith("inv_") && origin.isNotBlank()
+        if (!IncomingCallIntents.valid(intent, app.callsStore)) return false
+        id = IncomingCallIntents.id(intent)
+        origin = IncomingCallIntents.origin(intent)
+        return true
     }
 
     private fun refreshRoute() {
@@ -152,7 +152,7 @@ class IncomingCallActivity : ComponentActivity() {
         const val RING = "companion.calls.RING"
         const val ANSWER = "companion.calls.ANSWER"
         const val ACTION_ANSWER_CALL = "companion.calls.ANSWER_CALL"
-        const val EXTRA_ID = "invitation_id"
-        const val EXTRA_ORIGIN = "invitation_origin"
+        const val EXTRA_ID = IncomingCallIntents.EXTRA_ID
+        const val EXTRA_ORIGIN = IncomingCallIntents.EXTRA_ORIGIN
     }
 }
