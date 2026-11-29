@@ -222,6 +222,8 @@ class HandsClient(
         NOT_REACHED,
         /** Control is still on (or being used) in Hands, or the credential could not be read: nothing was changed. */
         BLOCKED,
+        /** Hands refused the request itself (HTTP 403: a browser Origin, chunked body or wrong Host): nothing was changed, and the credential may still be valid. */
+        REFUSED,
     }
 
     /** The outcome of the last [disconnect] or [disconnectCompletely]. */
@@ -243,6 +245,7 @@ class HandsClient(
      */
     private fun unreadableOutcome(reply: HandsReply): DisconnectOutcome? = when {
         reply.errorCode == HandsLinkError.UNAUTHORIZED.wire && reply.httpStatus == 401 -> DisconnectOutcome.ALREADY_REMOVED
+        reply.httpStatus == 403 -> DisconnectOutcome.REFUSED
         reply.errorCode == HandsLinkError.UNREACHABLE.wire -> DisconnectOutcome.NOT_REACHED
         else -> null
     }
@@ -258,10 +261,12 @@ class HandsClient(
             if (reply.ok) {
                 controlEpoch++; leases.clear(); snapshots.clear(); observationEpochs.clear()
             } else outcome = unreadableOutcome(reply) ?: return recordBlocked()
+            if (outcome == DisconnectOutcome.REFUSED) return record(outcome)
         }
         if (outcome == DisconnectOutcome.REVOKED) {
             val refused = releaseAllDetailed()
             if (refused != null) outcome = unreadableOutcome(refused) ?: return recordBlocked()
+            if (outcome == DisconnectOutcome.REFUSED) return record(outcome)
         }
         if (outcome == DisconnectOutcome.REVOKED && connection != null) {
             // Ask Hands to delete this client's credential so Disconnect leaves no valid token behind.
@@ -270,6 +275,8 @@ class HandsClient(
             outcome = when {
                 reply.ok -> DisconnectOutcome.REVOKED
                 reply.errorCode == HandsLinkError.UNAUTHORIZED.wire && reply.httpStatus == 401 -> DisconnectOutcome.ALREADY_REMOVED
+                // Hands refused the request itself: the credential may well still be valid, so keep Companion's copy.
+                reply.httpStatus == 403 -> return record(DisconnectOutcome.REFUSED)
                 else -> DisconnectOutcome.NOT_REACHED
             }
         }
@@ -283,7 +290,8 @@ class HandsClient(
         return outcome
     }
 
-    private fun recordBlocked(): DisconnectOutcome = DisconnectOutcome.BLOCKED.also { lastDisconnect = it }
+    private fun recordBlocked(): DisconnectOutcome = record(DisconnectOutcome.BLOCKED)
+    private fun record(outcome: DisconnectOutcome): DisconnectOutcome = outcome.also { lastDisconnect = it }
 
     /** Release only holders issued to this controller; lane cleanup is never a global stop. */
     suspend fun releaseController(controllerId: String): Boolean = lock.withLock {

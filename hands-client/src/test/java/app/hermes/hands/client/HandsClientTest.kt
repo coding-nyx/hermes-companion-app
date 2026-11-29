@@ -288,10 +288,10 @@ class HandsClientTest {
     @Test fun aForbiddenAnswerIsNotTakenAsTheCredentialHavingBeenRemoved() = runTest {
         // Hands also answers 403 for a browser Origin, a chunked body or a wrong Host: the token may still be valid.
         server.enqueue(forbidden())
-        assertEquals(HandsClient.DisconnectOutcome.BLOCKED, client.disconnectCompletely())
+        assertEquals(HandsClient.DisconnectOutcome.REFUSED, client.disconnectCompletely())
         assertNotNull("Companion keeps its copy", store.load()); assertTrue(client.state.value.configured)
         server.enqueue(ok("""{"armed":false}""")); server.enqueue(forbidden())
-        assertEquals(HandsClient.DisconnectOutcome.BLOCKED, client.disconnectCompletely())
+        assertEquals(HandsClient.DisconnectOutcome.REFUSED, client.disconnectCompletely())
         assertNotNull(store.load())
     }
 
@@ -308,10 +308,14 @@ class HandsClientTest {
         assertEquals("no answer, no status", 0, HandsReply(false, errorCode = "hands_unavailable").httpStatus)
     }
 
-    @Test fun aForbiddenAnswerToTheRevokeIsTheWarningNotASuccess() = runTest {
+    @Test fun aForbiddenAnswerToTheRevokeKeepsCompanionsCopyAndDoesNotPretendItWorked() = runTest {
         server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":false}""")); server.enqueue(forbidden())
-        assertEquals(HandsClient.DisconnectOutcome.NOT_REACHED, client.disconnectCompletely())
-        assertFalse("a valid token may remain in Hands, so this is not 'already removed'", client.lastDisconnectRevokedAccess)
+        assertEquals(HandsClient.DisconnectOutcome.REFUSED, client.disconnectCompletely())
+        assertNotNull("the copy is kept so the person can try again", store.load()); assertTrue(client.state.value.configured)
+        // And a retry that Hands accepts completes it.
+        server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"revoked":true}"""))
+        assertEquals(HandsClient.DisconnectOutcome.REVOKED, client.disconnectCompletely())
+        assertNull(store.load())
     }
 
     @Test fun disconnectStaysBlockedWhileControlIsStillOnOrHandsAnswersBadly() = runTest {
