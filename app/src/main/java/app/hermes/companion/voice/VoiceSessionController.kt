@@ -44,6 +44,8 @@ class VoiceSessionController(
     private var held: String? = null
     private var holdJob: Job? = null
     private var cueJob: Job? = null
+    /** The phone's own voice for this call, created the first time a reply needs it and reused for the rest of the call. */
+    private var sharedPhoneVoice: SharedSpeechOutput? = null
     /** Utterances waiting for, or in, transcription: a held fragment keeps waiting while the caller is mid-thought. */
     private var queuedUtterances = 0
     private var transcribing = false
@@ -267,10 +269,7 @@ class VoiceSessionController(
                 if (settings.streaming) StreamingHostSpeechOutput(call, transport, AndroidPcmSpeechPlayer(call, onReport = { timings.playback(it) }), AndroidSpeechPlayer(), events)
                 else HostSpeechOutput(call, transport, AndroidSpeechPlayer(), events)
             },
-            offline = { events ->
-                TextToSpeechEngine(app, events.onStart, events.onCompleted, events.onError,
-                    audioAttributes = VoiceAudioSession.attributes, offlineOnly = true)
-            },
+            offline = { events -> phoneVoice().lend(events) },
             callbacks = callbacks.copy(onError = { problem ->
                 if (generation == epoch) {
                     android.util.Log.w("VoiceCall", "Reply playback failed: $problem")
@@ -527,6 +526,10 @@ class VoiceSessionController(
             submit(text)
         }
     }
+    private fun phoneVoice(): SharedSpeechOutput = sharedPhoneVoice ?: SharedSpeechOutput { start, completed, error ->
+        TextToSpeechEngine(app, start, completed, error, audioAttributes = VoiceAudioSession.attributes, offlineOnly = true)
+    }.also { sharedPhoneVoice = it }
+
     private fun dropHeld() { holdJob?.cancel(); holdJob = null; held = null }
 
     /** After [cueAfterMs] of silence since the request, one soft tone says Hermes is still working. */
@@ -696,6 +699,7 @@ class VoiceSessionController(
         transcriber?.close(); transcriber = null
         system?.shutdown(); system = null
         output?.shutdown(); output = null
+        sharedPhoneVoice?.close(); sharedPhoneVoice = null
         val oldPeer = peer; peer = null
         val oldAudio = audio; audio = null
         val previousRelease = releaseJob

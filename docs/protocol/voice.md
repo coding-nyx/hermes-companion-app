@@ -208,6 +208,8 @@ moves the next reply, and the rest of the call, to the Android voice. A host rep
 turn cancels pending or active fallback. If the phone has no offline voice either, the dock says "No voice is available. It's in the
 chat." and the next reply tries the host again.
 Technical reasons (status codes, provider detail) go to the `VoiceCall` log only and never reach the screen.
+The phone's text-to-speech engine is created the first time a reply needs it and reused for the rest of the call
+(`SharedSpeechOutput`), so later replies in phone-voice mode do not pay its start-up time again; ending the call releases it.
 
 Spoken turns are marked `voice_turn: true` on `prompt.submit` (live gateway socket) next to `surface` and
 `voice_context`, so Hermes routes them to its fast voice-chat model with reasoning off. Typed messages never carry it.
