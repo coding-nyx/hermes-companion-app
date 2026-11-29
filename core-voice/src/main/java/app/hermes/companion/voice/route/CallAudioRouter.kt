@@ -71,11 +71,15 @@ class AudioManagerRouter(
     private var removalJob: Job? = null
     /** The active headset that just vanished; the call stays as it is until the grace period ends. */
     private var vanished: AudioRoute? = null
+    /** Whether the switch now pending should be announced as a headset arriving, once the platform confirms it. */
+    private var pendingAnnounce = false
     /** Routes the platform refused or never switched to: skipped until the device list changes. */
     private val blocked = HashSet<Int>()
     private var lastIds: Set<Int> = emptySet()
 
-    override fun start(): Boolean = onMain(false) {
+    // start and stop always run, even if their caller gave up waiting: a skipped stop would leak a running router,
+    // and a late start is undone by the stop that follows it in the same queue.
+    override fun start(): Boolean = onMain(false, mustRun = true) {
         if (running) return@onMain true
         running = true
         listener = try { port.listen { scheduleEvaluate() } } catch (e: RuntimeException) { null }
@@ -83,9 +87,10 @@ class AudioManagerRouter(
         true
     }
 
-    override fun stop() = onMain(Unit) {
+    override fun stop() = onMain(Unit, mustRun = true) {
         if (!running) return@onMain
         running = false
+        evaluating.set(false)
         scope.coroutineContext.cancelChildren()
         settleJob = null; removalJob = null; vanished = null
         runCatching { listener?.close() }; listener = null
@@ -125,14 +130,14 @@ class AudioManagerRouter(
 
     /**
      * Runs [block] on the router's thread: inline when already there, otherwise the caller waits (bounded) for it.
-     * A caller that gave up is not served late: the queued block is skipped.
+     * A caller that gave up is not served late and the queued block is skipped, unless it is [mustRun].
      */
-    private fun <T> onMain(default: T, block: () -> T): T {
+    private fun <T> onMain(default: T, mustRun: Boolean = false, block: () -> T): T {
         if (!main.isDispatchNeeded(EmptyCoroutineContext)) return block()
         val gaveUp = AtomicBoolean(false)
         val result = CompletableDeferred<T>()
         hops.launch {
-            if (gaveUp.get()) result.cancel()
+            if (gaveUp.get() && !mustRun) result.cancel()
             else try { result.complete(block()) } catch (e: Throwable) { result.completeExceptionally(e) }
         }
         return runBlocking { withTimeoutOrNull(hopTimeoutMs) { result.await() } ?: run { gaveUp.set(true); default } }
@@ -165,6 +170,7 @@ class AudioManagerRouter(
             } else return
         } else if (!initial && removalGraceMs > 0 && active != null && active.isHeadset && routes.none { it.id == active.id }) {
             vanished = active
+            mutable.value = mutable.value.copy(settling = true)
             removalJob = scope.launch {
                 delay(removalGraceMs)
                 val gone = vanished ?: return@launch
@@ -173,6 +179,7 @@ class AudioManagerRouter(
             }
             return
         }
+        if (vanished == null && mutable.value.settling) mutable.value = mutable.value.copy(settling = false)
         settle(routes, before, forceApply, announce)
     }
 
@@ -194,7 +201,7 @@ class AudioManagerRouter(
         val pending = mutable.value.pending
         if (pending != null && confirmed(pending)) {
             settleJob?.cancel()
-            confirm(pending, announce = false)
+            confirm(pending, announce = pendingAnnounce)
         }
         if (target == null) return
         if (mutable.value.pending?.id == target.id) return
@@ -232,6 +239,7 @@ class AudioManagerRouter(
         if (route.viaCommunicationDevice) weChangedPlatform = true
         if (confirmed(route)) { confirm(route, announce); return } // Most switches finish before the call returns.
         mutable.value = mutable.value.copy(pending = route)
+        pendingAnnounce = announce
         settleJob = scope.launch {
             try {
                 val limit = if (route.kind == RouteKind.BLUETOOTH) bluetoothSettleMs else settleMs
