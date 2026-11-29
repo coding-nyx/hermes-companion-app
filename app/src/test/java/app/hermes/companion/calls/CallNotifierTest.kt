@@ -57,6 +57,17 @@ class CallNotifierTest {
         assertEquals("rings no longer than the invitation allows", 45_000L, n.timeoutAfter)
     }
 
+    @Test fun theRingRepeatsUntilItIsAnsweredDeclinedCancelledOrTimedOut() {
+        val n = notifier.buildRinging(invitation, "nonce-1", now)
+        assertTrue("sound and vibration repeat for the whole ring, not once", n.flags and Notification.FLAG_INSISTENT != 0)
+        // The same notification id is cancelled on every way a ring ends, which also stops the sound.
+        val manager = context.getSystemService(NotificationManager::class.java)
+        notifier.showRinging(invitation, "nonce-1")
+        notifier.cancelRinging()
+        assertEquals(0, shadowOf(manager).activeNotifications.count { it.id == AndroidCallNotifier.ID_RINGING })
+        assertEquals("expires with the invitation even if the app is killed", 45_000L, n.timeoutAfter)
+    }
+
     @Test fun theLockScreenVersionNeverShowsTheReason() {
         val n = notifier.buildRinging(invitation, "nonce-1", now)
         val public = n.publicVersion

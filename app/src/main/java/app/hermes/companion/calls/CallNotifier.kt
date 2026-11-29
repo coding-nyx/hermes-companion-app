@@ -102,6 +102,8 @@ class AndroidCallNotifier(
             .setTimeoutAfter(remaining)
             .setWhen(invitation.createdAtMs)
             .build()
+            // A ring is not a one-shot chime: repeat the sound and vibration until the notification goes (answer, decline, expiry).
+            .apply { flags = flags or Notification.FLAG_INSISTENT }
     }
 
     override fun showRinging(invitation: CallInvitation, nonce: String) {
