@@ -267,6 +267,48 @@ class VoiceSessionControllerTest {
         }
     }
 
+    private class Cue : ThinkingCue {
+        val plays = java.util.concurrent.atomic.AtomicInteger()
+        override fun play() { plays.incrementAndGet() }
+    }
+
+    @Test fun aSoftCuePlaysOnceWhenHermesStaysSilentAfterARequest() = runBlocking {
+        val cue = Cue()
+        Fixture(cue = cue, cueAfterMs = 150).use { f ->
+            f.start()
+            f.submitTurn("Tell me a story")
+            withTimeout(5_000) { while (cue.plays.get() == 0) delay(10) }
+            delay(600)
+            assertEquals("one cue per request, not a repeating beep", 1, cue.plays.get())
+        }
+    }
+
+    @Test fun noCuePlaysOnceHermesHasStartedSpeaking() = runBlocking {
+        val cue = Cue()
+        Fixture(cue = cue, cueAfterMs = 400).use { f ->
+            f.start()
+            f.submitTurn("Tell me a story")
+            f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
+            delay(900)
+            assertEquals(0, cue.plays.get())
+        }
+    }
+
+    @Test fun noCuePlaysAfterTheCallerStopsThePlaybackOrEndsTheCall() = runBlocking {
+        val cue = Cue()
+        Fixture(cue = cue, cueAfterMs = 300).use { f ->
+            f.start()
+            f.submitTurn("Tell me a story")
+            f.voice.stopPlayback()
+            delay(700)
+            assertEquals(0, cue.plays.get())
+            f.submitTurn("And another")
+            f.voice.stopStream()
+            delay(700)
+            assertEquals(0, cue.plays.get())
+        }
+    }
+
     @Test fun theAssistantsOwnWordsPickedUpBySpeakerEchoAreIgnored() = runBlocking {
         Fixture(transcript = "once upon a time there was a dragon").use { f ->
             f.start()
@@ -794,7 +836,7 @@ class VoiceSessionControllerTest {
     private class Fixture(transcriptionDelay: Long = 0, settingsDelay: Long = 0, transcript: String = "hello",
         transcriptionStatus: Int = 200, source: TranscriptionSource = TranscriptionSource.HOST,
         transcriber: UtteranceTranscriber? = null, speechAvailable: Boolean? = null, openError: Throwable? = null,
-        realtimeHost: Boolean = false, holdMs: Long = 1_500) : AutoCloseable {
+        realtimeHost: Boolean = false, holdMs: Long = 1_500, cue: ThinkingCue? = null, cueAfterMs: Long = 1_200) : AutoCloseable {
         val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
         /** A host whose voice chat mode is realtime: the chained path is not what it advertises. */
         private val realtimeField = if (realtimeHost) """{"key":"voice.voice_chat_mode","value":"gpt-live","type":"string"}""" else ""
@@ -835,7 +877,7 @@ class VoiceSessionControllerTest {
             }
             voice = VoiceSessionController(app, state, chat, audioFactory = { audio }, captureFactory = { mic },
                 speechOutputFactory = { _, _, cb, _ -> Output(cb).also(outputs::add) }, transcribers = provider, holdMs = holdMs,
-                holdDelay = { ms -> withContext(Dispatchers.Default) { delay(ms) } })
+                holdDelay = { ms -> withContext(Dispatchers.Default) { delay(ms) } }, thinkingCue = cue, cueAfterMs = cueAfterMs)
         }
         suspend fun start() { voice.start(); withTimeout(10000) { state.first { it.voiceMicrophoneReady } } }
         /** A spoken request reaching Hermes, without going through transcription. */

@@ -33,6 +33,9 @@ class VoiceSessionController(
     private val holdMs: Long = 1_500L,
     /** Waits out a hold; tests swap in a clock that is not the test dispatcher's virtual one. */
     private val holdDelay: suspend (Long) -> Unit = { delay(it) },
+    /** Played once when Hermes has stayed silent for [cueAfterMs] after a request. Null turns the cue off. */
+    private val thinkingCue: ThinkingCue? = AndroidThinkingCue(),
+    private val cueAfterMs: Long = 1_200L,
 ) {
     private val scope = app.appScope
     private data class Request(val text: String, val turn: String, val context: String, val inputEpoch: Long)
@@ -40,6 +43,7 @@ class VoiceSessionController(
     /** A transcript that reads as unfinished, waiting briefly for what comes next. */
     private var held: String? = null
     private var holdJob: Job? = null
+    private var cueJob: Job? = null
     private var requests: Channel<Request>? = null
     private var generation = 0L
     private var callJob: Job? = null
@@ -245,7 +249,7 @@ class VoiceSessionController(
         }
         val callbacks = SpeechCallbacks(
             { if (generation == epoch && !suppressed) {
-                timings.audio(); setAudible(true)
+                cancelThinkingCue(); timings.audio(); setAudible(true)
                 if (hearing) { utteranceOverAudio = true; output?.duck(true) }
                 update { if (it.voiceStreamState == VoiceStreamState.TRANSCRIBING) it else it.copy(voiceStreamState = VoiceStreamState.SPEAKING) }
             } },
@@ -503,6 +507,26 @@ class VoiceSessionController(
     }
     private fun dropHeld() { holdJob?.cancel(); holdJob = null; held = null }
 
+    /** After [cueAfterMs] of silence since the request, one soft tone says Hermes is still working. */
+    private fun armThinkingCue() {
+        cueJob?.cancel(); cueJob = null
+        val cue = thinkingCue ?: return
+        val scope = callScope ?: return
+        val epoch = generation
+        val turn = turnSerial
+        cueJob = scope.launch {
+            holdDelay(cueAfterMs)
+            if (generation == epoch && turn == turnSerial && waiting && !audible && !hearing && !isMicrophoneMuted) {
+                // The tone is not Hermes' voice, but the microphone should treat it like output while it plays.
+                capture?.outputAudible = true
+                cue.play()
+                delay(450)
+                if (!audible) capture?.outputAudible = false
+            }
+        }
+    }
+    private fun cancelThinkingCue() { cueJob?.cancel(); cueJob = null }
+
     private fun submit(text: String, turn: String = UUID.randomUUID().toString(), context: String = "") {
         val accepted = requests?.trySend(Request(text, turn, context, inputGeneration))?.isSuccess == true
         if (!accepted && isActive) update { it.copy(voiceTurnNotice = "Too many requests are waiting. Let Hermes finish, then try again.") }
@@ -526,6 +550,7 @@ class VoiceSessionController(
             suppressed = true; awaitingSteerFinal = true
             chat.steerVoice(request.text, metadata)
         } else chat.sendPrompt(request.text, voice = metadata)
+        armThinkingCue()
     }
     fun onAssistantDelta(text: String) {
         if (!isActive || !waiting || suppressed) return
@@ -575,6 +600,7 @@ class VoiceSessionController(
     }
     fun stopPlayback() {
         if (!isActive) return
+        cancelThinkingCue()
         val stopAt = timings.stopping()
         // Once the whole reply was handed to playback there is nothing left to wait for.
         if (feedFinished) waiting = false
@@ -638,7 +664,7 @@ class VoiceSessionController(
             try { withTimeout(5000) { app.clientFor(origin).endSpeechSnapshot(origin, profile, token) } }
             catch (e: Exception) { android.util.Log.w("VoiceCall", "Speech snapshot release unavailable") }
         } }; speechLease = null
-        dropHeld()
+        dropHeld(); cancelThinkingCue()
         requests?.cancel(); requests = null
         callJob?.cancel(); callJob = null; callScope = null
         val stoppedInput = capture?.stop(); capture = null

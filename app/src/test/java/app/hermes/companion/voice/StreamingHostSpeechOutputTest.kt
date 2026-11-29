@@ -143,6 +143,31 @@ class StreamingHostSpeechOutputTest {
         assertEquals("code snippet. Done.", text.next(false)!!.text.trim())
     }
 
+    @Test fun aLongFirstSentenceStartsAtItsFirstFullClause() {
+        val text = StreamingSpeechText()
+        text.append("Well honestly I think that the answer, depends on a few things")
+        val first = text.next(false)!!
+        assertEquals("the speech cleanup drops the trailing comma", "Well honestly I think that the answer", first.text)
+        text.commit(first)
+        assertNull("only the first clause is flushed early", text.next(false))
+        text.append(", and that is fine. Next")
+        assertEquals("depends on a few things, and that is fine.", text.next(false)!!.text)
+    }
+
+    @Test fun aShortLeadInOrANumberIsNotSplitAtItsComma() {
+        val shorter = StreamingSpeechText()
+        shorter.append("Sure, I can do that for you right now")
+        assertNull("fewer than six words before the comma", shorter.next(false))
+        val number = StreamingSpeechText()
+        number.append("The total came to 1,000 dollars across all of the accounts today")
+        assertNull("a comma inside a number is not a clause", number.next(false))
+        val later = StreamingSpeechText()
+        later.append("One two three four five six seven. Then, as always, more")
+        later.next(false)!!.also { later.commit(it) }
+        later.append(" words here, and so on, until it ends")
+        assertNull("after the first batch only sentence ends flush", later.next(false))
+    }
+
     @Test fun stoppingDuringDrainNeverCompletesOrStartsAnotherTurn() = runTest {
         val f = Fixture(this)
         try {
