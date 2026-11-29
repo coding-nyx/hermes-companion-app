@@ -76,7 +76,7 @@ class HandsRuntime(
         protectedPackages = preferences.getStringSet("protected", emptySet()).orEmpty().toSet(),
     ))
     val state: StateFlow<HandsState> = _state
-    private val lease = ControlLease(SystemClock::elapsedRealtime)
+    internal val lease = ControlLease(SystemClock::elapsedRealtime)
     private val commands = ReentrantLock()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pairingBoundary = LocalPairingBoundary(commands, { revokeControl() },
@@ -200,11 +200,24 @@ class HandsRuntime(
         try { tokens.revoke(id) } finally { forgetClient(id) }
     }
 
-    /** Ends everything a client held (control, notification scope, event subscriptions). The token itself is removed separately. */
+    /**
+     * Ends everything a client held (control, notification scope, event subscriptions). The token itself is removed
+     * separately, and first. Each step is tried even if an earlier one fails, failures are logged, and if stopping control
+     * itself fails the lease is revoked directly: a client's lease must never outlive its token.
+     */
     private fun forgetClient(id: String) {
-        if (activeClientId == id || lease.holders().any { it.owner.startsWith("$id:") }) disarmControl()
-        notifications.onClientRevoked(id)
-        eventEngine.onClientRevoked(id)
+        try {
+            if (activeClientId == id || lease.holders().any { it.owner.startsWith("$id:") }) {
+                try { disarmControl() }
+                catch (failure: Exception) {
+                    android.util.Log.w("HandsRuntime", "Stopping control for a removed client failed; revoking its lease directly", failure)
+                    synchronized(holderClassification) { lease.revoke(); directOnlyHolders.clear() }
+                }
+            }
+        } finally {
+            try { notifications.onClientRevoked(id) } catch (failure: Exception) { android.util.Log.w("HandsRuntime", "Could not end a removed client's notification sharing", failure) }
+            try { eventEngine.onClientRevoked(id) } catch (failure: Exception) { android.util.Log.w("HandsRuntime", "Could not end a removed client's event subscriptions", failure) }
+        }
     }
 
     fun configureNotifications(enabled: Boolean, clientId: String?, packages: Set<String>, content: String,
@@ -265,7 +278,7 @@ class HandsRuntime(
             runCatching { tokens.revoke(issued.client.id) }
             throw failure
         }
-        issued.replaced.forEach { runCatching { forgetClient(it.id) } }
+        issued.replaced.forEach { forgetClient(it.id) }
         return issued.client to issued.token
     }
 

@@ -184,4 +184,27 @@ class ClientRegistryTest {
         assertTrue(runCatching { runtime.revokeClient("c1") }.isFailure)
         assertEquals(0, runtime.eventEngine.execute("device.events.list", "c1", JSONObject()) {}!!.getJSONArray("subscribed").length())
     }
+
+    @Test fun aReapprovalEndsTheOldClientsLeaseWithItsToken() {
+        RecordingTokens.reset(); RecordingTokens.live += "old-1"
+        val ctx = RuntimeEnvironment.getApplication()
+        val runtime = HandsRuntime(ctx, ShizukuController(ctx))
+        runtime.lease.approve(); runtime.lease.acquire("old-1:controller", 600)
+        assertTrue(runtime.lease.active())
+        val id = approve(runtime)
+        runtime.issueLocalClient("Companion", id, callerPackage = "app.hermes.companion")
+        assertEquals(listOf("old-1"), RecordingTokens.revoked)
+        assertFalse("the old client's lease must not outlive its token", runtime.lease.active())
+    }
+
+    @Test fun revokingAClientEndsItsLeaseButNotAnotherClientsLease() {
+        RecordingTokens.reset(); RecordingTokens.live += listOf("c1", "c2")
+        val ctx = RuntimeEnvironment.getApplication()
+        val runtime = HandsRuntime(ctx, ShizukuController(ctx))
+        runtime.lease.approve(); runtime.lease.acquire("c2:controller", 600)
+        runtime.revokeClient("c1")
+        assertTrue("c2 keeps its lease", runtime.lease.active())
+        runtime.revokeClient("c2")
+        assertFalse(runtime.lease.active())
+    }
 }

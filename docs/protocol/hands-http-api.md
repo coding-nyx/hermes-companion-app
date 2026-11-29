@@ -340,7 +340,9 @@ exist; updating one by `id` is always allowed.
   `device.webhooks.test`. The owner allows or removes it on the phone (Hands, Alerts tab, "Event destinations").
   Approval is local only: no command can approve or add a destination. Removing a destination deletes its webhooks
   and its approval, and an approval also ends when its last webhook is deleted or moved to another host, so a later
-  webhook for the same host must be allowed again.
+  webhook for the same host must be allowed again. Approvals saved by an earlier build (keyed `host:port`) are
+  carried over once, only to the scheme each stored webhook actually uses; an old approval with no webhook, or for a
+  scheme no webhook uses, is dropped.
 - A stored webhook whose address no longer passes these rules (an older build saved it) is listed as a blocked entry
   on the same screen. It never receives anything; Remove deletes the record and its secret. Only the scheme and
   host are shown, never credentials, path, query or secret.

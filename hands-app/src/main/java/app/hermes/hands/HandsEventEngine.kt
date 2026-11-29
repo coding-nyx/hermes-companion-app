@@ -83,7 +83,13 @@ internal class HandsEventEngine(
     }
     private val webhookExecutor = Executors.newSingleThreadExecutor()
     private val webhookPrefs by lazy { webhookStore().also { WebhookStorage.migrateLegacy(context, it) } }
-    private val approvedPrefs by lazy { approvedStore() }
+    // Approvals saved by an earlier build were keyed host:port; they are carried over to the scheme each webhook uses.
+    private val approvedPrefs by lazy { approvedStore().also { migrateApprovals(it) } }
+    /**
+     * Opens both stores. The first open of the encrypted one can be slow (Android Keystore), so every path calls this
+     * before it takes [lock]: a slow first open must never hold up event polling, subscriptions or emits.
+     */
+    private fun openStores() { webhookPrefs; approvedPrefs }
     private val destinationFlow by lazy { MutableStateFlow(runCatching { loadDestinations() }.getOrDefault(emptyList())) }
     @Volatile private var monitoring = false
     @Volatile private var lastBatteryBucket: Int = -1
@@ -269,6 +275,7 @@ internal class HandsEventEngine(
 
     /** Local UI only (never reachable from a command): allow events to go to this destination. */
     fun approveDestination(authority: String) {
+        openStores()
         synchronized(lock) {
             require(destinationFlow.value.any { it.authority == authority && !it.blocked }) { "unknown_destination" }
             check(approvedPrefs.edit().putStringSet(KEY_APPROVED, approvedAuthorities() + authority).commit()) { "approval_not_saved" }
@@ -282,6 +289,7 @@ internal class HandsEventEngine(
      * deletes that one stored webhook, secret included.
      */
     fun removeDestination(authority: String) {
+        openStores()
         synchronized(lock) {
             val editor = webhookPrefs.edit()
             if (authority.startsWith(BLOCKED_PREFIX)) editor.remove(authority.removePrefix(BLOCKED_PREFIX))
@@ -328,6 +336,7 @@ internal class HandsEventEngine(
     private fun publishDestinations() { destinationFlow.value = loadDestinations() }
 
     private fun setWebhook(args: JSONObject): JSONObject {
+        openStores()
         val destination = WebhookPolicy.parse(args.getString("url"))
         val id = args.optString("id").takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         require(id.length <= 100 && id.none { it.code < 32 }) { "invalid_webhook_id" }
@@ -363,6 +372,7 @@ internal class HandsEventEngine(
     }
 
     private fun listWebhooks(): JSONObject {
+        openStores()
         val arr = JSONArray()
         val approved = approvedAuthorities()
         webhookPrefs.all.values.forEach { raw ->
@@ -384,6 +394,7 @@ internal class HandsEventEngine(
     }
 
     private fun deleteWebhook(args: JSONObject): JSONObject {
+        openStores()
         val id = args.getString("id")
         val existed = webhookPrefs.contains(id)
         synchronized(lock) {
@@ -414,7 +425,21 @@ internal class HandsEventEngine(
 
     // Guarded by [lock], as are all writes to the store: a read can never publish a list that a later write already replaced.
     private var hooksCache: List<Webhook>? = null
-    private fun loadWebhooks(): List<Webhook> = synchronized(lock) { hooksCache ?: readWebhooks().also { hooksCache = it } }
+    private fun loadWebhooks(): List<Webhook> {
+        openStores()
+        return synchronized(lock) { hooksCache ?: readWebhooks().also { hooksCache = it } }
+    }
+
+    /** Old approvals ("host:port") stay valid for the scheme the stored webhook actually uses; the old key is dropped. */
+    private fun migrateApprovals(store: SharedPreferences) {
+        val old = store.getStringSet(KEY_APPROVED, emptySet()).orEmpty().filter { "://" !in it }
+        if (old.isEmpty()) return
+        val carried = readWebhooks().mapNotNull { hook -> authorityOf(hook) }
+            .filter { destination -> old.any { it == destination.authority.substringAfter("://") } }
+            .map { it.authority }
+        val kept = store.getStringSet(KEY_APPROVED, emptySet()).orEmpty().filter { "://" in it }.toSet() + carried
+        store.edit().putStringSet(KEY_APPROVED, kept).commit()
+    }
 
     private fun readWebhooks(): List<Webhook> {
         return webhookPrefs.all.values.mapNotNull { raw ->

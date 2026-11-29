@@ -426,6 +426,49 @@ class HandsWebhookTest {
         }
     }
 
+    @Test fun approvalsSavedByAnEarlierBuildAreCarriedToTheSchemeEachWebhookUses() {
+        val hooks = prefs("hooks"); val approved = prefs("approved")
+        // The earlier build saved these (and keyed approvals host:port).
+        fun record(id: String, url: String) = JSONObject().put("id", id).put("url", url).put("secret", "").put("target_type", "generic")
+            .put("hook_name", "x").put("events", JSONArray().put("*")).toString()
+        hooks.edit().putString("a", record("a", "https://hooks.example.com/x")).putString("b", record("b", "http://192.168.1.5/x"))
+            .putString("c", record("c", "https://other.example.com/x")).commit()
+        approved.edit().putStringSet("approved", setOf("hooks.example.com:443", "192.168.1.5:80", "removed.example.com:443")).commit()
+        val engine = engine(hooks, approved)
+        assertEquals(listOf(WebhookDestination("http://192.168.1.5:80", true, 1), WebhookDestination("https://hooks.example.com:443", true, 1),
+            WebhookDestination("https://other.example.com:443", false, 1)), engine.destinations.value)
+        assertEquals("no old-style key survives, and a destination with no webhook is not carried over",
+            setOf("http://192.168.1.5:80", "https://hooks.example.com:443"), approved.getStringSet("approved", emptySet()))
+        assertEquals("active", engine.execute("device.webhooks.list", "client", JSONObject()) {}!!.getJSONArray("webhooks").let { list ->
+            (0 until list.length()).map { list.getJSONObject(it) }.first { it.getString("id") == "a" }.getString("status") })
+    }
+
+    @Test fun aCarriedApprovalNeverCoversTheOtherScheme() {
+        val hooks = prefs("hooks"); val approved = prefs("approved")
+        fun record(id: String, url: String) = JSONObject().put("id", id).put("url", url).put("secret", "").put("target_type", "generic")
+            .put("hook_name", "x").put("events", JSONArray().put("*")).toString()
+        hooks.edit().putString("b", record("b", "http://192.168.1.5:8080/x")).commit()
+        approved.edit().putStringSet("approved", setOf("192.168.1.5:8080")).commit()
+        val engine = engine(hooks, approved)
+        assertEquals("pending_approval", set(engine, "https://192.168.1.5:8080/x", id = "s").getString("status"))
+    }
+
+    @Test fun aSlowFirstOpenOfTheEncryptedStoreNeverBlocksPollingOrSubscribing() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val opening = java.util.concurrent.CountDownLatch(1)
+        val engine = HandsEventEngine(ctx, webhookStore = { opening.countDown(); release.await(10, TimeUnit.SECONDS); prefs("slow") }, approvedStore = { prefs("approved") })
+        val opener = Thread { runCatching { set(engine, "https://hooks.example.com/x") } }.apply { isDaemon = true; start() }
+        try {
+            assertTrue(opening.await(3, TimeUnit.SECONDS))
+            val started = System.nanoTime()
+            engine.execute("device.events.subscribe", "c1", JSONObject()) {}
+            engine.execute("device.events.poll", "c1", JSONObject()) {}
+            engine.execute("device.events.list", "c1", JSONObject()) {}
+            assertTrue("took ${(System.nanoTime() - started) / 1_000_000} ms while the store was opening", System.nanoTime() - started < 1_500_000_000L)
+        } finally { release.countDown(); opener.join(3000) }
+        assertEquals(1, engine.destinations.value.size)
+    }
+
     @Test fun aRedirectIsNeverFollowed() {
         val elsewhere = receiver()
         val target = receiver("302 Found", "Location: http://127.0.0.1:${elsewhere.port}/stolen\r\n")
