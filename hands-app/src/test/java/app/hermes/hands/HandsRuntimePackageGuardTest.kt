@@ -91,10 +91,29 @@ class HandsRuntimePackageGuardTest {
         assertEquals("com.example.app", runtime.archivePackageName(staged.path))
     }
 
-    @Test fun eachInstallRemovesTheEarlierCopy() {
+    @Test fun eachInstallGetsItsOwnCopyAndAnotherInstallNeverRemovesOne() {
         val first = File(guard("device.apps.install", JSONObject().put("path", apk("com.example.one").path)).getOrThrow().getString("path"))
         val second = File(guard("device.apps.install", JSONObject().put("path", apk("com.example.two").path)).getOrThrow().getString("path"))
-        assertFalse(first.exists()); assertTrue(second.exists()); assertEquals(1, stagedFiles().size)
+        assertNotEquals(first.path, second.path)
+        assertTrue("the first install may still be waiting for the person to tap Install", first.exists() && second.exists())
+    }
+
+    @Test fun onlyCopiesOlderThanAnHourAreSweptAndOnlyByThatRule() {
+        var now = 10L * 3_600_000
+        runtime.wallClock = { now }
+        val fresh = File(guard("device.apps.install", JSONObject().put("path", apk("com.example.fresh").path)).getOrThrow().getString("path"))
+        val old = File(guard("device.apps.install", JSONObject().put("path", apk("com.example.old").path)).getOrThrow().getString("path"))
+        fresh.setLastModified(now - 59 * 60_000); old.setLastModified(now - 61 * 60_000)
+        runtime.sweepStagedApks()
+        assertTrue("59 minutes old stays", fresh.exists()); assertFalse("61 minutes old goes", old.exists())
+        now += 2 * 3_600_000L
+        guard("device.apps.install", JSONObject().put("path", apk("com.example.next").path)).getOrThrow() // staging sweeps too
+        assertFalse(fresh.exists())
+    }
+
+    @Test fun aRefusedInstallLeavesNoCopy() {
+        guard("device.apps.install", JSONObject().put("path", apk("com.android.settings").path))
+        assertTrue(stagedFiles().isEmpty())
     }
 
     @Test fun anInstallThroughShizukuNeedsAGuardCapableServiceAndGetsTheDenyList() {
@@ -134,12 +153,14 @@ class HandsRuntimePackageGuardTest {
         val result = run("device.apps.install", JSONObject().put("path", original.path)) { reads.incrementAndGet() == 1 }
         assertEquals("guard_unavailable", code(result))
         assertTrue("nothing was dispatched on either path", viaShizukuCalls.isEmpty() && viaInstallerCalls.isEmpty())
+        assertTrue("and no staged copy was left for an install that did not happen", stagedFiles().isEmpty())
     }
 
     @Test fun shizukuAppearingAfterTheGuardAlsoRefuses() {
         val reads = java.util.concurrent.atomic.AtomicInteger()
         val result = run("device.apps.install", JSONObject().put("path", apk("com.example.app").path)) { reads.incrementAndGet() > 1 }
         assertEquals("guard_unavailable", code(result)); assertTrue(viaShizukuCalls.isEmpty() && viaInstallerCalls.isEmpty())
+        assertTrue("the copy staged for the installer path is removed again", stagedFiles().isEmpty())
     }
 
     @Test fun aSteadyStateGoesDownTheMatchingPathWithTheCheckedArguments() {

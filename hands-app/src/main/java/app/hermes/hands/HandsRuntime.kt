@@ -461,6 +461,7 @@ class HandsRuntime(
 
     @Synchronized fun startServer() {
         if (server != null) return
+        runCatching { sweepStagedApks() }
         val next = HandsHttpServer(
             tokens::authenticate,
             { status() },
@@ -539,16 +540,29 @@ class HandsRuntime(
     /** The package name inside an APK Hands can read, or null. */
     private fun apkPackage(path: String): String? = archivePackageName(path)?.takeIf { it.isNotBlank() }
 
+    private val stagedApkDir: java.io.File get() = java.io.File(context.cacheDir, "hands-install")
+    /** Replaceable in tests. */
+    internal var wallClock: () -> Long = System::currentTimeMillis
+
+    /**
+     * Removes staged APK copies older than [maxAgeMs]. The system installer reads a copy only after the person taps
+     * Install, which Hands cannot observe, so a copy stays until it is this old (or its install was refused here);
+     * a newer install never removes another install's copy.
+     */
+    internal fun sweepStagedApks(maxAgeMs: Long = STAGED_APK_MAX_AGE_MS) {
+        stagedApkDir.listFiles()?.forEach { if (wallClock() - it.lastModified() > maxAgeMs) it.delete() }
+    }
+
     /**
      * A private copy of an APK that only Hands can write, so the file cannot be swapped between the package-name check
-     * and the install. Older copies are removed first. Null when the source cannot be read.
+     * and the install. Each install gets its own file name. Null when the source cannot be read.
      */
     private fun stageApk(path: String): java.io.File? = runCatching {
         val source = java.io.File(path)
         require(source.isFile && source.canRead())
-        val dir = java.io.File(context.cacheDir, "hands-install").also { it.mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        java.io.File(dir, "${java.util.UUID.randomUUID()}.apk").also { source.copyTo(it, overwrite = false) }
+        stagedApkDir.mkdirs()
+        sweepStagedApks()
+        java.io.File(stagedApkDir, "${java.util.UUID.randomUUID()}.apk").also { source.copyTo(it, overwrite = false) }
     }.getOrNull()
 
     /**
@@ -562,7 +576,11 @@ class HandsRuntime(
     ): JSONObject {
         val bound = shizukuBound()
         val checked = guardPackageAction(action, args, bound, serviceEnforcesGuard)
-        check(shizukuBound() == bound) { "guard_unavailable" }
+        if (shizukuBound() != bound) {
+            // Do not leave the private copy behind for an install that is not going to happen.
+            checked.optString("path").takeIf { it != args.optString("path") }?.let { java.io.File(it).delete() }
+            throw IllegalStateException("guard_unavailable")
+        }
         val silentUninstall = action == "device.apps.uninstall" && args.optBoolean("silent", false)
         val privileged = bound && (action == "device.apps.install" || silentUninstall)
         return if (privileged) viaShizuku(checked) else viaInstaller(checked)
@@ -1403,6 +1421,7 @@ class HandsRuntime(
             "device.recorder.call_sync",
             "device.recorder.audio.pull",
         )
+        private const val STAGED_APK_MAX_AGE_MS = 60L * 60 * 1000
         /** Wire protocol of `/v1/status` and `/v1/commands`. Bump only for a change an older Companion cannot read. */
         const val PROTOCOL_VERSION = 1
         /** Oldest Companion build (its version code) this Hands works with. Companion shows "Update Companion" below it. */
