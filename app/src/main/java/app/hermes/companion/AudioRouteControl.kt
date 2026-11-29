@@ -148,7 +148,7 @@ private fun RouteRowItem(row: RouteRow, onPick: () -> Unit) {
             contentDescription = "${row.title}. ${row.detail}"
             stateDescription = when { row.inUse -> "In use"; !row.enabled -> "Not available"; else -> "Not in use" }
         }
-        .padding(vertical = 6.dp).testTag("voice.route.row.${row.id ?: row.title.lowercase()}"),
+        .padding(vertical = 4.dp).testTag("voice.route.row.${row.id ?: row.title.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         MaterialSymbol(row.symbol, tint)
         Column(Modifier.weight(1f)) {

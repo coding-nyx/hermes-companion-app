@@ -58,7 +58,7 @@ class ClassicShellInsetSafetyTest {
                         "settings" -> SettingsBottomSheet(screen, {}, { _, _ -> }, {}, {}, onToggleStay = {},
                             onNtfyTopicChange = {}, onSaveNtfy = {}, onDisconnect = {}, onDismiss = {})
                         "profiles" -> ProfileBottomSheet(F.profiles, "ash", {}, {}, {})
-                        "voice" -> VoiceControlsSheet(screen.copy(voiceStreamState = VoiceStreamState.LISTENING), {}, {}, {}, {}, {})
+                        "voice" -> VoiceControlsSheet(screen.copy(voiceStreamState = VoiceStreamState.LISTENING), {}, {}, AudioRouteActions.None, {}, {})
                         "appearance" -> AppearanceScreen(AppearancePreferences(), {}, {}, {}, {}, modifier = Modifier.safeDrawingPadding()) // as AppearanceDestination does
                         else -> CompanionShell(screen, onOriginChange = {}, onConnect = {}, onSelectProfile = {}, onTab = {},
                             onOpenSession = {}, onNewThread = {}, onCloseChat = {}, onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {})
