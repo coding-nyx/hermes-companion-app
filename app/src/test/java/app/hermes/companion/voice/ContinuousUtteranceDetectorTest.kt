@@ -101,6 +101,38 @@ class ContinuousUtteranceDetectorTest {
         assertTrue(started)
     }
 
+    @Test fun onAHeadsetPlaybackDoesNotRaiseTheOnsetBar() {
+        val detector = ContinuousUtteranceDetector()
+        repeat(100) { detector.feed(noise(50)) }
+        detector.outputAudible = true
+        detector.echoRisk = false
+        // The same soft speech that the loudspeaker guard rejects is the caller's own voice here.
+        var started = false
+        repeat(20) { if (detector.feed(tone(500)).started) started = true }
+        assertTrue(started)
+    }
+
+    @Test fun theLoudspeakerGuardStillRejectsTheSameSoftSound() {
+        val detector = ContinuousUtteranceDetector()
+        repeat(100) { detector.feed(noise(50)) }
+        detector.outputAudible = true
+        detector.echoRisk = true
+        repeat(50) { assertFalse(detector.feed(tone(500)).started) }
+    }
+
+    @Test fun forgettingTheRoomRelearnsTheFloorForANewMicrophone() {
+        val detector = ContinuousUtteranceDetector()
+        // The loudspeaker microphone sat in a noisy room: floor near 900, so soft speech is under the bar.
+        repeat(150) { detector.feed(noise(900)) }
+        repeat(30) { assertFalse(detector.feed(tone(1500)).started) }
+        detector.reset(); detector.forgetRoom()
+        // A headset microphone in the same room hears it far quieter; its own floor is learned from scratch.
+        repeat(150) { detector.feed(noise(50)) }
+        var started = false
+        repeat(20) { if (detector.feed(tone(1500)).started) started = true }
+        assertTrue(started)
+    }
+
     @Test fun levelIsNormalisedAgainstTheStartThreshold() {
         val detector = ContinuousUtteranceDetector()
         repeat(100) { detector.feed(noise(50)) }
