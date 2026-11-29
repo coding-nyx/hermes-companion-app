@@ -53,7 +53,10 @@ class IncomingCallsTest {
     /** What the fake host answers for GET /companion/calls/{id}. */
     private var invitationJson: (String) -> String = { id -> invitation(id) }
 
-    private class FakeNotifier(val log: MutableList<String>) : CallNotifier {
+    @Volatile private var notificationsOn = true
+
+    private inner class FakeNotifier(val log: MutableList<String>) : CallNotifier {
+        override fun notificationsAllowed() = notificationsOn
         override fun showRinging(invitation: CallInvitation) { log += "ring:${invitation.id}" }
         override fun cancelRinging() { log += "cancel" }
         override fun showMissed(invitation: CallInvitation) { log += "missed:${invitation.id}" }
@@ -118,6 +121,21 @@ class IncomingCallsTest {
         assertTrue(notices.isEmpty())
         assertEquals(listOf("cancelled:consent_off"), states())
         assertEquals("blocked", store.history().single().outcome)
+    }
+
+    @Test fun withNotificationsOffACallIsRefusedNotRungAndNeverCountedAsAMiss() {
+        allow()
+        notificationsOn = false
+        repeat(3) { index -> now.addAndGet(11 * 60_000L); notice(index + 1) }
+        assertNull(calls.ringing.value)
+        assertTrue(notices.isEmpty())
+        assertEquals(List(3) { "cancelled:notifications_off" }, states())
+        assertTrue(store.history().all { it.outcome == "blocked" && !it.rang && it.detail == "notifications_off" })
+        // Three refusals do not pause the agent or start a cooldown: once notifications are back, the next call rings.
+        notificationsOn = true; reports.clear()
+        now.addAndGet(1_000)
+        notice(4)
+        assertEquals(id(4), calls.ringing.value?.id)
     }
 
     @Test fun anAllowedAgentRingsAndTheHostLearnsItRang() {

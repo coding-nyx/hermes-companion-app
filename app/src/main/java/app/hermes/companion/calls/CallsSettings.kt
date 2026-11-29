@@ -137,6 +137,7 @@ class AppCallsSettings(
         "answered" -> "Answered"
         "declined" -> "Declined"
         "missed", "expired" -> "Missed"
+        "failed" -> "Couldn't connect"
         "blocked" -> when (record.detail) {
             "quiet_hours" -> "Held back: quiet hours"
             "dnd" -> "Held back: Do Not Disturb"
@@ -144,6 +145,7 @@ class AppCallsSettings(
             "agent_paused" -> "Held back: paused"
             "local_cap", "cooldown" -> "Held back: too many calls"
             "busy" -> "Held back: you were busy"
+            "notifications_off" -> "Held back: notifications are off"
             else -> "Held back"
         }
         else -> record.outcome.replaceFirstChar { it.titlecase() }

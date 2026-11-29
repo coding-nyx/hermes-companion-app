@@ -70,6 +70,7 @@ class CallsSettingsTest {
             override fun cancelRinging() { rung += "cancel" }
             override fun showMissed(invitation: app.hermes.companion.domain.CallInvitation) {}
             override fun fullScreenAllowed() = true
+            override fun notificationsAllowed() = true
         }, api = { CallsApi(client) }, deviceId = { "dev_me" }, inCall = { false }, dndActive = { false })
         val push = UnifiedPushCalls(store, object : PushPort {
             override fun useDistributor(onResult: (Boolean) -> Unit) = onResult(false)
@@ -172,12 +173,14 @@ class CallsSettingsTest {
             CallRecord("c", origin, "coder", "coder", "Deploy", CallTrigger.CHAT, noon - 3, "missed"),
             CallRecord("d", origin, "coder", "coder", "Deploy", CallTrigger.CHAT, noon - 4, "blocked", "quiet_hours", rang = false),
             CallRecord("e", origin, "coder", "coder", "Deploy", CallTrigger.CHAT, noon - 5, "blocked", "dnd", rang = false),
+            CallRecord("f", origin, "coder", "coder", "Deploy", CallTrigger.CHAT, noon - 6, "blocked", "notifications_off", rang = false),
+            CallRecord("g", origin, "coder", "coder", "Deploy", CallTrigger.CHAT, noon - 7, "failed", "speech", rang = true),
         )
         rows.forEach { store.record(it) }
         settings.clearHistory().also { rows.forEach { store.record(it) } }
         settings.opened()
-        waitFor { settings.ui.value.history.size == 5 }
-        assertEquals(listOf("Answered", "Declined", "Missed", "Held back: quiet hours", "Held back: Do Not Disturb"), settings.ui.value.history.map { it.outcome })
+        waitFor { settings.ui.value.history.size == 7 }
+        assertEquals(listOf("Answered", "Declined", "Missed", "Held back: quiet hours", "Held back: Do Not Disturb", "Held back: notifications are off", "Couldn't connect"), settings.ui.value.history.map { it.outcome })
     }
 
     @Test fun clearingHistoryEmptiesTheList() {

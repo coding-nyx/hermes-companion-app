@@ -131,6 +131,8 @@ enum class CallVerdict(val reportReason: String?) {
     LOCAL_CAP("local_cap"),
     QUIET_HOURS("quiet_hours"),
     DND("dnd"),
+    /** Android has this app's notifications off, so a call could not be shown. Not the user's miss. */
+    NOTIFICATIONS_OFF("notifications_off"),
 }
 
 object CallGuard {

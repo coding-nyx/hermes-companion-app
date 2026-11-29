@@ -77,8 +77,10 @@ class IncomingCalls(
             val now = clock()
             val testRequested = testRequestedAt != 0L && now - testRequestedAt <= TEST_WINDOW_MS
             val verdict = CallGuard.evaluate(fetched, deviceId, store.policy(), store.history(), now, utcOffsetMinutes(), dndActive(), busy, testRequested)
-            if (verdict == CallVerdict.RING && fetched.trigger == CallTrigger.TEST) testRequestedAt = 0L
-            if (verdict == CallVerdict.RING) ring(fetched) else refuse(fetched, verdict)
+            // A call that cannot be shown must not "ring" (and later count as a miss toward the pause): refuse it with its own reason.
+            val final = if (verdict == CallVerdict.RING && !notifier.notificationsAllowed()) CallVerdict.NOTIFICATIONS_OFF else verdict
+            if (final == CallVerdict.RING && fetched.trigger == CallTrigger.TEST) testRequestedAt = 0L
+            if (final == CallVerdict.RING) ring(fetched) else refuse(fetched, final)
         } finally {
             synchronized(inFlight) { inFlight.remove(id) }
         }

@@ -48,7 +48,7 @@ URGENCIES = ("normal", "urgent")
 INVITE_TRIGGERS = ("chat", "schedule")
 # Phone-side refusals reported as `cancelled` + reason; the agent only ever sees a coarse reason.
 PHONE_REFUSALS = ("consent_off", "agent_not_allowed", "agent_paused", "quiet_hours", "dnd", "local_cap",
-                  "cooldown", "busy", "expired", "invalid", "unavailable")
+                  "cooldown", "busy", "expired", "invalid", "unavailable", "notifications_off")
 
 RESERVED_IDS = ("invite", "status", "history", "policy", "test", "push", "kill", "audit")
 

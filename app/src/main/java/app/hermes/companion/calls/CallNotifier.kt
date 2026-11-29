@@ -22,6 +22,8 @@ interface CallNotifier {
     fun showRinging(invitation: CallInvitation)
     fun cancelRinging()
     fun showMissed(invitation: CallInvitation)
+    /** False when Android has this app's notifications off: a call could not be shown, so it must not ring (or count as missed). */
+    fun notificationsAllowed(): Boolean
     /** True when Android lets this app take over a locked screen; false shows a heads-up with Answer instead. */
     fun fullScreenAllowed(): Boolean
 }
@@ -37,6 +39,8 @@ class AndroidCallNotifier(
     private val nonce: () -> String = { (context.applicationContext as CompanionApp).launchNonce },
 ) : CallNotifier {
     private val manager: NotificationManager? get() = context.getSystemService(NotificationManager::class.java)
+
+    override fun notificationsAllowed(): Boolean = manager?.areNotificationsEnabled() != false
 
     override fun fullScreenAllowed(): Boolean {
         val nm = manager ?: return false
