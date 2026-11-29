@@ -240,14 +240,17 @@ class VoiceSessionControllerTest {
         virtualFixture(model).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
+            f.until("the fragment is transcribed") { model.calls.get() == 1 }; f.settle()
             assertTrue("held, not sent", f.chat.sent.isEmpty())
             f.advance(1_000)
             f.mic.onset() // the caller resumes before the 1.5 s hold is up...
             f.advance(2_000) // ...and keeps talking well past it
+            f.settle()
             assertTrue("still waiting for them to finish", f.chat.sent.isEmpty())
             f.mic.finish(byteArrayOf(1))
+            f.until("the merged turn is sent") { f.chat.sent.isNotEmpty() }
             assertEquals(listOf("Um, I was going to ask about, tomorrow's weather."), f.chat.texts)
-            f.advance(10_000)
+            f.advance(10_000); f.settle()
             assertEquals("sent once", 1, f.chat.sent.size)
         }
     }
@@ -257,14 +260,16 @@ class VoiceSessionControllerTest {
         virtualFixture(model).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
+            f.until("the fragment is transcribed") { model.calls.get() == 1 }; f.settle()
             assertTrue(f.chat.sent.isEmpty())
             f.advance(1_400)
             val gate = CompletableDeferred<Unit>().also { model.gate = it }
             f.mic.utterance(byteArrayOf(1)) // the continuation is being transcribed when the hold would end
-            f.advance(1_200)
+            f.until("the continuation is being decoded") { model.decoding.get() == 1 }
+            f.advance(1_200); f.settle()
             assertTrue("a transcription in progress keeps the fragment waiting", f.chat.sent.isEmpty())
             gate.complete(Unit)
-            f.advance(0)
+            f.until("the merged turn is sent") { f.chat.sent.isNotEmpty() }
             assertEquals(listOf("So, I was thinking about, the budget for next quarter."), f.chat.texts)
         }
     }
@@ -274,10 +279,12 @@ class VoiceSessionControllerTest {
         virtualFixture(model).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
+            f.until("the fragment is transcribed") { model.calls.get() == 1 }
             f.mic.onset() // an onset that never becomes an utterance
-            f.advance(3_900)
+            f.advance(3_900); f.settle()
             assertTrue(f.chat.sent.isEmpty())
             f.advance(1_000)
+            f.until("the fragment is sent at the cap") { f.chat.sent.isNotEmpty() }
             assertEquals(listOf("Um, so"), f.chat.texts)
         }
     }
@@ -287,11 +294,14 @@ class VoiceSessionControllerTest {
         virtualFixture(model).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
+            f.until("the story request is sent") { f.chat.sent.size == 1 }
             f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
             f.mic.utterance(byteArrayOf(1)) // "Um, so": held, and barge-in stops the story
+            f.until("the fragment is transcribed") { model.calls.get() == 2 }
             f.advance(300)
             f.mic.utterance(byteArrayOf(1)) // "Stop talking."
-            f.advance(10_000)
+            f.until("the command is transcribed") { model.calls.get() == 3 }
+            f.advance(10_000); f.settle()
             assertEquals("the command is not sent to Hermes as a merged turn", listOf("Tell me a story"), f.chat.texts)
             assertTrue("playback stopped", f.outputs.single().stops >= 1)
         }
@@ -302,6 +312,7 @@ class VoiceSessionControllerTest {
         virtualFixture(model).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
+            f.until("the answer is sent without a hold") { f.chat.sent.isNotEmpty() }
             assertEquals(listOf("Um, no"), f.chat.texts)
         }
     }
@@ -334,14 +345,16 @@ class VoiceSessionControllerTest {
         virtualFixture(model).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
+            f.until("the fragment is transcribed") { model.calls.get() == 1 }; f.settle()
             assertTrue("held", f.chat.sent.isEmpty())
             f.voice.setMicrophoneMuted(true)
-            f.advance(20_000)
+            f.advance(20_000); f.settle()
             assertTrue("a muted caller's held words are not sent", f.chat.sent.isEmpty())
             f.voice.setMicrophoneMuted(false)
-            f.advance(20_000)
+            f.advance(20_000); f.settle()
             assertTrue("and unmuting does not send them either", f.chat.sent.isEmpty())
             f.mic.utterance(byteArrayOf(1))
+            f.until("the next utterance is sent") { f.chat.sent.isNotEmpty() }
             assertEquals("the next thing said is its own turn, not joined to the dropped fragment",
                 listOf("What time is it?"), f.chat.texts)
         }
@@ -357,7 +370,7 @@ class VoiceSessionControllerTest {
         virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
-            assertEquals(1, f.chat.sent.size)
+            f.until("the request is sent") { f.chat.sent.size == 1 }; f.settle()
             f.advance(1_199)
             assertEquals("not before 1.2 s", 0, cue.plays.get())
             f.advance(2)
@@ -372,6 +385,7 @@ class VoiceSessionControllerTest {
         virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
+            f.until("the request is sent") { f.chat.sent.size == 1 }; f.settle()
             f.advance(500)
             f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
             f.advance(5_000)
@@ -384,6 +398,7 @@ class VoiceSessionControllerTest {
         virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
+            f.until("the request is sent") { f.chat.sent.size == 1 }
             f.voice.onAssistantDelta("Hmm") // text, with no sentence to speak yet
             f.advance(5_000)
             assertEquals("Hermes is already answering: no cue over its own voice", 0, cue.plays.get())
@@ -395,10 +410,12 @@ class VoiceSessionControllerTest {
         virtualFixture(FakeTranscriber("Tell me a story", "And another"), cue).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
+            f.until("the first request is sent") { f.chat.sent.size == 1 }
             f.voice.stopPlayback()
-            f.advance(5_000)
+            f.advance(5_000); f.settle()
             assertEquals(0, cue.plays.get())
             f.mic.utterance(byteArrayOf(1))
+            f.until("the second request is sent") { f.chat.sent.size == 2 }
             f.voice.stopStream()
             f.advance(5_000)
             assertEquals(0, cue.plays.get())
@@ -410,8 +427,9 @@ class VoiceSessionControllerTest {
         virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
             f.start()
             f.mic.utterance(byteArrayOf(1))
+            f.until("the request is sent") { f.chat.sent.size == 1 }; f.settle()
             f.voice.setMicrophoneMuted(true)
-            f.advance(1_300)
+            f.advance(1_300); f.settle()
             assertEquals(1, cue.plays.get())
         }
     }
@@ -999,6 +1017,20 @@ class VoiceSessionControllerTest {
         suspend fun start() { voice.start(); withTimeout(10000) { state.first { it.voiceMicrophoneReady } } }
         /** Moves the virtual clock the controller's timers run on, then lets everything that became due run. */
         fun advance(ms: Long) { main.scheduler.advanceTimeBy(ms); main.scheduler.runCurrent() }
+        /**
+         * Runs whatever is due, without moving the virtual clock, until [done] holds. It never sleeps; the wall clock only
+         * bounds a hang so a stuck test fails instead of blocking.
+         */
+        fun until(what: String, done: () -> Boolean) {
+            val end = System.nanoTime() + 10_000_000_000L
+            while (!done()) {
+                main.scheduler.runCurrent()
+                check(System.nanoTime() < end) { "Timed out waiting for: $what" }
+                Thread.onSpinWait()
+            }
+        }
+        /** Lets every pending dispatch run first, so an empty result means nothing happened rather than not yet. */
+        fun settle() { repeat(200) { main.scheduler.runCurrent(); Thread.yield() } }
         /** A spoken request reaching Hermes, without going through transcription. */
         suspend fun submitTurn(text: String) {
             val before = chat.sent.size
