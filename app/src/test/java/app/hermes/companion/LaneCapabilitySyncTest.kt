@@ -12,8 +12,9 @@ class LaneCapabilitySyncTest {
     private var reported: Set<String> = setOf("device.status")
     private var open = true
     private var reregistered = 0
+    private var holders = false
 
-    private fun sync(scope: TestScope) = LaneCapabilitySync(scope.backgroundScope, 2_000, { reported }, { open }, { reregistered++ })
+    private fun sync(scope: TestScope) = LaneCapabilitySync(scope.backgroundScope, 2_000, { reported }, { open }, { holders }, 5_000, { reregistered++ })
 
     @Test fun `an unchanged list never re-registers`() = runTest {
         val s = sync(this)
@@ -66,6 +67,31 @@ class LaneCapabilitySyncTest {
         val s = sync(this)
         s.registered(listOf("device.status"))
         s.onReport(setOf("device.status")); advanceTimeBy(10_000)
+        assertEquals(0, reregistered)
+    }
+
+    @Test fun `an agent session is never interrupted, the change applies when the holders release`() = runTest {
+        val s = sync(this)
+        s.registered(listOf("device.status"))
+        holders = true
+        reported = setOf("device.status", "device.audio.route")
+        s.onReport(reported)
+        advanceTimeBy(60_000)
+        assertEquals("a held lane must keep its registration", 0, reregistered)
+        holders = false
+        advanceTimeBy(5_001)
+        assertEquals(1, reregistered)
+    }
+
+    @Test fun `if Hands goes back to the registered list while held, nothing is applied afterwards`() = runTest {
+        val s = sync(this)
+        s.registered(listOf("device.status"))
+        holders = true
+        reported = setOf("device.status", "device.audio.route")
+        s.onReport(reported); advanceTimeBy(10_000)
+        reported = setOf("device.status")
+        holders = false
+        advanceTimeBy(10_000)
         assertEquals(0, reregistered)
     }
 }

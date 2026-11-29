@@ -81,6 +81,7 @@ class DeviceNodeCoordinator(
     private val sticky: StickyStore,
     private val scope: CoroutineScope,
     private val handsClient: HandsClient = app.handsClient,
+    private val handsEvents: app.hermes.hands.client.HandsEventStream = app.handsEvents,
 ) {
     private val _state = MutableStateFlow(DeviceNodeState(
         pairedHosts = deviceCreds.loadAll().map { it.origin },
@@ -115,7 +116,7 @@ class DeviceNodeCoordinator(
             )
         }
     }
-    private val eventBridge: HandsEventBridge = HandsEventBridge(app.handsEvents, scope,
+    private val eventBridge: HandsEventBridge = HandsEventBridge(handsEvents, scope,
         onNotification = { notifications.nudge() },
         onHealthChange = { notifications.nudge(); _state.update { it.copy(externalHandsEventsLive = eventBridge.live.value) } })
     init {

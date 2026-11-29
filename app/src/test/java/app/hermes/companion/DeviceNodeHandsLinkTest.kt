@@ -12,7 +12,14 @@ import app.hermes.hands.client.HandsCompat
 import app.hermes.hands.client.HandsConnection
 import app.hermes.hands.client.HandsConnectionStore
 import app.hermes.hands.client.HandsControl
+import app.hermes.hands.client.HandsEventStream
+import app.hermes.hands.client.StreamHealth
+import java.util.concurrent.TimeUnit
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.RecordedRequest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -21,6 +28,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,10 +64,16 @@ class DeviceNodeHandsLinkTest {
             override fun clear() = Unit
         }, endpointAllowed = { it == endpoint }, companionVersion = 10)
         sticky = StickyStore(app).apply { stayConnected = false; notifStreamEnabled = false }
+        events = HandsEventStream(object : HandsConnectionStore {
+            override fun load() = HandsConnection(endpoint, "hands-secret")
+            override fun save(connection: HandsConnection) = Unit
+            override fun clear() = Unit
+        }, endpointAllowed = { it == endpoint }, sleep = { kotlinx.coroutines.delay(20) })
     }
     @After fun teardown() { runCatching { server.shutdown() } }
 
-    private fun node(scope: TestScope) = DeviceNodeCoordinator(app, HostClientPool(), credentials, sticky, scope.backgroundScope, hands).also {
+    private lateinit var events: HandsEventStream
+    private fun node(scope: TestScope) = DeviceNodeCoordinator(app, HostClientPool(), credentials, sticky, scope.backgroundScope, hands, events).also {
         (DeviceNodeCoordinator::class.java.getDeclaredField("notifications").apply { isAccessible = true }.get(it) as HandsNotificationRelay).pause()
     }
 
@@ -114,11 +128,12 @@ class DeviceNodeHandsLinkTest {
         assertEquals(HandsCompat.UPDATE_COMPANION, node.state.value.externalHandsCompat)
         assertEquals("Update Companion to keep using phone control.", node.state.value.externalHandsError)
         val before = server.requestCount
+        mismatch() // the status re-read made before the command is refused
         val result = node.forwardExternalCommand("https://lab.example", DeviceCommand("one", "device.snapshot", deviceId = "phone-a"))!!
         assertFalse(result.ok)
         assertEquals("hands_version_mismatch", result.errorCode)
         assertEquals("Update Companion to keep using phone control.", result.errorMessage)
-        assertEquals("nothing may reach Hands", before, server.requestCount)
+        assertEquals("only the status re-read may reach Hands, never the command", before + 1, server.requestCount)
     }
 
     @Test fun `an older Hands asks for a Hands update`() = runTest {
@@ -135,5 +150,91 @@ class DeviceNodeHandsLinkTest {
         assertEquals(HandsCompat.UNKNOWN, node.state.value.externalHandsCompat)
         server.enqueue(MockResponse().setBody("""{"ok":true,"result":{"nodes":[]}}"""))
         assertTrue(node.forwardExternalCommand("https://lab.example", DeviceCommand("one", "device.snapshot", deviceId = "phone-a"))!!.ok)
+    }
+
+    private fun mismatch() { server.enqueue(status(false, ""","protocol_version":2""")); }
+
+    @Test fun `stopping is allowed during a version mismatch, arming and renewing are not`() = runTest {
+        val node = node(this)
+        mismatch(); hands.refresh(); testScheduler.runCurrent()
+        assertEquals(HandsCompat.UPDATE_COMPANION, hands.state.value.compat)
+        node.clock = { 100_000L }
+        mismatch() // one status re-read happens before the first refusal; later ones within ten seconds do not
+        val renew = node.forwardExternalCommand("https://lab.example", DeviceCommand("r", "device.arm.renew", deviceId = "phone-a"))!!
+        assertEquals("hands_version_mismatch", renew.errorCode)
+        val before = server.requestCount
+        val arm = node.forwardExternalCommand("https://lab.example", DeviceCommand("a", "device.arm", deviceId = "phone-a"))!!
+        assertEquals("hands_version_mismatch", arm.errorCode)
+        val keepOn = node.forwardExternalCommand("https://lab.example",
+            DeviceCommand("k", "device.display.keep_awake", """{"action":"set","enabled":true}""", deviceId = "phone-a"))!!
+        assertEquals("hands_version_mismatch", keepOn.errorCode)
+        assertEquals("blocked commands must not reach Hands", before, server.requestCount)
+
+        server.enqueue(MockResponse().setBody("""{"ok":true,"result":{"armed":false}}"""))
+        val stop = node.forwardExternalCommand("https://lab.example", DeviceCommand("s", "device.agent_screen.stop", deviceId = "phone-a"))!!
+        assertTrue(stop.ok)
+        server.enqueue(MockResponse().setBody("""{"ok":true,"result":{"enabled":false}}"""))
+        val keepOff = node.forwardExternalCommand("https://lab.example",
+            DeviceCommand("o", "device.display.keep_awake", """{"action":"set","enabled":false}""", deviceId = "phone-a"))!!
+        assertTrue(keepOff.ok)
+        // disarm is let through to Hands too; with no lease of ours Hands' client refuses it for that reason, not for the version.
+        val disarm = node.forwardExternalCommand("https://lab.example", DeviceCommand("d", "device.disarm", """{"lease_id":"x"}""", deviceId = "phone-a"))!!
+        assertFalse(disarm.errorCode == "hands_version_mismatch")
+    }
+
+    @Test fun `a mismatch is re-read before it blocks, at most every ten seconds`() = runTest {
+        val node = node(this)
+        var now = 100_000L
+        node.clock = { now }
+        mismatch(); hands.refresh(); testScheduler.runCurrent()
+
+        // Hands was updated meanwhile: the re-read clears the update state and the command goes through.
+        server.enqueue(status(false, ""","protocol_version":1"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"result":{"nodes":[]}}"""))
+        assertTrue(node.forwardExternalCommand("https://lab.example", DeviceCommand("one", "device.snapshot", deviceId = "phone-a"))!!.ok)
+        assertEquals(HandsCompat.COMPATIBLE, hands.state.value.compat)
+        assertNull(node.state.value.externalHandsError.takeIf { it?.startsWith("Update") == true })
+
+        // Mismatch again: the first check after it re-reads, a second one within ten seconds does not.
+        mismatch(); hands.refresh(); testScheduler.runCurrent()
+        now += 11_000
+        mismatch()
+        assertEquals("hands_version_mismatch", node.forwardExternalCommand("https://lab.example", DeviceCommand("two", "device.snapshot", deviceId = "phone-a"))!!.errorCode)
+        val afterFirst = server.requestCount
+        now += 1_000
+        assertEquals("hands_version_mismatch", node.forwardExternalCommand("https://lab.example", DeviceCommand("three", "device.snapshot", deviceId = "phone-a"))!!.errorCode)
+        assertEquals("no second re-read inside ten seconds", afterFirst, server.requestCount)
+        now += 10_000
+        server.enqueue(status(false, ""","protocol_version":1"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"result":{"nodes":[]}}"""))
+        assertTrue(node.forwardExternalCommand("https://lab.example", DeviceCommand("four", "device.snapshot", deviceId = "phone-a"))!!.ok)
+    }
+
+    @Test fun `the event stream stops as soon as forwarding is turned off`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path.orEmpty().startsWith("/v1/events"))
+                    MockResponse().setHeader("Content-Type", "text/event-stream")
+                        .setBody("event: ready\ndata: {}\n\n: hb\n\n").throttleBody(24, 5, TimeUnit.SECONDS)
+                else MockResponse().setResponseCode(500)
+        }
+        sticky.notifStreamOrigin = "https://lab.example"
+        sticky.setNotifStreamProfile("https://lab.example", "assistant")
+        val node = node(this)
+        hands.refresh()  // configured and readable; the dispatcher answers status with 500 so control stays unknown, which is fine here
+        node.setNotifStreamEnabled(true, deferLaneRefresh = true)
+        withContext(Dispatchers.Default) { awaitHealth(StreamHealth.LIVE) }
+        node.setNotifStreamEnabled(false, deferLaneRefresh = true)
+        withContext(Dispatchers.Default) { awaitHealth(StreamHealth.OFF) }
+        node.pauseForBackgroundLimit()
+        assertEquals(StreamHealth.OFF, events.health.value)
+    }
+
+    private suspend fun awaitHealth(expected: StreamHealth) {
+        val until = System.nanoTime() + 8_000_000_000
+        while (events.health.value != expected) {
+            check(System.nanoTime() < until) { "stream health was ${events.health.value}, wanted $expected" }
+            kotlinx.coroutines.delay(20)
+        }
     }
 }

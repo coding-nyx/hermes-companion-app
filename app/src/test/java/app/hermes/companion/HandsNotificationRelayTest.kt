@@ -65,6 +65,17 @@ class HandsNotificationRelayTest {
         assertEquals(id, gateway.sent.first().id)
     }
 
+    @Test fun forwardingHoldsWithTheUpdateNoticeWhileAnUpdateIsNeeded() = runBlocking {
+        add()
+        relay.holdWhen = { "Update Companion to keep using phone control." }
+        tick()
+        assertTrue(phone.commands.isEmpty()); assertTrue(gateway.sent.isEmpty())
+        assertEquals("Update Companion to keep using phone control.", status.message)
+        relay.holdWhen = { null }
+        tick()
+        assertEquals(1, gateway.sent.size)
+    }
+
     @Test fun pollingStaysFastWhenNothingSaysTheStreamIsLive() {
         assertEquals(2_000L, relay.pollIntervalMs())
     }
