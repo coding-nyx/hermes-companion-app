@@ -145,7 +145,7 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
                 liveRegion = LiveRegionMode.Polite
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             VoiceOrb(voiceOrbStage(state), 28.dp)
-            Column(Modifier.weight(1f).padding(vertical = if (compact && notice == null) 0.dp else if (notice != null) 8.dp else 6.dp)) {
+            Column(Modifier.weight(1f).padding(vertical = if (compact && notice == null) 0.dp else if (notice != null) CompanionSpace.Sm else 6.dp)) {
                 if (!compact) Text(state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "Voice conversation" },
                     style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(notice ?: routeNote ?: voiceStageLabel(state).replace("Preparing microphone…", "Preparing mic…")
@@ -169,7 +169,7 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
     }
     if (stacked) Column(frame) {
         openArea(Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End, content = controls)
+        Row(Modifier.fillMaxWidth().padding(bottom = CompanionSpace.Sm), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End, content = controls)
     } else Row(frame, verticalAlignment = Alignment.CenterVertically) {
         openArea(Modifier.weight(1f))
         controls()
