@@ -156,6 +156,8 @@ class DashboardClient internal constructor(
     @Volatile private var rpc: GatewaySocket? = null
     @Volatile private var rpcKey: String? = null
     @Volatile private var deviceWs: DeviceSocket? = null
+    /** Set by the notification sender: run when the gateway accepts or rejects a delivery. Applies to every lane socket. */
+    @Volatile var notificationDispositionListener: (() -> Unit)? = null
     private val liveByStored = ConcurrentHashMap<String, String>()
     private val historyOffsets = ConcurrentHashMap<String, Int>()
     private val runtimeSnapshots = ConcurrentHashMap<String, SessionRuntimeSnapshot>()
@@ -576,6 +578,7 @@ class DashboardClient internal constructor(
             )
             if (ticket.ticket.isBlank()) throw DashboardException("device_ticket", "empty device ticket")
             val socket = DeviceSocket(wsHttp)
+            socket.onNotificationDisposition = { notificationDispositionListener?.invoke() }
             socket.connect(hostDeviceWs(origin), DeviceLanePolicy.protocolHeader(ticket.ticket))
             deviceWs = socket
         }

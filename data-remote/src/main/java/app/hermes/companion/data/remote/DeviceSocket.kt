@@ -35,6 +35,9 @@ internal class DeviceSocket(private val http: OkHttpClient) {
     private val acknowledged = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     fun consumeAcknowledgment(id: String): Boolean = acknowledged.remove(id)
 
+    /** Called after the gateway accepts or rejects a notification, so its sender can retire the delivery without waiting for a poll. */
+    @Volatile var onNotificationDisposition: (() -> Unit)? = null
+
     @Volatile
     var deviceId: String = ""
         private set
@@ -166,12 +169,14 @@ internal class DeviceSocket(private val http: OkHttpClient) {
                     if (id.length in 1..64) {
                         if (acknowledged.size >= 256) acknowledged.firstOrNull()?.let { acknowledged.remove(it) }
                         acknowledged.add(id)
+                        onNotificationDisposition?.invoke()
                     }
                 } else if (opened.get() && obj["accepted"]?.toString() == "false") {
                     val id = obj.str("delivery_id")
                     if (id.length in 1..64) {
                         if (rejected.size >= 256) rejected.keys.firstOrNull()?.let { rejected.remove(it) }
                         rejected[id] = obj.str("code").take(64)
+                        onNotificationDisposition?.invoke()
                     }
                 }
             }

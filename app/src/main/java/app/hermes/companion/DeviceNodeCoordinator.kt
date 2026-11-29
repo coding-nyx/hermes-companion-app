@@ -119,6 +119,17 @@ class DeviceNodeCoordinator(
         onNotification = { notifications.nudge() },
         onHealthChange = { notifications.nudge(); _state.update { it.copy(externalHandsEventsLive = eventBridge.live.value) } })
     init {
+        // Keeps control state, version compatibility and the tool list from going stale while no screen is polling.
+        scope.launch {
+            while (isActive) {
+                delay(BACKGROUND_STATUS_MS)
+                if (handsClient.state.value.configured && _state.value.openLanes.isNotEmpty()) runCatching { handsClient.refresh() }
+            }
+        }
+        // Notification forwarding holds (with the reason) while Companion and Hands need different updates.
+        notifications.holdWhen = { HandsLinkCopy.updateNeeded(handsClient.state.value.compat) }
+    }
+    init {
         // While Hands' event stream is live new notifications arrive as nudges; the poll is a safety net.
         notifications.pollIntervalMs = { if (eventBridge.live.value) EVENTS_LIVE_POLL_MS else HandsNotificationRelay.POLL_MS }
     }
@@ -126,13 +137,16 @@ class DeviceNodeCoordinator(
     /** The stream is wanted only while Hands is connected and notification forwarding is on. */
     private fun syncEventBridge() {
         val hands = handsClient.state.value
-        val key = (hands.details.appVersion ?: "") + "/" + (hands.details.protocolVersion ?: 0)
+        // A Hands that was updated reports a different tool list even when it sends no version of its own.
+        val key = (hands.details.appVersion ?: "") + "/" + (hands.details.protocolVersion ?: 0) + "/" +
+            hands.capabilities.sorted().hashCode()
         eventBridge.sync(wanted = hands.configured && sticky.notifStreamEnabled &&
             hands.compat != HandsCompat.UPDATE_HANDS && hands.compat != HandsCompat.UPDATE_COMPANION, handsKey = key)
     }
 
     private val capabilitySync = LaneCapabilitySync(scope, CAPABILITY_SETTLE_MS,
         latestReport = { handsClient.state.value.capabilities }, hasOpenLane = { _state.value.openLanes.isNotEmpty() },
+        hasHolders = { handsClient.holdsControl() },
         reregister = ::refreshLaneRegistrations)
 
     init {
@@ -242,6 +256,7 @@ class DeviceNodeCoordinator(
         sticky.notifStreamConsentVersion++
         sticky.notifStreamEnabled = enabled
         if (enabled) notifications.start()
+        syncEventBridge()
         _state.update { it.copy(notifStreamEnabled = enabled) }
         syncStayForStream()
         if (!deferLaneRefresh) refreshLaneRegistrations()
@@ -250,6 +265,7 @@ class DeviceNodeCoordinator(
         val selected = origin?.trim()?.takeIf { value -> deviceCreds.loadAll().any { deviceLaneKey(it.origin) == deviceLaneKey(value) } }
         notifications.invalidateRoute()
         sticky.notifStreamEnabled = false
+        syncEventBridge()
         sticky.notifStreamConsentVersion++
         sticky.notifStreamOrigin = selected
         if (selected != null) sticky.setNotifStreamProfile(selected, profileId?.trim()?.takeIf { it.isNotBlank() })
@@ -600,6 +616,7 @@ class DeviceNodeCoordinator(
                     ).orEmpty().ifBlank {
                         Build.MODEL.orEmpty().ifBlank { "Android" }
                     }
+                    client(laneOrigin).notificationDispositionListener = { notifications.nudge() }
                     awaitFirstHandsStatus()
                     val caps = laneCapabilities()
                     capabilitySync.registered(caps)
@@ -685,20 +702,35 @@ class DeviceNodeCoordinator(
         markLane(key, open = false)
     }
 
+    internal var clock: () -> Long = System::currentTimeMillis
+    private var lastCompatCheckMs = Long.MIN_VALUE / 2
+
+    /**
+     * A definite version mismatch is stated plainly instead of letting commands fail in confusing ways, except
+     * for actions that only reduce control (stop, release): those always go through.
+     * The mismatch is re-read from Hands before it is acted on (at most every [COMPAT_RECHECK_MS]), so a Hands that
+     * was updated clears "Update Hands" without waiting for the next foreground poll.
+     */
+    private suspend fun versionGate(command: DeviceCommand, args: JSONObject): DeviceResult? {
+        if (HandsLinkCopy.updateNeeded(handsClient.state.value.compat) == null) return null
+        if (DeviceLanePolicy.reducesControl(command.action) { key -> args.opt(key)?.toString() }) return null
+        val now = clock()
+        if (now - lastCompatCheckMs >= COMPAT_RECHECK_MS) { lastCompatCheckMs = now; handsClient.refresh() }
+        return HandsLinkCopy.updateNeeded(handsClient.state.value.compat)
+            ?.let { DeviceLanePolicy.fail(command.commandId, "hands_version_mismatch", it) }
+    }
+
     internal suspend fun forwardExternalCommand(laneOrigin: String, command: DeviceCommand): DeviceResult? {
         val cred = deviceCreds.load(laneOrigin)
         if (cred == null || (command.deviceId.isNotBlank() && command.deviceId != cred.deviceId))
             return DeviceLanePolicy.fail(command.commandId, "unauthorized")
         if (!handsClient.state.value.configured)
             return DeviceLanePolicy.fail(command.commandId, "hands_required", "Connect Hands in the Companion Device tab.")
-        // A definite mismatch is stated plainly instead of letting commands fail in confusing ways.
-        HandsLinkCopy.updateNeeded(handsClient.state.value.compat)?.let {
-            return DeviceLanePolicy.fail(command.commandId, "hands_version_mismatch", it)
-        }
         val profile = command.profile.ifBlank { cred.profileId }
         val args = runCatching { JSONObject(command.argumentsJson) }.getOrElse {
             return DeviceLanePolicy.fail(command.commandId, "bad_args")
         }
+        versionGate(command, args)?.let { return it }
         val notificationCommand = command.action.startsWith("device.notifications.") && command.action !in setOf(
             "device.notifications.nls", "device.notifications.nls.status", "device.notifications.nls.enable",
             "device.notifications.enable", "device.notifications.status")
@@ -767,5 +799,9 @@ internal fun deviceLaneKey(origin: String): String = WakePolicy.topicOwnerKey(or
 private const val EVENTS_LIVE_POLL_MS = 30_000L
 /** How long a changed Hands capability list must hold before the lane is registered again. */
 private const val CAPABILITY_SETTLE_MS = 2_000L
+/** Fewest milliseconds between re-reads of Hands' status when a command is refused for a version mismatch. */
+private const val COMPAT_RECHECK_MS = 10_000L
+/** While a lane is open, Hands' status is re-read this often even if the app is in the background. */
+private const val BACKGROUND_STATUS_MS = 60_000L
 /** How long opening the lane waits for Hands' first status, so the first registration lists its tools. */
 private const val FIRST_STATUS_WAIT_MS = 3_000L

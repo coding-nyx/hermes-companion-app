@@ -11,13 +11,17 @@ import kotlinx.coroutines.launch
  * (Hands was updated, or it answered after the lane opened).
  *
  * Debounced: a Hands that is restarting can report a partial list for a moment, so the change must hold for
- * [settleMs] and is checked again against the latest report before acting.
+ * [settleMs] and is checked again against the latest report before acting. It never interrupts an agent session:
+ * while Companion holds control it waits, and applies the change once the holders are released.
  */
 internal class LaneCapabilitySync(
     private val scope: CoroutineScope,
     private val settleMs: Long,
     private val latestReport: () -> Collection<String>,
     private val hasOpenLane: () -> Boolean,
+    /** Registering again closes the lane and releases whatever an agent holds, so it waits for that to end. */
+    private val hasHolders: suspend () -> Boolean,
+    private val holderRecheckMs: Long = 5_000L,
     private val reregister: () -> Unit,
 ) {
     @Volatile private var registered: List<String>? = null
@@ -34,6 +38,7 @@ internal class LaneCapabilitySync(
         job?.cancel()
         job = scope.launch {
             delay(settleMs)
+            while (hasHolders()) delay(holderRecheckMs)
             val current = registered ?: return@launch
             if (DeviceLanePolicy.filterCapabilities(latestReport().toList()).toSet() != current.toSet()) reregister()
         }

@@ -108,6 +108,9 @@ class HandsNotificationRelay internal constructor(
      */
     internal var pollIntervalMs: () -> Long = { POLL_MS }
 
+    /** When this returns text, forwarding holds and shows it (for example while an update is needed). Null: no hold. */
+    internal var holdWhen: () -> String? = { null }
+
     /** Something happened (an event arrived, the stream changed): run the next cycle now instead of waiting. */
     fun nudge() { nudges.trySend(Unit) }
     private var lastReceived: Long? = null
@@ -141,6 +144,7 @@ class HandsNotificationRelay internal constructor(
         val route = synchronized(gate) {
             val next = routeNow()
             if (next == null || isPaused()) { invalidateLocked("Notification forwarding is off or paused."); return@withLock }
+            holdWhen()?.let { notice -> invalidateLocked(notice); return@withLock }
             if (activeRoute != null && activeRoute != next) invalidateLocked("Notification route changed; queue discarded.")
             activeRoute = next
             next

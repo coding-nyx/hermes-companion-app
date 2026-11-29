@@ -17,8 +17,9 @@ import kotlinx.coroutines.launch
  *   Otherwise nothing is connected at all. It is one loopback socket: no wake lock, no foreground service.
  * - Events carry no payload here. A `notification` event only means "ask Hands now"; delivery still goes through the
  *   consented notification commands, so nothing new is trusted or stored.
- * - A refused token or a Hands without the route ends the stream and is not retried until [reset] (the connection
- *   changed) or [handsChanged] says Hands itself changed (it may have been updated). Polling carries on meanwhile.
+ * - A refused token or a Hands without the route ends the stream. It is tried again when [reset] says the connection
+ *   changed, when [sync] is given a different `handsKey` (Hands was updated), and otherwise on a slow timer
+ *   (15, 30, then every 60 minutes). Polling carries on meanwhile.
  * - Hands does not replay events missed while disconnected, so every change in stream health also nudges one ordinary poll.
  */
 class HandsEventBridge(
@@ -26,11 +27,18 @@ class HandsEventBridge(
     private val scope: CoroutineScope,
     private val onNotification: () -> Unit,
     private val onHealthChange: () -> Unit,
+    /** After a refusal or a missing route the stream is tried again on a timer too, slowly: each wait is the next entry, the last repeats. */
+    private val retryDelaysMs: List<Long> = listOf(15 * 60_000L, 30 * 60_000L, 60 * 60_000L),
+    private val sleep: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
 ) {
     private var job: Job? = null
     private var healthJob: Job? = null
     private var gaveUpFor: String? = null
     private var retryAfterReset = false
+    private var retryJob: Job? = null
+    private var retryCount = 0
+    private var lastWanted = false
+    private var lastKey = ""
     private val mutableLive = MutableStateFlow(false)
 
     /** True only while Hands has said `ready` on an open stream: events are arriving as they happen. */
@@ -41,6 +49,7 @@ class HandsEventBridge(
      * (for example its version); a terminal refusal is retried once it changes.
      */
     @Synchronized fun sync(wanted: Boolean, handsKey: String) {
+        lastWanted = wanted; lastKey = handsKey
         if (!wanted) { stop(); return }
         if (job?.isActive == true) return
         val health = stream.health.value
@@ -55,9 +64,10 @@ class HandsEventBridge(
     }
 
     /** The approved connection changed: a refusal no longer applies. */
-    @Synchronized fun reset() { stop(); gaveUpFor = null; retryAfterReset = true }
+    @Synchronized fun reset() { stop(); gaveUpFor = null; retryAfterReset = true; retryCount = 0 }
 
     @Synchronized fun stop() {
+        retryJob?.cancel(); retryJob = null
         job?.cancel(); job = null
         healthJob?.cancel(); healthJob = null
         if (mutableLive.value) { mutableLive.value = false; onHealthChange() }
@@ -67,6 +77,7 @@ class HandsEventBridge(
         healthJob = scope.launch(Dispatchers.Default) {
             stream.health.collect { health ->
                 val live = health == StreamHealth.LIVE
+                if (live) synchronized(this@HandsEventBridge) { retryCount = 0 }
                 if (mutableLive.value != live) mutableLive.value = live
                 onHealthChange()
             }
@@ -74,6 +85,19 @@ class HandsEventBridge(
         job = scope.launch(Dispatchers.IO) {
             stream.events(setOf("notification")).collect { onNotification() }
             // The flow ended on its own (refusal, route missing, connection removed): the health flow holds the reason.
+            val health = stream.health.value
+            if (health == StreamHealth.AUTH_FAILED || health == StreamHealth.NOT_OFFERED) scheduleRetry()
+        }
+    }
+
+    @Synchronized private fun scheduleRetry() {
+        if (retryJob?.isActive == true || !lastWanted) return
+        val wait = retryDelaysMs[retryCount.coerceIn(0, retryDelaysMs.lastIndex)]
+        retryCount++
+        retryJob = scope.launch {
+            sleep(wait)
+            synchronized(this@HandsEventBridge) { retryAfterReset = true; gaveUpFor = null }
+            sync(lastWanted, lastKey)
         }
     }
 }

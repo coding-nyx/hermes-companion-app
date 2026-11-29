@@ -101,6 +101,7 @@ ERROR_HINTS = {
     "arm_failed": "the phone refused to arm; check mobile_status, unlock the phone and start the Hands service if needed",
     "hands_required": "install/open Hands and approve Companion as its client; no local Companion controller exists",
     "hands_unavailable": "open Hands and start its connection service; Companion never falls back to local controls",
+    "hands_version_mismatch": "Companion and Hands need matching updates; ask the user to update whichever app the message names, then retry",
     "permission_denied": "open Hands → Access; the operator approves the named Android permission locally, then call mobile_arm again. Companion cannot grant Hands permissions",
     "primary_handoff_required": "this tool opens the physical phone; use allow_primary_handoff=true only when the user explicitly requested that handoff, otherwise stay on the agent display",
     "pairing_active": "phone access is paused for local client approval; wait for the operator to finish, then request a new session",
