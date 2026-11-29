@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class CompanionApp : Application() {
     internal var conversationState: MutableStateFlow<CompanionState>? = null
@@ -121,6 +122,14 @@ class CompanionApp : Application() {
         // otherwise race channel creation, and the user could not find them in Settings to tune
         // until one had already fired.
         runCatching { WakeNotifier.ensureChannels(this) }
+        // Calls: a Do Not Disturb change resyncs the host's copy of the policy while the app runs. The phone re-checks DND at ring time anyway.
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(this, object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                    if (callsStore.policy().enabled) appScope.launch { incomingCalls.syncPolicy(deviceCreds.loadAll().map { it.origin }) }
+                }
+            }, android.content.IntentFilter(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
         // Calls: bring the push registration back after a restart. Does nothing until the user sets a ntfy server.
         runCatching { if (callsStore.pushServer.isNotBlank()) callPush.refresh() }
         if (sticky.stayConnected || sticky.notifStreamEnabled) {

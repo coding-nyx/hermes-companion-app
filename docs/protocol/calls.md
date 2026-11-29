@@ -118,3 +118,14 @@ kept on the phone; the host's are an early filter only.
 `companion-calls-audit.jsonl` under `HERMES_HOME`: one JSON row per attempt, block, transition and
 kill-switch change (`ts, event, invitation_id, device_id, profile, trigger, outcome|guard, reason`).
 The phone shows its own rows under Settings > Incoming calls > History.
+
+## Known limits
+
+- **Loopback trust.** `kill` and `audit` (and `invite` and `status`) follow the relay's existing loopback trust: an agent with a shell on the
+  host can call them, including `kill {enabled:true}` after the owner switched calls off. The host switch can only restrict (it never
+  grants consent, which the phone alone holds), but the owner should treat "an agent with a shell" as able to lift it. Use
+  `HERMES_COMPANION_CALLS=0` in the service environment for a switch a shell cannot lift through the relay.
+- **Do Not Disturb.** The phone resyncs its policy (`dnd_active`) when Do Not Disturb changes while the app process is alive, at launch and
+  each time the lane opens. The host's copy can be stale otherwise; the phone checks Do Not Disturb again at ring time and never rings through it.
+- **App lock.** An answer on a locked app waits for the unlock before the voice session starts; an answer never unlocked frees the phone
+  after 20 s and the host sees the call end.
