@@ -117,6 +117,19 @@ class GuardTests(ServiceBase):
         self.assertEqual(inv["schedule_id"], "daily-brief")
         self.assertIn("nightly-report", [r["id"] for r in self.svc.get_policy("dev_a")["known_schedules"]])
 
+    def test_a_schedule_cannot_be_relabelled_after_it_was_first_seen(self):
+        self.assertBlocked("schedule_not_allowed", trigger="schedule", schedule_id="nightly-report", schedule_name="Nightly report")
+        self.svc.set_policy("dev_a", policy(schedules={"nightly-report": {"enabled": True}}))
+        for new in ("Pay the invoice", "Nightly report!"):
+            try:
+                self.create(trigger="schedule", schedule_id="nightly-report", schedule_name=new, reason=f"x {new}")
+            except CallError:
+                pass
+            self.clock.advance(11 * 60)
+            self.svc.data["invitations"].clear()
+        rows = [r for r in self.svc.get_policy("dev_a")["known_schedules"] if r["id"] == "nightly-report"]
+        self.assertEqual([r["name"] for r in rows], ["Nightly report"])
+
     def test_a_schedules_readable_name_reaches_the_phone_as_plain_text(self):
         self.assertBlocked("schedule_not_allowed", trigger="schedule", schedule_id="nightly-report", schedule_name="Nightly\u202e report\n")
         row = [r for r in self.svc.get_policy("dev_a")["known_schedules"] if r["id"] == "nightly-report"][0]
@@ -860,8 +873,17 @@ class RelayCallsPushTests(RelayCallsBase):
                     "http://127.0.0.1./x", "http://0.0.0.0/x", "http://[::1]:8080/x"):
             status, out = self.call("POST", "/companion/calls/push", {"kind": "unifiedpush", "endpoint": bad}, device="a")
             self.assertEqual((status, out["error"]), (400, "invalid_args"), bad)
-        for ok in ("http://100.64.0.7:8080/x", "https://ntfy.example.net/x", "http://192.168.1.20/x", "http://[fd7a:115c:a1e0::1]/x"):
+        for ok in ("http://100.64.0.7:8080/x", "https://ntfy.example.net/x", "http://192.168.1.20/x", "http://[fd7a:115c:a1e0::1]/x",
+                   "http://dead.beef/x", "https://cafe.example.net/x", "http://a1.b2.ts.net/x"):
             self.assertEqual(self.register(ok)[0], 200, ok)
+
+    def test_a_broken_wake_check_fails_closed(self):
+        self.set_policy()
+        import agent_wake
+        with patch.object(agent_wake, "_inflight", None):  # `profile in None` raises: the guard itself breaks
+            status, out = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))
+        self.assertEqual((status, out["error"]), (403, "untrusted_trigger"))
+        self.assertEqual(self.svc.data["invitations"], {})
 
     def test_the_address_is_checked_again_when_connecting(self):
         import calls as calls_module

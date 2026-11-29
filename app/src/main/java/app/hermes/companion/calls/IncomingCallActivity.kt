@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import app.hermes.companion.CompanionApp
 import app.hermes.companion.MainActivity
 import app.hermes.companion.routeSymbol
 import app.hermes.companion.domain.CallInvitation
@@ -46,11 +45,14 @@ class IncomingCallActivity : ComponentActivity() {
     private lateinit var micLauncher: androidx.activity.result.ActivityResultLauncher<String>
     private var origin = ""
     private var id = ""
+    private lateinit var runtime: CallsRuntime
+    /** The phone is locked: the screen says only that a call is coming until the user unlocks. */
+    private var locked by mutableStateOf(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val app = application as CompanionApp
-        if (!readIntent(intent, app)) { finish(); return }
+        runtime = application.callsRuntime()
+        if (!readIntent(intent)) { finish(); return }
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) { setShowWhenLocked(true); setTurnScreenOn(true) }
         else @Suppress("DEPRECATION") window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
@@ -60,7 +62,8 @@ class IncomingCallActivity : ComponentActivity() {
             if (granted) answer()
         }
         refreshRoute()
-        val calls = app.incomingCalls
+        val calls = runtime.calls
+        locked = isLocked()
         setContent {
             CompanionAppTheme {
                 CompanionSystemBars(window)
@@ -70,6 +73,7 @@ class IncomingCallActivity : ComponentActivity() {
                 LaunchedEffect(invitation?.id) {
                     while (invitation != null) {
                         left = ((invitation.remainingMs(System.currentTimeMillis()) + 999) / 1000).toInt()
+                        locked = isLocked()  // the details appear as soon as the user unlocks
                         if (left <= 0) break
                         delay(1_000)
                     }
@@ -82,14 +86,14 @@ class IncomingCallActivity : ComponentActivity() {
                     IncomingCallUi(profile = shown.profile, agent = shown.agent, reason = shown.reason, secondsLeft = left,
                         routeLabel = routeLabel, routeSymbol = routeSymbol(routeKind),
                         test = shown.trigger == CallTrigger.TEST,
-                        needsMicrophone = needsMicrophone, connecting = connecting, endedMessage = message),
+                        needsMicrophone = needsMicrophone, connecting = connecting, endedMessage = message, concealed = locked),
                     onAnswer = ::answer, onDecline = ::decline, onAllowMicrophone = ::askMicrophone, onClose = ::finish,
                 )
             }
         }
         lifecycleScope.launch {
-            // After a process restart the shade still shows the ring: fetch it again and run every check before showing it.
-            if (calls.ringing.value?.id != id) calls.onNotice(origin, id, force = true)
+            // After a process restart the shade still shows the ring: fetch the invitation again and run every check, but do not ring again.
+            if (calls.ringing.value?.id != id) calls.restoreRing(origin, id)
             restored = true
             if (intent.action == ANSWER && calls.ringing.value?.id == id) answer()
         }
@@ -102,11 +106,18 @@ class IncomingCallActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (readIntent(intent, application as CompanionApp) && intent.action == ANSWER) answer()
+        if (readIntent(intent) && intent.action == ANSWER) answer()
     }
 
-    private fun readIntent(intent: Intent, app: CompanionApp): Boolean {
-        if (!IncomingCallIntents.valid(intent, app.callsStore)) return false
+    override fun onResume() {
+        super.onResume()
+        locked = isLocked()
+    }
+
+    private fun isLocked(): Boolean = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != false
+
+    private fun readIntent(intent: Intent): Boolean {
+        if (!IncomingCallIntents.valid(intent, runtime.store)) return false
         id = IncomingCallIntents.id(intent)
         origin = IncomingCallIntents.origin(intent)
         return true
@@ -129,12 +140,11 @@ class IncomingCallActivity : ComponentActivity() {
         }
         needsMicrophone = false
         connecting = true
-        val app = application as CompanionApp
         lifecycleScope.launch {
-            when (val result = app.incomingCalls.answer(origin, id)) {
+            when (val result = runtime.calls.answer(origin, id)) {
                 is AnswerResult.Answered -> {
                     startActivity(Intent(this@IncomingCallActivity, MainActivity::class.java).setAction(ACTION_ANSWER_CALL)
-                        .putExtra(MainActivity.EXTRA_NONCE, app.launchNonce).putExtra(EXTRA_ID, id)
+                        .putExtra(MainActivity.EXTRA_NONCE, runtime.launchNonce).putExtra(EXTRA_ID, id)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                     finish()
                 }
@@ -144,8 +154,7 @@ class IncomingCallActivity : ComponentActivity() {
     }
 
     private fun decline() {
-        val app = application as CompanionApp
-        lifecycleScope.launch { app.incomingCalls.decline(origin, id); finish() }
+        lifecycleScope.launch { runtime.calls.decline(origin, id); finish() }
     }
 
     companion object {

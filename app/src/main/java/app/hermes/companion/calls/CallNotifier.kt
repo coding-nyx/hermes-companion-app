@@ -41,7 +41,13 @@ class AndroidCallNotifier(
 ) : CallNotifier {
     private val manager: NotificationManager? get() = context.getSystemService(NotificationManager::class.java)
 
-    override fun notificationsAllowed(): Boolean = manager?.areNotificationsEnabled() != false
+    override fun notificationsAllowed(): Boolean {
+        val nm = manager ?: return true
+        if (!nm.areNotificationsEnabled()) return false
+        // The user can also switch off just the ring channel in Android's settings: nothing could be shown or heard then either.
+        val channel = nm.getNotificationChannel(CHANNEL_RINGING) ?: run { ensureChannels(); nm.getNotificationChannel(CHANNEL_RINGING) }
+        return channel?.importance != NotificationManager.IMPORTANCE_NONE
+    }
 
     override fun fullScreenAllowed(): Boolean {
         val nm = manager ?: return false

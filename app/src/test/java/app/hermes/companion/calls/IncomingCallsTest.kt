@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -26,6 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +53,9 @@ class IncomingCallsTest {
     @Volatile private var inCall = false
     @Volatile private var dnd = false
     @Volatile private var ended = 0
+    @Volatile private var connectingFlag = false
+    @Volatile private var testId = id(1)
+    @Volatile private var stateDelayMs = 0L
     /** What the fake host answers for GET /companion/calls/{id}. */
     private var invitationJson: (String) -> String = { id -> invitation(id) }
 
@@ -83,9 +88,10 @@ class IncomingCallsTest {
                         request.method == "POST" && path.endsWith("/state") -> {
                             val body = JSONObject(request.body.readUtf8())
                             reports += path.substringAfter("/companion/calls/").substringBefore('/') to body
+                            if (stateDelayMs > 0 && body.getString("state") == "answered" && !body.has("ended_at_ms")) Thread.sleep(stateDelayMs)
                             if (conflict) MockResponse().setResponseCode(409).setBody("""{"ok":false,"error":"state_conflict"}""") else MockResponse().setBody("""{"ok":true}""")
                         }
-                        request.method == "POST" && path == "/companion/calls/test" -> MockResponse().setBody(invitationJson(id(900)))
+                        request.method == "POST" && path == "/companion/calls/test" -> MockResponse().setBody(invitationJson(testId))
                         request.method == "POST" && path.endsWith("/policy") -> MockResponse().setBody("""{"ok":true,"known_agents":[{"profile":"coder","agent":"coder","attempts":1}]}""")
                         else -> MockResponse().setResponseCode(404)
                     }
@@ -99,7 +105,7 @@ class IncomingCallsTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val client = DashboardClient().apply { bindOrigin(origin); companionAuth = "$me:secret" }
         calls = IncomingCalls(store, scope, FakeNotifier(notices), api = { CallsApi(client, clock = { now.get() }) }, deviceId = { me },
-            inCall = { inCall }, dndActive = { dnd }, endCall = { ended++ }, clock = { now.get() }, utcOffsetMinutes = { 0 })
+            inCall = { inCall }, dndActive = { dnd }, endCall = { ended++ }, clock = { now.get() }, utcOffsetMinutes = { 0 }, connecting = { connectingFlag })
         conflict = false
     }
 
@@ -297,12 +303,13 @@ class IncomingCallsTest {
     @Test fun aTestCallRingsWithoutAgentConsentOnlyWhenTheUserJustAskedForOneAndNeverWithoutTheMasterSwitch() {
         allow(agents = emptySet())
         invitationJson = { invitation(it, profile = "", trigger = "test") }
-        assertEquals(id(900), runBlocking { calls.requestTest(origin) }.getOrThrow())
+        assertEquals(id(1), runBlocking { calls.requestTest(origin) }.getOrThrow())
         notice(1)
         assertEquals(id(1), calls.ringing.value?.id)
         runBlocking { calls.decline(origin, id(1)) }
         store.setEnabled(false)
         reports.clear()
+        testId = id(2)
         assertTrue(runBlocking { calls.requestTest(origin) }.isSuccess)
         notice(2)
         assertNull(calls.ringing.value)
@@ -319,6 +326,28 @@ class IncomingCallsTest {
         assertTrue("an invalid invitation is dropped silently, not even reported", states().isEmpty())
     }
 
+    @Test fun onlyTheInvitationIdTheHostAnsweredWithMayRingAsATest() {
+        allow(agents = emptySet())
+        invitationJson = { invitation(it, profile = "", trigger = "test") }
+        testId = id(1)
+        runBlocking { calls.requestTest(origin) }
+        notice(2)  // a different test invitation inside the window: refused
+        assertNull(calls.ringing.value)
+        assertTrue(notices.isEmpty())
+        notice(1)
+        assertEquals(id(1), calls.ringing.value?.id)
+    }
+
+    @Test fun aTestNoticeThatBeatsTheHostsAnswerWaitsForItsId() {
+        allow(agents = emptySet())
+        invitationJson = { invitation(it, profile = "", trigger = "test") }
+        stateDelayMs = 0
+        val asking = scope.launch { calls.requestTest(origin) }
+        notice(1)  // the notice can arrive before requestTest returns
+        runBlocking { asking.join() }
+        assertEquals(id(1), calls.ringing.value?.id)
+    }
+
     @Test fun aRequestedTestCallRingsOnceAndExpiresAfterAMinute() {
         allow(agents = emptySet())
         invitationJson = { invitation(it, profile = "", trigger = "test") }
@@ -328,6 +357,7 @@ class IncomingCallsTest {
         runBlocking { calls.decline(origin, id(1)) }
         notice(2)  // a second one with no new request
         assertNull(calls.ringing.value)
+        testId = id(3)
         runBlocking { calls.requestTest(origin) }
         now.addAndGet(61_000)
         notice(3)
@@ -502,7 +532,7 @@ class IncomingCallsTest {
     private fun restarted(): IncomingCalls {
         val client = DashboardClient().apply { bindOrigin(origin); companionAuth = "$me:secret" }
         return IncomingCalls(store, scope, FakeNotifier(notices), api = { CallsApi(client, clock = { now.get() }) }, deviceId = { me },
-            inCall = { false }, dndActive = { false }, clock = { now.get() }, utcOffsetMinutes = { 0 })
+            inCall = { inCall }, dndActive = { false }, clock = { now.get() }, utcOffsetMinutes = { 0 })
     }
 
     @Test fun theRealAnswerAndDeclineIntentsAreValidInANewProcess() {
@@ -551,5 +581,130 @@ class IncomingCallsTest {
         assertFalse(IncomingCallIntents.valid(bare, store))
         assertFalse(IncomingCallIntents.valid(android.content.Intent(answer).apply { removeExtra(IncomingCallIntents.EXTRA_NONCE) }, store))
         assertFalse(IncomingCallIntents.valid(android.content.Intent(answer).putExtra("launch_nonce", "anything"), store.also { it.revokeNonce(id(1)) }))
+    }
+
+    // ---- cold declines and misses, the answer race, cancellation, restarts ------------------------------------------
+
+    @Test fun aColdDeclineIsCountedLocallySoTheCooldownApplies() {
+        allow(); notice(1)
+        val (_, decline) = realIntents(1)
+        val fresh = restarted()
+        assertTrue(runBlocking { IncomingCallIntents.decline(decline, store, fresh) })
+        waitFor("declined") { states() == listOf("ringing", "declined") }
+        assertEquals("declined", store.history().first { it.id == id(1) }.outcome)
+        reports.clear(); now.addAndGet(60_000)
+        runBlocking { fresh.onNotice(origin, id(2)) }
+        assertEquals(listOf("cancelled:cooldown"), states())
+    }
+
+    @Test fun aRingThatRanOutWhileTheAppWasDeadIsCountedAsAMissAtTheNextStart() {
+        allow()
+        invitationJson = { invitation(it, expiresIn = 30_000) }
+        notice(1)
+        now.addAndGet(31_000)            // the process died, the ring timed out unseen
+        val fresh = restarted()
+        runBlocking { fresh.recoverAfterRestart() }
+        assertEquals("missed", store.history().first { it.id == id(1) }.outcome)
+        waitFor("missed reported") { states().contains("missed") }
+        assertTrue(notices.contains("missed:${id(1)}"))
+        // Twice is not counted twice, and two such misses pause the agent like any other.
+        runBlocking { fresh.recoverAfterRestart() }
+        assertEquals(1, store.history().count { it.id == id(1) })
+    }
+
+    @Test fun answeringClaimsTheRingBeforeTheHostIsAskedSoTheTimerCannotRecordAMiss() {
+        allow()
+        invitationJson = { invitation(it, expiresIn = 700) }
+        notice(1)
+        stateDelayMs = 1_200  // the host takes longer than the ring has left
+        val result = runBlocking { calls.answer(origin, id(1)) }
+        assertTrue(result is AnswerResult.Answered)
+        runBlocking { delay(300) }
+        assertTrue("no missed notification", notices.none { it.startsWith("missed") })
+        assertFalse("no miss recorded", store.history().any { it.outcome == "missed" })
+        assertEquals("answered", store.history().first { it.id == id(1) }.outcome)
+    }
+
+    @Test fun anAnswerThatLostTheRaceToTheTimerEndsInsteadOfStartingACall() {
+        allow()
+        invitationJson = { invitation(it, expiresIn = 300) }
+        notice(1)
+        waitFor("missed") { store.history().any { it.outcome == "missed" } }
+        assertTrue(runBlocking { calls.answer(origin, id(1)) } is AnswerResult.Gone)
+        assertNull(calls.answeredCall())
+    }
+
+    @Test fun cancellingAnAnswerRethrowsAndFreesThePhone() {
+        allow(); notice(1)
+        stateDelayMs = 3_000
+        val job = scope.async { calls.answer(origin, id(1)) }
+        runBlocking { delay(300); job.cancel() }
+        try { runBlocking { job.await() }; fail("should have been cancelled") } catch (e: kotlinx.coroutines.CancellationException) { }
+        runBlocking { delay(100) }
+        assertNull(calls.answeredCall())
+        assertFalse(calls.busy)
+    }
+
+    @Test fun anAnsweredCallThatWasKilledIsEndedOnTheHostAtTheNextStart() {
+        allow(); notice(1)
+        // The state a killed process leaves behind: Answer was pressed (and reported), nothing watches the call any more.
+        store.setAnswered(calls.ringing.value!!, now.get())
+        assertEquals(id(1), store.answeredSnapshot()?.first?.id)
+        // A call that really is running is left alone...
+        reports.clear(); inCall = true
+        runBlocking { restarted().recoverAfterRestart() }
+        runBlocking { delay(200) }
+        assertTrue(reports.none { it.second.has("ended_at_ms") })
+        assertEquals(id(1), store.answeredSnapshot()?.first?.id)
+        // ...and one that is not (the app was killed) frees the host.
+        inCall = false; now.addAndGet(5_000)
+        runBlocking { restarted().recoverAfterRestart() }
+        waitFor("ended") { reports.any { it.second.has("ended_at_ms") } }
+        val end = reports.last { it.second.has("ended_at_ms") }.second
+        assertEquals("app_restarted", end.getString("reason"))
+        assertNull(store.answeredSnapshot())
+    }
+
+    @Test fun aSlowStartIsWaitedForWhileItIsVisiblyConnectingButNotForever() {
+        allow(); notice(1)
+        assertTrue(runBlocking { calls.answer(origin, id(1)) } is AnswerResult.Answered)
+        calls.setStarting(true)               // conversation / speech model still loading
+        now.addAndGet(IncomingCalls.START_TIMEOUT_MS + 5_000)
+        runBlocking { delay(2_500) }
+        assertTrue("still waiting at 25 s", calls.busy)
+        assertTrue(reports.none { it.second.has("ended_at_ms") })
+        connectingFlag = true; calls.setStarting(false)
+        now.addAndGet(20_000)                 // 45 s in, voice reports it is connecting
+        runBlocking { delay(2_500) }
+        assertTrue("still waiting at 45 s while connecting", calls.busy)
+        now.addAndGet(20_000)                 // past the 60 s bound
+        waitFor("gives up") { !calls.busy }
+        waitFor("ended reported") { reports.any { it.second.has("ended_at_ms") } }
+    }
+
+    @Test fun aStartHandedToTheVoiceSessionGetsItsOwnTwentySeconds() {
+        allow(); notice(1)
+        assertTrue(runBlocking { calls.answer(origin, id(1)) } is AnswerResult.Answered)
+        calls.setStarting(true)
+        now.addAndGet(30_000)                 // preparing the conversation took 30 s
+        calls.setStarting(false)              // then it was handed over
+        runBlocking { delay(2_500) }
+        assertTrue("20 s counted from the hand-over, not from Answer", calls.busy)
+    }
+
+    @Test fun restoringARingAfterARestartDoesNotRingAgainOrIssueANewNonce() {
+        allow(); notice(1)
+        val nonce = nonces.getValue(id(1))
+        val ringsBefore = notices.count { it.startsWith("ring:") }
+        val fresh = restarted()
+        val restored = runBlocking { fresh.restoreRing(origin, id(1)) }
+        assertEquals(id(1), restored?.id)
+        assertEquals(id(1), fresh.ringing.value?.id)
+        assertEquals(ringsBefore, notices.count { it.startsWith("ring:") })
+        assertTrue("the notification's own nonce still works", store.nonceValid(id(1), nonce))
+        // Every check runs again: with consent off the screen restores nothing.
+        store.setEnabled(false)
+        assertNull(runBlocking { restarted().restoreRing(origin, id(1)) })
+        assertNull("unknown ids never restore", runBlocking { restarted().restoreRing(origin, id(7)) })
     }
 }
