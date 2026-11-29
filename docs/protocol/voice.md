@@ -147,10 +147,11 @@ Speech detection (`ContinuousUtteranceDetector`):
   noise is learned within that window; speech, which always dips between words, never
   raises it. The floor freezes during an utterance and while Hermes is audible.
 - Onset needs 120 ms of frames above `max(300, 2.8 × floor)` within a 240 ms window.
-  While Hermes is audible the onset bar doubles against echo residual.
+  While Hermes is audible the onset bar doubles against echo residual, but only on the loudspeaker or earpiece
+  (see Audio routes): on a headset the guard stands down.
 - An utterance continues while frames stay above the largest of 180, 2.3 × floor,
   1.4 × the median room level (babble) and 0.12 × the utterance's own speech level
-  (so reverb tails end the turn), raised 1.5× while Hermes is audible. Soft passages
+  (so reverb tails end the turn), raised 1.5× while Hermes is audible on the loudspeaker. Soft passages
   about 15 dB under the speech do not split a sentence. It ends after the pacing silence, or after four
   seconds with no dip (noise that arrived mid-utterance, which then seeds the floor).
 - An onset with under 200 ms of voiced frames is discarded as noise and not uploaded.
@@ -158,7 +159,8 @@ Speech detection (`ContinuousUtteranceDetector`):
 Barge-in: an onset only ducks audible playback. It commits (stops the reply and
 supersedes or steers the turn) once STT returns real words. A discarded onset, an
 empty transcript, or a transcript of three or more words whose word pairs mostly
-repeat the current reply (speaker echo) restores full volume and keeps the reply.
+repeat the current reply (speaker echo) restores full volume and keeps the reply; that transcript filter, like the
+raised onset bar, applies only on the loudspeaker or earpiece, so on a headset the caller can repeat Hermes' words.
 Shorter transcripts are always treated as the caller. A turn paused on an approval
 is never finished by the watchdog, and the watchdog is fenced to its own turn. Exact spoken stop-speech controls stop output;
 explicit task-cancellation controls call native cancellation.
@@ -190,6 +192,40 @@ times within the 60 s inactivity window before pausing the microphone.
 
 Platform echo cancellation still requires physical speaker/headset acceptance;
 synthetic tests cannot prove zero echo submissions.
+
+## Audio routes
+
+Where call audio plays is owned by `CallAudioRouter` (`core-voice`, `AudioManagerRouter` over `AudioPort`), which
+replaces the old speaker on/off flag. It uses `AudioManager.getAvailableCommunicationDevices()`,
+`setCommunicationDevice()`/`clearCommunicationDevice()`, an `AudioDeviceCallback` and the communication-device
+listener, all on the main thread, and never throws: a platform that refuses reads as "no devices" or a failed switch.
+Everything that plays or records during a call follows the router: the chained path (`VoiceAudioSession`), the
+system-recogniser engine, read-aloud, and the realtime peer (the WebRTC audio module is told the route's microphone
+through `setPreferredInputDevice`).
+
+- **Automatic choice** (before the caller picks): a Bluetooth headset with a microphone, then a wired or USB headset
+  with one, then a hearing aid, then wired headphones without a microphone, then the loudspeaker. The earpiece is
+  never chosen automatically (this is an assistant, not a phone call). Bluetooth headphones that Android does not
+  offer as a communication device (A2DP only) are listed for a manual pick as "<name>, phone mic"; the platform's
+  default output plays and the phone's microphone listens.
+- **Manual pick** holds for the rest of the call. Choosing "Choose automatically" returns to the rules. A pick that
+  disappears returns to the rules.
+- **Headset arrives**: the call moves to it and says "Now using <device>." **Headset leaves**: the call moves to the
+  speaker and says "Headset disconnected. Now on the speaker." Neither ends the call.
+- **A switch Android refuses or never completes** (2 s, 4 s for Bluetooth) reverts to the previous route, reports
+  "That didn't connect. Audio stays on <route>." and is not retried until the device list changes.
+- **Nearby devices**: Android lists Bluetooth devices only to apps holding `BLUETOOTH_CONNECT`. It is asked for at
+  first need, from the route picker, with a plain explanation; declining leaves wired, speaker and phone routes
+  working and the picker keeps explaining why a connected headset is not listed.
+- **Capture** (`ContinuousSpeechCapture`): the recorder is built with `setPreferredDevice` for the route's
+  microphone and rebuilt, with the learned room floor discarded, when the route changes. The echo guards
+  (`echoRisk`) apply only on the loudspeaker and earpiece.
+- **UI**: the call screen's Speaker control became a route control (symbol and one word for the current route) that
+  opens the picker (Phone, Speaker, each headset; selected, connecting, unavailable and explained states); the
+  in-chat dock has the same control as a sheet.
+
+Physical acceptance on the S22 covers Bluetooth SCO latency and Samsung's routing quirks, which no emulator or
+unit test models.
 
 ## Realtime delegation
 
