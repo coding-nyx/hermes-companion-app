@@ -338,7 +338,9 @@ exist; updating one by `id` is always allowed.
   on the same screen. It never receives anything; Remove deletes the record and its secret. Only the scheme and
   host are shown, never credentials, path, query or secret.
 - Redirects are never followed. A delivery resolves the name once, within 4 seconds, vets the answers and connects to
-  exactly those addresses (so the name cannot change between the check and the connection). An `http` target that
+  exactly those addresses (so the name cannot change between the check and the connection). Deliveries ignore
+  any system or Wi-Fi proxy: a proxy would resolve the name itself, or tunnel https with `CONNECT`, and the vetted
+  address would not be the one used. An `http` target that
   resolves to a public address, or any target that resolves to a blocked address, is not contacted
   (`webhook_host_not_allowed`); a lookup that times out or fails is `webhook_dns_timeout` or `webhook_dns_failed`.
 

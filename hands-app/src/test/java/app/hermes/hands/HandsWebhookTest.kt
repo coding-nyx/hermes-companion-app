@@ -364,6 +364,68 @@ class HandsWebhookTest {
         assertEquals(expected.size, listed)
     }
 
+    /** Stands in for a Wi-Fi proxy: every connection the default ProxySelector hands out lands here. */
+    private class ProxyTrap : AutoCloseable {
+        val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        val connections = java.util.concurrent.atomic.AtomicInteger()
+        private val previous = java.net.ProxySelector.getDefault()
+        init {
+            Thread { while (!server.isClosed) { runCatching { server.accept().use { connections.incrementAndGet() } } } }.apply { isDaemon = true; start() }
+            java.net.ProxySelector.setDefault(object : java.net.ProxySelector() {
+                override fun select(uri: java.net.URI?) = listOf(java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", server.localPort)))
+                override fun connectFailed(uri: java.net.URI?, sa: java.net.SocketAddress?, ioe: java.io.IOException?) = Unit
+            })
+        }
+        override fun close() { java.net.ProxySelector.setDefault(previous); server.close() }
+    }
+
+    @Test fun anHttpWebhookToAnIpAddressNeverGoesThroughTheSystemProxy() {
+        val target = receiver()
+        ProxyTrap().use { proxy ->
+            try {
+                val engine = engine()
+                set(engine, "http://127.0.0.1:${target.port}/hook"); engine.approveDestination("http://127.0.0.1:${target.port}")
+                val result = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!.getJSONArray("results").getJSONObject(0)
+                assertTrue(result.toString(), result.getBoolean("ok"))
+                assertEquals("the proxy must not see the delivery", 0, proxy.connections.get())
+            } finally { target.server.close() }
+        }
+    }
+
+    @Test fun anHttpWebhookToANameConnectsToTheVettedAddressNotThroughTheProxy() {
+        val target = receiver()
+        ProxyTrap().use { proxy ->
+            try {
+                val engine = engine()
+                engine.resolver = { arrayOf(InetAddress.getByName("127.0.0.1")) }
+                set(engine, "http://hook.localhost:${target.port}/hook"); engine.approveDestination("http://hook.localhost:${target.port}")
+                val result = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!.getJSONArray("results").getJSONObject(0)
+                assertTrue(result.toString(), result.getBoolean("ok"))
+                assertEquals(0, proxy.connections.get())
+                assertTrue(target.request.toString().contains("Host: hook.localhost", ignoreCase = true))
+            } finally { target.server.close() }
+        }
+    }
+
+    @Test fun anHttpsWebhookIsNotTunnelledThroughTheProxyEither() {
+        // A raw listener stands in for the https server. The TLS handshake fails against it, which is fine here: what
+        // matters is where the connection went. Through a proxy it would be a CONNECT to the proxy; direct, it is to the target.
+        val target = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val hello = java.util.concurrent.CountDownLatch(1)
+        Thread { runCatching { target.accept().use { it.getInputStream().read(); hello.countDown() } } }.apply { isDaemon = true; start() }
+        ProxyTrap().use { proxy ->
+            try {
+                val engine = engine()
+                engine.resolver = { arrayOf(InetAddress.getByName("127.0.0.1")) }
+                set(engine, "https://hook.localhost:${target.localPort}/hook"); engine.approveDestination("https://hook.localhost:${target.localPort}")
+                val result = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!.getJSONArray("results").getJSONObject(0)
+                assertFalse(result.toString(), result.getBoolean("ok"))
+                assertTrue("the TLS hello reached the vetted address directly", hello.await(3, TimeUnit.SECONDS))
+                assertEquals("no CONNECT went to the proxy", 0, proxy.connections.get())
+            } finally { target.close() }
+        }
+    }
+
     @Test fun aRedirectIsNeverFollowed() {
         val elsewhere = receiver()
         val target = receiver("302 Found", "Location: http://127.0.0.1:${elsewhere.port}/stolen\r\n")

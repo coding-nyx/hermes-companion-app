@@ -75,7 +75,9 @@ internal class HandsEventEngine(
     internal var dnsTimeoutMs: Long = 4_000
     private val dnsExecutor = Executors.newCachedThreadPool { r -> Thread(r, "hands-webhook-dns").apply { isDaemon = true } }
     private val httpBase: OkHttpClient by lazy {
-        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        // Never through a proxy (for example the Wi-Fi proxy): a proxy would resolve the name itself, or for https tunnel
+        // with CONNECT, and the vetted address would not be the one that is used.
+        OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
             .connectTimeout(5, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).writeTimeout(8, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false).build()
     }
