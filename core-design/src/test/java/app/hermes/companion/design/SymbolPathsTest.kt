@@ -6,7 +6,7 @@ import java.io.File
 
 class SymbolPathsTest {
     @Test fun everySymbolHasParseablePathData() {
-        assertEquals(64, symbolNames.size)
+        assertEquals(67, symbolNames.size)
         symbolNames.forEach { name ->
             val vector = symbolVector(name)
             assertEquals(name, 960f, vector.viewportWidth)
