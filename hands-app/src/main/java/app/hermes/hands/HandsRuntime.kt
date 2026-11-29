@@ -1257,7 +1257,7 @@ class HandsRuntime(
         private val LOCAL_PERMISSION_REQUESTS = mapOf("device.files.enable" to "files",
             "device.notifications.nls.enable" to "notifications", "device.notifications.enable" to "notifications",
             "device.accessibility.enable" to "accessibility")
-        private val LOCAL_PERMISSION_PAGES = mapOf("accessibility" to "accessibility", "notification_listener" to "notifications",
+        internal val LOCAL_PERMISSION_PAGES = mapOf("accessibility" to "accessibility", "notification_listener" to "notifications",
             "dnd_access" to "dnd", "usage_access" to "usage", "write_settings" to "brightness",
             "app_details" to "app_settings", "battery_optimization" to "app_settings")
         private val SCREEN_ACTIONS = setOf(

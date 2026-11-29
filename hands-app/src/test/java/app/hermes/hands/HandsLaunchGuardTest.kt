@@ -110,4 +110,47 @@ class HandsLaunchGuardTest {
         assertFalse(LaunchGuard.isGuardedPackage("com.example.settings"))
         assertTrue(LaunchGuard.isGuardedPackage("COM.ANDROID.SETTINGS"))
     }
+
+    @Test fun deviceAdminDefaultAppAndPermissionGrantActionsAreRefused() {
+        for (action in listOf("android.app.action.ADD_DEVICE_ADMIN", "android.content.pm.action.REQUEST_PERMISSIONS", "android.intent.action.POWER_USAGE_SUMMARY",
+            "android.app.role.action.REQUEST_ROLE", "android.telecom.action.CHANGE_DEFAULT_DIALER", "android.provider.Telephony.ACTION_CHANGE_DEFAULT",
+            "android.settings.MANAGE_DEFAULT_APPS_SETTINGS", "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION", "android.app.action.SET_NEW_PASSWORD",
+            "android.app.action.START_ENCRYPTION", "android.permission.action.REVIEW_PERMISSION_USAGE", "android.intent.action.AUTO_REVOKE_PERMISSIONS",
+            "com.android.permissioncontroller.something")) {
+            assertRefused(launch(JSONObject().put("action", action)), action)
+        }
+    }
+
+    @Test fun theApkMimeTypeIsMatchedWithoutRegardToCaseOrParameters() {
+        for (mime in listOf("Application/Vnd.Android.Package-Archive", "APPLICATION/VND.ANDROID.PACKAGE-ARCHIVE", "application/vnd.android.package-archive; charset=binary", " application/vnd.android.package-archive ")) {
+            assertRefused(open("content://downloads/x") { put("mime_type", mime) }, "open_uri with $mime")
+            assertRefused(launch(JSONObject().put("action", "android.intent.action.VIEW").put("data_uri", "content://downloads/x").put("mime_type", mime)), "intent.launch with $mime")
+        }
+    }
+
+    @Test fun aContentOrFileAddressEndingInApkIsAnInstallEvenWithoutAMimeType() {
+        for (uri in listOf("content://downloads/my_downloads/app.apk", "content://media/external/file/1/Hands.APK", "file:///sdcard/Download/x.apk",
+            "file:///sdcard/Download/x.ApK", "content://x/y.xapk", "content://x/y.apks", "content://com.example.provider/files/update.apk")) {
+            assertRefused(open(uri), "open_uri $uri")
+            assertRefused(launch(JSONObject().put("action", "android.intent.action.VIEW").put("data_uri", uri)), "intent.launch $uri")
+        }
+        // An ordinary web link that merely mentions .apk is a download in a browser, not an install.
+        resolved = listOf("com.example.browser")
+        assertTrue(open("https://example.com/files/app.apk").getOrThrow()!!.getBoolean("opened"))
+    }
+
+    @Test fun anIntentLinkCannotHideItsRealTargetInASelector() {
+        assertRefused(open("intent:#Intent;action=android.intent.action.VIEW;scheme=https;SEL;component=com.android.settings/.Settings;end"), "selector component in Settings")
+        assertRefused(open("intent:#Intent;action=android.intent.action.VIEW;scheme=https;SEL;action=android.settings.SETTINGS;end"), "selector Settings action")
+        assertRefused(open("intent:#Intent;action=android.intent.action.VIEW;scheme=https;SEL;package=com.android.packageinstaller;end"), "selector package")
+        // And a link inside a link is judged too (here one that cannot be read as an intent at all).
+        assertRefused(open("intent://inner#Intent;scheme=intent;end"), "nested intent: link")
+    }
+
+    @Test fun settingsOpenCanOnlyReachPagesThatAreNotPermissionOrAccessScreens() {
+        // device.settings.open is the Settings hand-off. Hands answers the permission-related pages itself (it opens its own
+        // Access screen), so what reaches Android Settings is exactly this fixed list of ordinary pages.
+        val reachSettings = app.hermes.companion.device.IntentToolbox.SETTINGS_PAGES.keys - HandsRuntime.LOCAL_PERMISSION_PAGES.keys
+        assertEquals(setOf("wifi", "bluetooth", "airplane", "location", "date", "sound", "display"), reachSettings)
+    }
 }
