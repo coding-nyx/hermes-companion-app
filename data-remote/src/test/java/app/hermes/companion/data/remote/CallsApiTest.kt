@@ -109,7 +109,7 @@ class CallsApiTest {
             ),
         )
         host.enqueue(MockResponse().setBody("""{"ok":true,"known_agents":[{"profile":"writer","agent":"Writer","attempts":2}],
-            "known_schedules":[{"id":"nightly","profile":"coder","attempts":1}],"paused":[{"profile":"coder","until_ms":9}],"host_enabled":false}"""))
+            "known_schedules":[{"id":"nightly","profile":"coder","attempts":1,"name":"Nightly report\u202e"}],"paused":[{"profile":"coder","until_ms":9}],"host_enabled":false}"""))
         val view = api.syncPolicy(origin, policy, dndActive = true, utcOffsetMinutes = 330)
         val request = host.takeRequest()
         assertEquals("/companion/calls/policy", request.path)
@@ -127,6 +127,7 @@ class CallsApiTest {
         assertFalse(body.toString().contains("secret-agent"))
         assertEquals(listOf("writer"), view.knownAgents.map { it.profile })
         assertEquals("nightly", view.knownSchedules.single().id)
+        assertEquals("Nightly report", view.knownSchedules.single().name)
         assertEquals(9L, view.pausedAgents["coder"])
         assertFalse(view.hostEnabled)
     }

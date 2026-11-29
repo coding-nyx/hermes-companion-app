@@ -616,6 +616,9 @@ class CallService:
                 if trigger == "schedule":
                     sched = dev["known_schedules"].setdefault(schedule_id, {"profile": profile, "attempts": 0})
                     sched.update(profile=profile, last_attempt_ms=now_ms)
+                    name = clean_text(body.get("schedule_name"), 60)
+                    if name:
+                        sched["name"] = name
                     sched["attempts"] = int(sched.get("attempts") or 0) + 1
                 self._cap_known(dev)
 

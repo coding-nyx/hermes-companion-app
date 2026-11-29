@@ -117,6 +117,14 @@ class GuardTests(ServiceBase):
         self.assertEqual(inv["schedule_id"], "daily-brief")
         self.assertIn("nightly-report", [r["id"] for r in self.svc.get_policy("dev_a")["known_schedules"]])
 
+    def test_a_schedules_readable_name_reaches_the_phone_as_plain_text(self):
+        self.assertBlocked("schedule_not_allowed", trigger="schedule", schedule_id="nightly-report", schedule_name="Nightly\u202e report\n")
+        row = [r for r in self.svc.get_policy("dev_a")["known_schedules"] if r["id"] == "nightly-report"][0]
+        self.assertEqual(row["name"], "Nightly report")
+        self.assertBlocked("schedule_not_allowed", trigger="schedule", schedule_id="nameless")
+        row = [r for r in self.svc.get_policy("dev_a")["known_schedules"] if r["id"] == "nameless"][0]
+        self.assertNotIn("name", row)
+
     def test_schedule_without_identity_is_refused(self):
         self.assertBlocked("untrusted_trigger", trigger="schedule", schedule_id="")
 
@@ -1073,6 +1081,12 @@ class ToolTests(RelayCallsBase):
             agent_wake._inflight.discard("coder")
         self.assertEqual(out["error"]["code"], "untrusted_trigger")
         self.assertEqual(self.svc.data["invitations"], {})
+
+    def test_a_scheduled_runs_job_name_is_passed_on_when_the_runtime_has_one(self):
+        with patch.dict(os.environ, {"HERMES_CRON_JOB_NAME": "Daily brief"}):
+            self.call_me(session_id="cron_nightly-report_20261129_080000")
+        row = [r for r in self.svc.get_policy(self.a_id)["known_schedules"] if r["id"] == "nightly-report"][0]
+        self.assertEqual(row["name"], "Daily brief")
 
     def test_allowed_schedule_may_call(self):
         out = self.call_me(session_id="cron_daily-brief_20261129_080000")

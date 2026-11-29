@@ -76,7 +76,7 @@ internal fun ColumnScope.IncomingCallsContent(ui: IncomingCallsSettingsUi, host:
         ui.hosts.filter { it.schedules.isNotEmpty() }.forEach { row ->
             GroupedSection(if (ui.hosts.size > 1) "Schedules on ${row.name}" else "Schedules that may call you") {
                 row.schedules.forEach { schedule ->
-                    PreferenceToggle(schedule.id, schedule.on, { host.setSchedule(schedule.origin, schedule.id, !schedule.on) },
+                    PreferenceToggle(schedule.name, schedule.on, { host.setSchedule(schedule.origin, schedule.id, !schedule.on) },
                         summary = "This scheduled task may ring you.", modifier = Modifier.testTag("calls.schedule.${schedule.id}"))
                 }
             }

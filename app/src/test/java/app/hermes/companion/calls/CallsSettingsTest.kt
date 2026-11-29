@@ -122,6 +122,7 @@ class CallsSettingsTest {
         assertEquals("Writer", writer.name)
         assertFalse("a newly seen agent is never allowed until the user says so", writer.on)
         assertFalse(row.schedules.single { it.id == "nightly" }.on)
+        assertEquals("Nightly", row.schedules.single { it.id == "nightly" }.name)
         assertFalse(store.policy().consentFor(origin).agents.contains("writer"))
     }
 
@@ -201,6 +202,13 @@ class CallsSettingsTest {
         settings.setPushServer("")
         assertEquals("", store.pushServer)
         assertTrue(settings.ui.value.pushStatus.startsWith("Optional"))
+    }
+
+    @Test fun aScheduleWithoutAHostNameIsShownReadablyNeverAsARawJobId() {
+        assertEquals("Daily brief", scheduleTitle("daily-brief"))
+        assertEquals("Nightly report job", scheduleTitle("nightly_report__job"))
+        assertEquals("Abc123", scheduleTitle("abc123"))
+        assertEquals("x", scheduleTitle("x").lowercase())
     }
 
     @Test fun fullScreenAccessIsReportedForTheLockScreen() {

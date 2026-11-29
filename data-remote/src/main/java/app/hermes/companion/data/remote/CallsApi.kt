@@ -31,7 +31,7 @@ data class HostCallView(
 )
 
 data class KnownAgent(val profile: String, val agent: String, val attempts: Int)
-data class KnownSchedule(val id: String, val profile: String, val attempts: Int)
+data class KnownSchedule(val id: String, val profile: String, val attempts: Int, val name: String = "")
 
 /** Incoming-call routes of the host relay (docs/protocol/calls.md). Every call is device-authenticated by [DashboardClient]. */
 class CallsApi(private val client: DashboardClient, private val clock: () -> Long = System::currentTimeMillis) {
@@ -115,7 +115,7 @@ class CallsApi(private val client: DashboardClient, private val clock: () -> Lon
             },
             knownSchedules = (obj["known_schedules"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { row ->
                 val id = row.str("id").ifBlank { return@mapNotNull null }
-                KnownSchedule(id, row.str("profile"), row.long("attempts").toInt())
+                KnownSchedule(id, row.str("profile"), row.long("attempts").toInt(), CallGuard.clean(row.str("name"), 60))
             },
             pausedAgents = (obj["paused"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { row ->
                 row.str("profile").ifBlank { null }?.let { it to row.long("until_ms") }

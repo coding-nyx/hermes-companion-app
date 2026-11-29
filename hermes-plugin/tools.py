@@ -501,6 +501,10 @@ def make_call_handlers():
             }
             if schedule_id:
                 body["schedule_id"] = schedule_id
+                # Best effort: a readable name for the phone's switch, when the runtime exposes one. Display text only.
+                label = os.environ.get("HERMES_CRON_JOB_NAME", "").strip()
+                if label:
+                    body["schedule_name"] = label
             if args.get("expires_in") is not None:
                 body["expires_in"] = args["expires_in"]
             if args.get("device"):

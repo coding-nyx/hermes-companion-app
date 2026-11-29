@@ -60,7 +60,7 @@ class IncomingCallsRenderTest {
     private val populated = IncomingCallsSettingsUi(
         enabled = true, fullScreen = FullScreenAccess.NEEDS_PERMISSION, canTest = true,
         hosts = listOf(CallHostRow("o", "Lab", listOf(CallAgentRow("o", "coder", "Coder", true), CallAgentRow("o", "ops", "Ops", false)),
-            listOf(CallScheduleRow("o", "daily", false)))),
+            listOf(CallScheduleRow("o", "daily", false, "Daily brief")))),
         history = listOf(CallHistoryRow("coder", "Deploy", "Answered", 1_795_953_600_000L)),
     )
 
@@ -147,6 +147,12 @@ class IncomingCallsRenderTest {
         rule.onNodeWithTag("calls.fullscreen").performScrollTo().performClick()
         rule.onNodeWithTag("calls.history.clear").performScrollTo().performClick()
         assertEquals(listOf("agent:ops:true", "agent:coder:false", "schedule:daily:true", "quiet:false:22:00-08:00", "test", "fullscreen", "clear"), host.log)
+    }
+
+    @Test fun aScheduleRowShowsItsNameNotItsJobId() {
+        page(Recording(populated))
+        rule.onNodeWithTag("calls.schedule.daily").assertTextContains("Daily brief", substring = true)
+        rule.onNodeWithText("daily").assertDoesNotExist()
     }
 
     @Test fun theNtfyServerIsAFieldWithItsStatusAndNoServerByDefault() {

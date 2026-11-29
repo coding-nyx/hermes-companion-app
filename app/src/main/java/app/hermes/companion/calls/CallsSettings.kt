@@ -20,7 +20,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CallAgentRow(val origin: String, val profile: String, val name: String, val on: Boolean, val pausedUntilMs: Long = 0L)
-data class CallScheduleRow(val origin: String, val id: String, val on: Boolean)
+data class CallScheduleRow(val origin: String, val id: String, val on: Boolean, val name: String = scheduleTitle(id))
+
+/** A job id made readable when the host gave no name: "daily-brief" becomes "Daily brief". */
+fun scheduleTitle(id: String): String = id.replace(Regex("[-_]+"), " ").trim().replaceFirstChar { it.titlecase() }.ifBlank { id }
 data class CallHostRow(val origin: String, val name: String, val agents: List<CallAgentRow>, val schedules: List<CallScheduleRow>, val hostOff: Boolean = false)
 data class CallHistoryRow(val agent: String, val reason: String, val outcome: String, val atMs: Long)
 
@@ -113,7 +116,9 @@ class AppCallsSettings(
                     CallAgentRow(origin, profile, known[profile] ?: profile, profile in consent.agents,
                         CallGuard.pausedUntil(history, origin, profile, consent.pauseClearedAtMs[profile] ?: 0L).takeIf { it > now } ?: 0L)
                 },
-                schedules = (consent.schedules + view?.knownSchedules.orEmpty().map { it.id }).sorted().map { CallScheduleRow(origin, it, it in consent.schedules) },
+                schedules = (consent.schedules + view?.knownSchedules.orEmpty().map { it.id }).sorted().map { id ->
+                    CallScheduleRow(origin, id, id in consent.schedules, view?.knownSchedules.orEmpty().firstOrNull { it.id == id }?.name?.takeIf { it.isNotBlank() } ?: scheduleTitle(id))
+                },
                 hostOff = view?.hostEnabled == false,
             )
         }
