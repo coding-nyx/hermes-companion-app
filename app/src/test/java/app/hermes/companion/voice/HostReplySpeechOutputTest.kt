@@ -13,43 +13,105 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HostReplySpeechOutputTest {
-    @Test fun host403UsesTheFinalReplyOnceAndTriesTheHostAgainOnTheNextTurn() = runTest {
+    @Test fun aHostFailureMovesTheReplyToThePhoneVoiceAndKeepsItThereForTheRestOfTheCall() = runTest {
         val f = Fixture(this)
-        f.output.feedToken("Draft")
-        f.output.reconcileFinal("Finished reply.")
+        f.output.feedToken("Draft. More")
+        f.output.reconcileFinal("Draft. More text.")
         f.output.finishFeed()
         runCurrent()
-        assertEquals(listOf("Finished reply."), f.hostTexts)
-        assertEquals(listOf("Finished reply."), f.local.single().texts)
+        assertEquals(listOf("Draft. More text."), f.hostTexts)
+        assertEquals(listOf("Draft. More text. "), f.local.single().texts)
         assertEquals(1, f.local.single().finishes)
         f.local.single().events.onStart()
+        runCurrent()
+        assertEquals("the notice carries what the phone voice was handed", listOf("Draft. More text. "), f.notices)
         f.local.single().events.onCompleted()
         runCurrent()
-        assertEquals(listOf("Finished reply."), f.notices)
         assertEquals(1, f.completed)
         assertTrue(f.errors.isEmpty())
+        assertEquals(listOf("Hermes speech request failed (HTTP 403)"), f.hostProblems)
 
         f.reject = false
-        f.output.feedToken("New turn.")
+        f.output.feedToken("Next turn.")
         f.output.finishFeed()
         runCurrent()
-        assertEquals(listOf("Finished reply.", "New turn."), f.hostTexts)
-        assertEquals(1, f.local.size)
-        assertEquals(2, f.completed)
+        assertEquals("the host is not asked again during this call", listOf("Draft. More text."), f.hostTexts)
+        assertEquals(2, f.local.size)
+        assertEquals(listOf("Next turn. "), f.local[1].texts)
     }
 
-    @Test fun earlyStreamFailureWaitsForFinalAndStoppingInvalidatesOldCallbacks() = runTest {
+    @Test fun aStreamingHostFailureIsNoticedOnTheFirstSentenceAndLaterSentencesFollowAsTheyArrive() = runTest {
         val f = Fixture(this, events = listOf(SpeechStreamEvent.Ready,
             SpeechStreamEvent.Failed(DashboardException("speech_stream_403", "private provider detail"))))
-        f.output.feedToken("Draft.")
+        f.output.feedToken("One. ")
         runCurrent()
-        assertTrue(f.local.isEmpty())
-        f.output.feedToken(" More text.")
-        f.output.reconcileFinal("Final answer.")
+        assertEquals("the phone voice has the first sentence before the reply is done", listOf("One. "), f.local.single().texts)
+        f.local.single().events.onStart()
+        runCurrent()
+        f.output.feedToken("Two. Three")
+        runCurrent()
+        assertEquals(listOf("One. ", "Two. "), f.local.single().texts)
+        assertEquals(listOf("Two."), f.more)
+        f.output.stop()
+    }
+
+    @Test fun aNewCallTriesTheHostAgain() = runTest {
+        val f = Fixture(this)
+        f.output.feedToken("First call.")
         f.output.finishFeed()
         runCurrent()
+        assertEquals(1, f.local.size)
+        f.output.shutdown()
+        val next = Fixture(this)
+        next.reject = false
+        next.output.feedToken("New call.")
+        next.output.finishFeed()
+        runCurrent()
+        assertEquals(listOf("New call."), next.hostTexts)
+        assertTrue(next.local.isEmpty())
+    }
+
+    @Test fun aPhoneWithNoVoiceLetsTheNextReplyTryTheHostAgain() = runTest {
+        val f = Fixture(this)
+        f.output.feedToken("Read this.")
+        f.output.finishFeed()
+        runCurrent()
+        f.local.single().events.onError("offline pack not installed")
+        runCurrent()
+        assertEquals(listOf(NO_VOICE_PROBLEM), f.errors)
+        f.reject = false
+        f.output.feedToken("Second.")
+        f.output.finishFeed()
+        runCurrent()
+        assertEquals(listOf("Read this.", "Second."), f.hostTexts)
+        assertEquals(1, f.local.size)
+    }
+
+    @Test fun intermittentHostFailuresDoNotFlipBackAndForthWithinACall() = runTest {
+        val f = Fixture(this)
+        f.output.feedToken("A.")
+        f.output.finishFeed()
+        runCurrent()
+        f.reject = false // the host recovers, the call stays on the phone voice
+        f.output.stop()
+        f.output.feedToken("B.")
+        f.output.finishFeed()
+        runCurrent()
+        f.output.stop()
+        f.output.feedToken("C.")
+        f.output.finishFeed()
+        runCurrent()
+        assertEquals(listOf("A."), f.hostTexts)
+        assertEquals(3, f.local.size)
+    }
+
+    @Test fun earlyStreamFailureSwitchesWithoutWaitingAndStoppingInvalidatesOldCallbacks() = runTest {
+        val f = Fixture(this, events = listOf(SpeechStreamEvent.Ready,
+            SpeechStreamEvent.Failed(DashboardException("speech_stream_403", "private provider detail"))))
+        f.output.feedToken("Draft. More text")
+        runCurrent()
         val local = f.local.single()
-        assertEquals(listOf("Final answer."), local.texts)
+        assertEquals(listOf("Draft. "), local.texts)
         f.output.stop()
         local.events.onStart()
         local.events.onCompleted()
@@ -67,7 +129,7 @@ class HostReplySpeechOutputTest {
         f.output.finishFeed()
         runCurrent()
         assertEquals(listOf("Whole reply."), f.hostTexts)
-        assertEquals(listOf("Whole reply."), f.local.single().texts)
+        assertEquals(listOf("Whole reply. "), f.local.single().texts)
         f.output.shutdown()
     }
 
@@ -93,7 +155,7 @@ class HostReplySpeechOutputTest {
         assertEquals(1, f.errors.size)
     }
 
-    @Test fun anAbsentOfflineVoiceReportsTheHostStatusWithoutRawProviderDetails() = runTest {
+    @Test fun anAbsentOfflineVoiceReportsPlainWordsWithoutRawProviderDetails() = runTest {
         val f = Fixture(this)
         f.output.feedToken("Read this.")
         f.output.finishFeed()
@@ -102,9 +164,23 @@ class HostReplySpeechOutputTest {
         local.events.onError("offline pack not installed")
         local.events.onCompleted() // Some TTS engines also signal that their queue drained.
         runCurrent()
-        assertEquals(listOf("Hermes speech request failed (HTTP 403). Android voice is unavailable"), f.errors)
+        assertEquals(listOf(NO_VOICE_PROBLEM), f.errors)
+        assertFalse(f.errors.single().contains("HTTP"))
         assertEquals(0, f.completed)
         assertTrue(local.closed)
+    }
+
+    @Test fun aReplyWithNothingToSayCompletesWithoutWakingEitherVoice() = runTest {
+        val f = Fixture(this)
+        f.output.feedToken("```kotlin\nx()\n```")
+        f.output.finishFeed()
+        runCurrent()
+        f.output.stop()
+        val g = Fixture(this)
+        g.output.feedToken("   ")
+        g.output.finishFeed()
+        runCurrent()
+        assertTrue(g.errors.isEmpty())
     }
 
     private class Fixture(test: TestScope, events: List<SpeechStreamEvent>? = null) {
@@ -114,6 +190,8 @@ class HostReplySpeechOutputTest {
         val hostTexts = mutableListOf<String>()
         val local = mutableListOf<Local>()
         val notices = mutableListOf<String>()
+        val more = mutableListOf<String>()
+        val hostProblems = mutableListOf<String>()
         val errors = mutableListOf<String>()
         var completed = 0
         private val transport = object : StreamingSpeechTransport {
@@ -151,6 +229,8 @@ class HostReplySpeechOutputTest {
             offline = { Local(it).also(local::add) },
             callbacks = SpeechCallbacks({}, { completed++ }, errors::add),
             onOfflineStart = notices::add,
+            onOfflineText = more::add,
+            onHostProblem = hostProblems::add,
         )
     }
 

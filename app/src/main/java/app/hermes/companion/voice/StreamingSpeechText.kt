@@ -26,6 +26,8 @@ internal class StreamingSpeechText {
         return Batch(clean(raw.substring(sent, end)), end)
     }
     fun commit(batch: Batch) { sent = batch.end }
+    /** Another voice takes over the whole reply, so text already handed to the failed one is spoken again from the start. */
+    fun rewind() { sent = 0 }
     fun allText(): String = clean(raw.toString())
     fun clear() { raw.clear(); sent = 0 }
 

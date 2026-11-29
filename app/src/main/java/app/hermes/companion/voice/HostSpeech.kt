@@ -173,15 +173,18 @@ class HostSpeechOutput(
     }
     override fun shutdown() { closed = true; stop() }
 
-    internal fun chunks(value: String): List<String> {
-        val result = mutableListOf<String>()
-        var remaining = value.trim()
-        while (remaining.isNotEmpty()) {
-            val end = if (remaining.length <= 1_000) remaining.length else
-                remaining.lastIndexOf(' ', 1_000).takeIf { it > 0 } ?: 1_000
-            result += remaining.substring(0, end)
-            remaining = remaining.substring(end).trimStart()
-        }
-        return result
+    internal fun chunks(value: String): List<String> = speechChunks(value)
+}
+
+/** Word-boundary pieces no longer than the provider's text limit. */
+internal fun speechChunks(value: String): List<String> {
+    val result = mutableListOf<String>()
+    var remaining = value.trim()
+    while (remaining.isNotEmpty()) {
+        val end = if (remaining.length <= 1_000) remaining.length else
+            remaining.lastIndexOf(' ', 1_000).takeIf { it > 0 } ?: 1_000
+        result += remaining.substring(0, end)
+        remaining = remaining.substring(end).trimStart()
     }
+    return result
 }

@@ -267,6 +267,8 @@ class VoiceSessionController(
                 recentSpeech.clear(); remember(text)
                 update { it.copy(voiceTurnNotice = OFFLINE_REPLY_NOTICE) }
             },
+            onOfflineText = { text -> remember(text) },
+            onHostProblem = { problem -> android.util.Log.w("VoiceCall", "Host voice unavailable, using phone voice: $problem") },
         )
         // Slow transcription drops the oldest waiting utterance rather than ending the call.
         val utterances = Channel<Utterance>(2, BufferOverflow.DROP_OLDEST, onUndeliveredElement = { it.wav.fill(0); if (!hearing) output?.duck(false) })

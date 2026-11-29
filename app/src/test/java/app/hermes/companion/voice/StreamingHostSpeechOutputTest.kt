@@ -58,15 +58,29 @@ class StreamingHostSpeechOutputTest {
         } finally { f.close() }
     }
 
-    @Test fun explicitFallbackWaitsForFinalTextAndSendsOneWholeFileRequest() = runTest {
+    @Test fun explicitFallbackSpeaksFromTheStartASentenceAtATimeWithoutWaitingForTheWholeReply() = runTest {
         val f = Fixture(this)
         try {
             f.output.feedToken("First sentence. provisional"); runCurrent()
             f.emit(SpeechStreamEvent.Fallback)
-            assertTrue(f.transport.synthesized.isEmpty())
+            assertEquals("the first sentence is the probe and goes out at once", listOf("First sentence."), f.transport.synthesized)
+            assertEquals(0, f.completed)
             f.output.reconcileFinal("First sentence. final."); f.output.finishFeed(); runCurrent()
-            assertEquals(listOf("First sentence. final."), f.transport.synthesized)
-            assertEquals(1, f.completed); assertEquals(1, f.fallback.plays)
+            assertEquals(listOf("First sentence.", "final."), f.transport.synthesized)
+            assertEquals(1, f.completed); assertEquals(2, f.fallback.plays)
+        } finally { f.close() }
+    }
+
+    @Test fun aFallbackProbeThatFailsHandsTheReplyBackBeforeAnyAudioWithoutWaitingForTheRest() = runTest {
+        val f = Fixture(this)
+        try {
+            f.transport.failSynthesis = true
+            f.output.feedToken("First sentence. still arriving"); runCurrent()
+            f.emit(SpeechStreamEvent.Fallback)
+            runCurrent()
+            assertEquals(listOf("First sentence."), f.transport.synthesized)
+            assertEquals("host unavailable is reported while the reply is still streaming", 1, f.unavailable.size)
+            assertEquals(0, f.fallback.plays)
         } finally { f.close() }
     }
 
@@ -126,7 +140,7 @@ class StreamingHostSpeechOutputTest {
         text.append("```kotlin\nsecret.code()\n")
         assertNull(text.next(false))
         text.append("``` Done. ")
-        assertEquals("code snippet  Done.", text.next(false)!!.text.trim())
+        assertEquals("code snippet. Done.", text.next(false)!!.text.trim())
     }
 
     @Test fun stoppingDuringDrainNeverCompletesOrStartsAnotherTurn() = runTest {
@@ -179,8 +193,9 @@ class StreamingHostSpeechOutputTest {
         val fallback = Player()
         var started = 0; var completed = 0
         val errors = mutableListOf<String>()
+        val unavailable = mutableListOf<String>()
         val output = StreamingHostSpeechOutput(test, transport, pcm, fallback,
-            SpeechCallbacks({ started++ }, { completed++ }, errors::add), StandardTestDispatcher(test.testScheduler),
+            SpeechCallbacks({ started++ }, { completed++ }, errors::add, { unavailable += it; errors += it }), StandardTestDispatcher(test.testScheduler),
             finishIdleTimeoutMs = 1_000, firstAudioTimeoutMs = 2_000)
         fun emit(event: SpeechStreamEvent) { stream.inbox.trySend(event); if (event == SpeechStreamEvent.End ||
             event == SpeechStreamEvent.Fallback || event == SpeechStreamEvent.Unsupported || event is SpeechStreamEvent.Failed) stream.inbox.close()
@@ -198,10 +213,13 @@ class StreamingHostSpeechOutputTest {
     private class Transport(val stream: Stream) : StreamingSpeechTransport {
         var opens = 0
         val synthesized = mutableListOf<String>()
+        var failSynthesis = false
         override suspend fun openSpeechStream(): NativeSpeechStream { opens++; return stream }
         override suspend fun transcribe(wav: ByteArray): String = error("No capture")
         override suspend fun synthesize(text: String): SynthesizedSpeech {
-            synthesized += text; return SynthesizedSpeech(byteArrayOf(1, 2), "audio/wav", "same-host-provider")
+            synthesized += text
+            if (failSynthesis) throw DashboardException("http_403", "private provider detail")
+            return SynthesizedSpeech(byteArrayOf(1, 2), "audio/wav", "same-host-provider")
         }
     }
     private class Pcm : PcmSpeechPlayer {
