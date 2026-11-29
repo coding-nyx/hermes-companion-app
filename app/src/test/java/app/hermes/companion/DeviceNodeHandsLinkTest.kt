@@ -291,6 +291,16 @@ class DeviceNodeHandsLinkTest {
         assertEquals(HandsLinkCopy.DISCONNECT_LEFT_ACCESS, text)
     }
 
+    @Test fun `disconnect tells the person Hands refused the request and keeps the connection`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(403)
+                .setBody("""{"ok":false,"error":{"code":"forbidden","message":"x"}}""")
+        }
+        val text = disconnectNotice {}
+        assertEquals(HandsLinkCopy.DISCONNECT_REFUSED, text)
+        assertFalse(snakeCase.containsMatchIn(text))
+    }
+
     @Test fun `disconnect refuses, with its own copy, while control is still on`() = runTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500).setBody("oops")

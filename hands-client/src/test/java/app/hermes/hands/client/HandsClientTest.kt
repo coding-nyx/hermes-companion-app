@@ -288,17 +288,34 @@ class HandsClientTest {
     @Test fun aForbiddenAnswerIsNotTakenAsTheCredentialHavingBeenRemoved() = runTest {
         // Hands also answers 403 for a browser Origin, a chunked body or a wrong Host: the token may still be valid.
         server.enqueue(forbidden())
-        assertEquals(HandsClient.DisconnectOutcome.BLOCKED, client.disconnectCompletely())
+        assertEquals(HandsClient.DisconnectOutcome.REFUSED, client.disconnectCompletely())
         assertNotNull("Companion keeps its copy", store.load()); assertTrue(client.state.value.configured)
         server.enqueue(ok("""{"armed":false}""")); server.enqueue(forbidden())
-        assertEquals(HandsClient.DisconnectOutcome.BLOCKED, client.disconnectCompletely())
+        assertEquals(HandsClient.DisconnectOutcome.REFUSED, client.disconnectCompletely())
         assertNotNull(store.load())
     }
 
-    @Test fun aForbiddenAnswerToTheRevokeIsTheWarningNotASuccess() = runTest {
+    @Test fun theHttpStatusTravelsInTheReplyNotInSharedState() = runTest {
+        server.enqueue(ok("{}"))
+        assertEquals(200, client.command("device.snapshot", "{}", "controller").httpStatus)
+        server.enqueue(MockResponse().setBody("""{"ok":false,"error":{"code":"stale_ref","message":"x"}}"""))
+        val refused = client.command("device.snapshot", "{}", "controller")
+        assertEquals("stale_ref", refused.errorCode); assertEquals(200, refused.httpStatus)
+        server.enqueue(forbidden())
+        assertEquals(403, client.command("device.snapshot", "{}", "controller").httpStatus)
+        server.enqueue(unauthorized())
+        assertEquals(401, client.command("device.snapshot", "{}", "controller").httpStatus)
+        assertEquals("no answer, no status", 0, HandsReply(false, errorCode = "hands_unavailable").httpStatus)
+    }
+
+    @Test fun aForbiddenAnswerToTheRevokeKeepsCompanionsCopyAndDoesNotPretendItWorked() = runTest {
         server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":false}""")); server.enqueue(forbidden())
-        assertEquals(HandsClient.DisconnectOutcome.NOT_REACHED, client.disconnectCompletely())
-        assertFalse("a valid token may remain in Hands, so this is not 'already removed'", client.lastDisconnectRevokedAccess)
+        assertEquals(HandsClient.DisconnectOutcome.REFUSED, client.disconnectCompletely())
+        assertNotNull("the copy is kept so the person can try again", store.load()); assertTrue(client.state.value.configured)
+        // And a retry that Hands accepts completes it.
+        server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"revoked":true}"""))
+        assertEquals(HandsClient.DisconnectOutcome.REVOKED, client.disconnectCompletely())
+        assertNull(store.load())
     }
 
     @Test fun disconnectStaysBlockedWhileControlIsStillOnOrHandsAnswersBadly() = runTest {

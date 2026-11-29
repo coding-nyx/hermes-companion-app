@@ -51,9 +51,10 @@ while control is paused for private entry or pairing, and needs no lease). Hands
 client's credential, stops anything it held, and drops its event subscriptions. The next request with
 that token is refused with `unauthorized`. The token is removed first, then whatever the client held is stopped,
 so a failure while stopping never leaves the token valid. Hermes Companion calls this when you tap Disconnect, after
-stopping control and releasing its holders. If Hands answers **401** at any step (only 401: a 403 is Hands refusing a browser
-Origin, chunked body or wrong Host, and the token may still be valid, so Disconnect then stops and changes nothing), the credential was already gone and
-Disconnect succeeds with a note saying so; if Hands cannot be reached (or is too old to know the command), Companion
+stopping control and releasing its holders. If Hands answers **401** at any step (only 401), the credential was already gone and
+Disconnect succeeds with a note saying so; if Hands answers **403** at any step (it refuses a browser Origin, a chunked
+body or a wrong Host that way, so the token may still be valid), Disconnect stops, keeps Companion's copy and says Hands
+did not accept the request, so it can be tried again (control that was already stopped stays stopped); if Hands cannot be reached (or is too old to know the command), Companion
 still forgets its own copy and warns that the credential may remain under Approved agents in Hands. If control is
 still on, Disconnect changes nothing and says to stop it in Hands first. `device.client.revoke_self` is not listed in
 `capabilities`.
@@ -395,7 +396,7 @@ checked in addition.
 | `device.packages.manage` | The `package` argument |
 | `device.open_app` | The `package` argument |
 | `device.apps.uninstall` | The `package` argument, on both the installer-screen and the silent (Shizuku) path |
-| `device.apps.install` | A store `package` by name; an APK by the package name inside it. Through the installer screen Hands copies the APK to a private file, reads the name from the copy and installs the copy, so the file cannot change between the check and the install; a name that cannot be read is refused (`apk_unreadable`). Through Shizuku, Hands first asks the service to prove it enforces the list (`guard_unavailable` if it does not), checks the name when it can read the file, and sends the list; the service then copies the APK (or its `url` download) to its own file, reads the name as the shell user, refuses a listed package (`protected_package`, `apk_unreadable`) and refuses outright when no list arrives (`guard_required`) |
+| `device.apps.install` | A store `package` by name; an APK by the package name inside it. Through the installer screen Hands copies the APK to its own private file (one per install), reads the name from the copy and installs the copy, so the file cannot change between the check and the install; a name that cannot be read is refused (`apk_unreadable`). The copy stays until it is an hour old, because the system installer reads it only after the person taps Install, which Hands cannot see; a refused or abandoned install removes its copy at once, and a later install never removes another install's copy. Through Shizuku, Hands first asks the service to prove it enforces the list (`guard_unavailable` if it does not), checks the name when it can read the file, and sends the list; the service then copies the APK (or its `url` download) to its own file, reads the name as the shell user, refuses a listed package (`protected_package`, `apk_unreadable`) and refuses outright when no list arrives (`guard_required`) |
 
 For `open_uri` and `intent.launch` the check does not depend on naming a package. It also refuses the
 `android.settings.*` actions, device-admin, role/default-app, permission-grant and permission-review actions,

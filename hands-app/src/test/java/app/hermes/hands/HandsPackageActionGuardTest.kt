@@ -46,5 +46,8 @@ class HandsPackageActionGuardTest {
         val json = JSONArray(LaunchGuard.denyRules(owner, self))
         assertEquals(LaunchGuard.denyRules(owner, self).toSet(), PackageDenyRules.fromJson(json)!!.toSet())
         assertNull(PackageDenyRules.fromJson(null))
+        assertNull("an empty list is a missing list: the service must refuse, not act unprotected", PackageDenyRules.fromJson(JSONArray()))
+        assertNull(PackageDenyRules.fromJson(JSONArray().put("").put("  ")))
+        assertNotNull(PackageDenyRules.fromJson(JSONArray().put("app.hermes.hands")))
     }
 }

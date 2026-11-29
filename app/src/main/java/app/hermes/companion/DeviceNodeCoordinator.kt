@@ -193,6 +193,7 @@ class DeviceNodeCoordinator(
     fun disconnectExternalHands() { scope.launch {
         val outcome = handsClient.disconnectCompletely()
         if (outcome == HandsClient.DisconnectOutcome.BLOCKED) { _errors.tryEmit(HandsLinkCopy.DISCONNECT_BLOCKED); return@launch }
+        if (outcome == HandsClient.DisconnectOutcome.REFUSED) { _errors.tryEmit(HandsLinkCopy.DISCONNECT_REFUSED); return@launch }
         eventBridge.reset(); notifications.invalidateRoute(); transcripts.invalidateRoute(); refreshLaneRegistrations()
         when (outcome) {
             HandsClient.DisconnectOutcome.ALREADY_REMOVED -> _errors.tryEmit(HandsLinkCopy.DISCONNECT_ALREADY_REMOVED)

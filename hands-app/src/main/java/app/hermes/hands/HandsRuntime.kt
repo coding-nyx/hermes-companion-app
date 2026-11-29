@@ -197,7 +197,7 @@ class HandsRuntime(
 
     fun revokeClient(id: String) {
         // The credential goes first: even if stopping what the client held fails, the token no longer works.
-        try { tokens.revoke(id) } finally { forgetClient(id) }
+        try { tokens.revoke(id) } finally { forgetClientImpl(id) }
     }
 
     /**
@@ -208,16 +208,39 @@ class HandsRuntime(
     private fun forgetClient(id: String) {
         try {
             if (activeClientId == id || lease.holders().any { it.owner.startsWith("$id:") }) {
-                try { disarmControl() }
+                try { stopControlForRemovedClient() }
                 catch (failure: Exception) {
-                    android.util.Log.w("HandsRuntime", "Stopping control for a removed client failed; revoking its lease directly", failure)
-                    synchronized(holderClassification) { lease.revoke(); directOnlyHolders.clear() }
+                    android.util.Log.w("HandsRuntime", "Stopping control for a removed client failed; stopping it directly", failure)
+                    emergencyStop()
                 }
             }
         } finally {
             try { notifications.onClientRevoked(id) } catch (failure: Exception) { android.util.Log.w("HandsRuntime", "Could not end a removed client's notification sharing", failure) }
             try { eventEngine.onClientRevoked(id) } catch (failure: Exception) { android.util.Log.w("HandsRuntime", "Could not end a removed client's event subscriptions", failure) }
         }
+    }
+
+    /** Replaceable in tests: ends everything a removed client held. */
+    internal var forgetClientImpl: (String) -> Unit = ::forgetClient
+    /** Replaceable in tests: the normal way control is stopped for a removed client. */
+    internal var stopControlForRemovedClient: () -> Unit = ::disarmControl
+
+    /**
+     * Last resort when [disarmControl] itself fails: every step is tried on its own, so one failure cannot leave the lease,
+     * the agent screen or the privileged session running. Mirrors [revokeControl] without anything that could throw again.
+     */
+    internal fun emergencyStop() {
+        fun step(name: String, block: () -> Unit) { try { block() } catch (failure: Throwable) { android.util.Log.w("HandsRuntime", "Emergency stop: $name failed", failure) } }
+        step("lease") { synchronized(holderClassification) { lease.revoke(); directOnlyHolders.clear() } }
+        approvedPermissions = null
+        privilegedSession = 0
+        activeClientId = null
+        step("privileged session") { shizuku.cancelAsync() }
+        step("agent screen") { screenHost?.closeScreen() }
+        step("screen hold") { physicalHold.release(); standaloneHold.release() }
+        step("private entry") { secureEntry.cancelPending() }
+        step("speech") { SpeechToolbox.stop() }
+        step("state") { _state.value = state.value.copy(consent = false, armed = false, displayId = -1, client = "No active controller", message = "Control is off.") }
     }
 
     fun configureNotifications(enabled: Boolean, clientId: String?, packages: Set<String>, content: String,
@@ -270,15 +293,16 @@ class HandsRuntime(
             tokens.revoke(issued.client.id)
             throw IllegalStateException("approval_cancelled")
         }
-        // Re-approving an app replaces its old access. Remove the old tokens first, then what they held. If removing
-        // them fails, the new credential is withdrawn too, so the outcome is all or nothing.
+        // Re-approving an app replaces its old access. Remove the old tokens first, then what they held. Anything that
+        // fails from here on withdraws the new credential too, so the outcome is all or nothing and no slot (of 32) leaks
+        // behind a credential the caller never received.
         try {
             if (issued.replaced.isNotEmpty()) tokens.revokeAll(issued.replaced.map { it.id })
-        } catch (failure: Exception) {
+            issued.replaced.forEach { forgetClientImpl(it.id) }
+        } catch (failure: Throwable) {
             runCatching { tokens.revoke(issued.client.id) }
             throw failure
         }
-        issued.replaced.forEach { forgetClient(it.id) }
         return issued.client to issued.token
     }
 
@@ -437,6 +461,7 @@ class HandsRuntime(
 
     @Synchronized fun startServer() {
         if (server != null) return
+        runCatching { sweepStagedApks() }
         val next = HandsHttpServer(
             tokens::authenticate,
             { status() },
@@ -515,17 +540,51 @@ class HandsRuntime(
     /** The package name inside an APK Hands can read, or null. */
     private fun apkPackage(path: String): String? = archivePackageName(path)?.takeIf { it.isNotBlank() }
 
+    private val stagedApkDir: java.io.File get() = java.io.File(context.cacheDir, "hands-install")
+    /** Replaceable in tests. */
+    internal var wallClock: () -> Long = System::currentTimeMillis
+
+    /**
+     * Removes staged APK copies older than [maxAgeMs]. The system installer reads a copy only after the person taps
+     * Install, which Hands cannot observe, so a copy stays until it is this old (or its install was refused here);
+     * a newer install never removes another install's copy.
+     */
+    internal fun sweepStagedApks(maxAgeMs: Long = STAGED_APK_MAX_AGE_MS) {
+        stagedApkDir.listFiles()?.forEach { if (wallClock() - it.lastModified() > maxAgeMs) it.delete() }
+    }
+
     /**
      * A private copy of an APK that only Hands can write, so the file cannot be swapped between the package-name check
-     * and the install. Older copies are removed first. Null when the source cannot be read.
+     * and the install. Each install gets its own file name. Null when the source cannot be read.
      */
     private fun stageApk(path: String): java.io.File? = runCatching {
         val source = java.io.File(path)
         require(source.isFile && source.canRead())
-        val dir = java.io.File(context.cacheDir, "hands-install").also { it.mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        java.io.File(dir, "${java.util.UUID.randomUUID()}.apk").also { source.copyTo(it, overwrite = false) }
+        stagedApkDir.mkdirs()
+        sweepStagedApks()
+        java.io.File(stagedApkDir, "${java.util.UUID.randomUUID()}.apk").also { source.copyTo(it, overwrite = false) }
     }.getOrNull()
+
+    /**
+     * Guards and then runs an install or uninstall. Whether Shizuku is bound is read once, used for both the guard and
+     * the choice of path, and read again before dispatch: if it changed in between (Shizuku dropped), the command is
+     * refused with `guard_unavailable` rather than sent down the other path with arguments checked for this one.
+     */
+    internal fun runPackageAction(
+        action: String, args: JSONObject, shizukuBound: () -> Boolean, serviceEnforcesGuard: () -> Boolean,
+        viaShizuku: (JSONObject) -> JSONObject, viaInstaller: (JSONObject) -> JSONObject,
+    ): JSONObject {
+        val bound = shizukuBound()
+        val checked = guardPackageAction(action, args, bound, serviceEnforcesGuard)
+        if (shizukuBound() != bound) {
+            // Do not leave the private copy behind for an install that is not going to happen.
+            checked.optString("path").takeIf { it != args.optString("path") }?.let { java.io.File(it).delete() }
+            throw IllegalStateException("guard_unavailable")
+        }
+        val silentUninstall = action == "device.apps.uninstall" && args.optBoolean("silent", false)
+        val privileged = bound && (action == "device.apps.install" || silentUninstall)
+        return if (privileged) viaShizuku(checked) else viaInstaller(checked)
+    }
 
     /**
      * The one rule for opening, installing and uninstalling apps (see [LaunchGuard]): refuses with `protected_package`
@@ -868,16 +927,10 @@ class HandsRuntime(
                     require(cmd.isNotBlank()) { "bad_args" }
                     shizuku.execute("device.shell.exec", args, 0)
                 }
-                action == "device.apps.install" -> {
-                    val checked = guardPackageAction(action, args, shizuku.status.value.bound) { shizuku.packageGuardCapable() }
-                    if (shizuku.status.value.bound) shizuku.execute("device.apps.install", checked, 0)
-                    else checkNotNull(deviceTools.execute(action, checked) { executionPermit() })
-                }
-                action == "device.apps.uninstall" -> {
-                    val checked = guardPackageAction(action, args, shizuku.status.value.bound) { shizuku.packageGuardCapable() }
-                    if (checked.optBoolean("silent", false) && shizuku.status.value.bound) shizuku.execute("device.apps.uninstall", checked, 0)
-                    else checkNotNull(deviceTools.execute(action, checked) { executionPermit() })
-                }
+                action == "device.apps.install" || action == "device.apps.uninstall" -> runPackageAction(
+                    action, args, { shizuku.status.value.bound }, { shizuku.packageGuardCapable() },
+                    { checked -> shizuku.execute(action, checked, 0) },
+                    { checked -> checkNotNull(deviceTools.execute(action, checked) { executionPermit() }) })
                 action == "device.secure_entry" -> ok(secureEntry.command(owner, args) { executionPermit(allowPrivate = true) })
                 action in HandsNotifications.ACTIONS -> checkNotNull(notifications.command(client.id, action, args) { executionPermit() })
                 action in RECORDER_ACTIONS -> error("recorder_disabled", "Hands recorder is disabled in this build.")
@@ -1368,6 +1421,7 @@ class HandsRuntime(
             "device.recorder.call_sync",
             "device.recorder.audio.pull",
         )
+        private const val STAGED_APK_MAX_AGE_MS = 60L * 60 * 1000
         /** Wire protocol of `/v1/status` and `/v1/commands`. Bump only for a change an older Companion cannot read. */
         const val PROTOCOL_VERSION = 1
         /** Oldest Companion build (its version code) this Hands works with. Companion shows "Update Companion" below it. */

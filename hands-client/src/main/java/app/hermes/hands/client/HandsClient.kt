@@ -50,7 +50,8 @@ data class HandsClientState(
         else HandsLinkCopy.message(linkError)
 }
 
-data class HandsReply(val ok: Boolean, val resultJson: String = "{}", val errorCode: String = "", val message: String = "")
+/** [httpStatus] is Hands' HTTP status when it answered (0 when there was no answer), so callers can tell a 401 from a 403. */
+data class HandsReply(val ok: Boolean, val resultJson: String = "{}", val errorCode: String = "", val message: String = "", val httpStatus: Int = 0)
 
 /** The selected external owner never falls back to Companion's local control implementation. */
 class HandsClient(
@@ -221,6 +222,8 @@ class HandsClient(
         NOT_REACHED,
         /** Control is still on (or being used) in Hands, or the credential could not be read: nothing was changed. */
         BLOCKED,
+        /** Hands refused the request itself (HTTP 403: a browser Origin, chunked body or wrong Host): nothing was changed, and the credential may still be valid. */
+        REFUSED,
     }
 
     /** The outcome of the last [disconnect] or [disconnectCompletely]. */
@@ -237,14 +240,13 @@ class HandsClient(
     suspend fun disconnectCompletely(): DisconnectOutcome = lock.withLock { disconnectUnlocked(stopFirst = true) }
 
     /**
-     * HTTP status of the last failed request (0 when it was not an HTTP answer). Hands answers 401 for a token it does not
-     * know, but also 403 for a browser Origin, a chunked body or a wrong Host: only 401 means "already removed".
+     * Hands answers 401 for a token it does not know, but also 403 for a browser Origin, a chunked body or a wrong Host:
+     * only a 401 means "already removed". The status travels with the reply, never in shared state.
      */
-    @Volatile private var lastFailureStatus = 0
-
-    private fun unreadableOutcome(wire: String?): DisconnectOutcome? = when {
-        wire == HandsLinkError.UNAUTHORIZED.wire && lastFailureStatus == 401 -> DisconnectOutcome.ALREADY_REMOVED
-        wire == HandsLinkError.UNREACHABLE.wire -> DisconnectOutcome.NOT_REACHED
+    private fun unreadableOutcome(reply: HandsReply): DisconnectOutcome? = when {
+        reply.errorCode == HandsLinkError.UNAUTHORIZED.wire && reply.httpStatus == 401 -> DisconnectOutcome.ALREADY_REMOVED
+        reply.httpStatus == 403 -> DisconnectOutcome.REFUSED
+        reply.errorCode == HandsLinkError.UNREACHABLE.wire -> DisconnectOutcome.NOT_REACHED
         else -> null
     }
 
@@ -258,11 +260,13 @@ class HandsClient(
                 .put("arguments", JSONObject()).put("controller_id", "companion-local-ui"))
             if (reply.ok) {
                 controlEpoch++; leases.clear(); snapshots.clear(); observationEpochs.clear()
-            } else outcome = unreadableOutcome(reply.errorCode) ?: return recordBlocked()
+            } else outcome = unreadableOutcome(reply) ?: return recordBlocked()
+            if (outcome == DisconnectOutcome.REFUSED) return record(outcome)
         }
         if (outcome == DisconnectOutcome.REVOKED) {
-            mutable.value = mutable.value.copy(linkError = null)
-            if (!releaseAll()) outcome = unreadableOutcome(mutable.value.linkError?.wire) ?: return recordBlocked()
+            val refused = releaseAllDetailed()
+            if (refused != null) outcome = unreadableOutcome(refused) ?: return recordBlocked()
+            if (outcome == DisconnectOutcome.REFUSED) return record(outcome)
         }
         if (outcome == DisconnectOutcome.REVOKED && connection != null) {
             // Ask Hands to delete this client's credential so Disconnect leaves no valid token behind.
@@ -270,7 +274,9 @@ class HandsClient(
                 .put("arguments", JSONObject()).put("controller_id", "companion-local-ui"))
             outcome = when {
                 reply.ok -> DisconnectOutcome.REVOKED
-                reply.errorCode == HandsLinkError.UNAUTHORIZED.wire && lastFailureStatus == 401 -> DisconnectOutcome.ALREADY_REMOVED
+                reply.errorCode == HandsLinkError.UNAUTHORIZED.wire && reply.httpStatus == 401 -> DisconnectOutcome.ALREADY_REMOVED
+                // Hands refused the request itself: the credential may well still be valid, so keep Companion's copy.
+                reply.httpStatus == 403 -> return record(DisconnectOutcome.REFUSED)
                 else -> DisconnectOutcome.NOT_REACHED
             }
         }
@@ -284,7 +290,8 @@ class HandsClient(
         return outcome
     }
 
-    private fun recordBlocked(): DisconnectOutcome = DisconnectOutcome.BLOCKED.also { lastDisconnect = it }
+    private fun recordBlocked(): DisconnectOutcome = record(DisconnectOutcome.BLOCKED)
+    private fun record(outcome: DisconnectOutcome): DisconnectOutcome = outcome.also { lastDisconnect = it }
 
     /** Release only holders issued to this controller; lane cleanup is never a global stop. */
     suspend fun releaseController(controllerId: String): Boolean = lock.withLock {
@@ -317,29 +324,32 @@ class HandsClient(
         return false
     }
 
-    private suspend fun releaseAll(): Boolean {
-        val connection = store.load() ?: return !store.isSelected()
+    private suspend fun releaseAll(): Boolean = releaseAllDetailed() == null
+
+    /** Null when everything this phone held is released and Hands reports control off; otherwise why not. */
+    private suspend fun releaseAllDetailed(): HandsReply? {
+        val connection = store.load() ?: return if (store.isSelected()) HandsReply(false, errorCode = HandsLinkError.CREDENTIALS_UNAVAILABLE.wire) else null
         if (inFlight > 0) {
             mutable.value = noted(HandsLinkError.COMMAND_IN_PROGRESS.wire)
-            return false
+            return HandsReply(false, errorCode = HandsLinkError.COMMAND_IN_PROGRESS.wire)
         }
         for ((controller, holders) in leases.mapValues { it.value.toList() }) {
             for (holder in holders) {
                 val result = request(connection, "/v1/commands", JSONObject().put("action", "device.disarm")
                     .put("arguments", JSONObject()).put("controller_id", controller).put("lease_id", holder))
-                if (!result.ok && result.errorCode !in setOf("disarmed", "lease_mismatch", "lease_expired")) return false
+                if (!result.ok && result.errorCode !in setOf("disarmed", "lease_mismatch", "lease_expired")) return result
                 leases[controller]?.remove(holder)
             }
             leases.remove(controller)
         }
         val status = request(connection, "/v1/status")
-        if (!status.ok) return false
+        if (!status.ok) return status
         updateState(JSONObject(status.resultJson), statusMetadata = true)
         if (mutable.value.armed || mutable.value.privacyActive) {
             mutable.value = noted(HandsLinkError.OWNER_ACTIVE.wire)
-            return false
+            return HandsReply(false, errorCode = HandsLinkError.OWNER_ACTIVE.wire)
         }
-        return true
+        return null
     }
 
     private suspend fun refreshUnlocked() {
@@ -393,7 +403,6 @@ class HandsClient(
                 message = HandsLinkCopy.message(HandsLinkError.INVALID_ENDPOINT).orEmpty())
         }
         val attempts = if (body == null) 2 else 1
-        lastFailureStatus = 0
         for (attempt in 1..attempts) {
             try {
                 val builder = Request.Builder().url(connection.endpoint.trimEnd('/') + path)
@@ -404,19 +413,18 @@ class HandsClient(
                     val raw = response.body?.string().orEmpty()
                     val parsed = runCatching { JSONObject(raw) }.getOrNull()
                     if (!response.isSuccessful || parsed == null || parsed.opt("ok") !is Boolean) {
-                        lastFailureStatus = response.code
                         val link = if (response.code == 401 || response.code == 403) HandsLinkError.UNAUTHORIZED else HandsLinkError.INVALID_RESPONSE
                         mutable.value = failed(link)
-                        return@withContext HandsReply(false, errorCode = link.wire, message = HandsLinkCopy.message(link).orEmpty())
+                        return@withContext HandsReply(false, errorCode = link.wire, message = HandsLinkCopy.message(link).orEmpty(), httpStatus = response.code)
                     }
                     if (parsed.getBoolean("ok")) {
                         val result = parsed.optJSONObject("result") ?: JSONObject()
-                        return@withContext HandsReply(true, result.toString())
+                        return@withContext HandsReply(true, result.toString(), httpStatus = response.code)
                     } else {
                         val error = parsed.optJSONObject("error") ?: JSONObject()
                         val code = error.optString("code", "hands_command_failed")
                         mutable.value = noted(code)
-                        return@withContext HandsReply(false, errorCode = code, message = error.optString("message"))
+                        return@withContext HandsReply(false, errorCode = code, message = error.optString("message"), httpStatus = response.code)
                     }
                 }
             } catch (cancelled: CancellationException) {

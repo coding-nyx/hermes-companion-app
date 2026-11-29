@@ -27,6 +27,11 @@ object PackageDenyRules {
         }
     }
 
+    /**
+     * The list from the wire, or null when it is absent **or empty**: Hands always sends at least itself and the guarded
+     * system apps, so an empty list means something dropped it and the privileged service must refuse rather than act
+     * with no protection.
+     */
     fun fromJson(array: org.json.JSONArray?): List<String>? =
-        array?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) } }
+        array?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) } }?.takeIf { it.isNotEmpty() }
 }

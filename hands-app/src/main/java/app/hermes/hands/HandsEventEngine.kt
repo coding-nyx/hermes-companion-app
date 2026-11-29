@@ -90,7 +90,8 @@ internal class HandsEventEngine(
      * before it takes [lock]: a slow first open must never hold up event polling, subscriptions or emits.
      */
     private fun openStores() { webhookPrefs; approvedPrefs }
-    private val destinationFlow by lazy { MutableStateFlow(runCatching { loadDestinations() }.getOrDefault(emptyList())) }
+    private val destinationFlow = MutableStateFlow<List<WebhookDestination>>(emptyList())
+    private val destinationsLoaded = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var monitoring = false
     @Volatile private var lastBatteryBucket: Int = -1
     @Volatile private var lastCharging: Boolean? = null
@@ -271,7 +272,13 @@ internal class HandsEventEngine(
     }
 
     /** What the Hands screen lists: every destination agents asked for, with the owner's decision. */
-    val destinations: StateFlow<List<WebhookDestination>> get() = destinationFlow
+    val destinations: StateFlow<List<WebhookDestination>>
+        get() {
+            // Loaded here, on the caller's thread and outside [lock]: [publishDestinations] runs under the lock, so a lazy
+            // initialiser that took the lock could be taken in the opposite order and deadlock.
+            if (destinationsLoaded.compareAndSet(false, true)) destinationFlow.value = runCatching { loadDestinations() }.getOrDefault(emptyList())
+            return destinationFlow
+        }
 
     /** Local UI only (never reachable from a command): allow events to go to this destination. */
     fun approveDestination(authority: String) {
@@ -333,7 +340,7 @@ internal class HandsEventEngine(
         "${uri.scheme.lowercase()}://${uri.host.lowercase()}"
     }.getOrDefault("Unreadable address")
 
-    private fun publishDestinations() { destinationFlow.value = loadDestinations() }
+    private fun publishDestinations() { destinationsLoaded.set(true); destinationFlow.value = loadDestinations() }
 
     private fun setWebhook(args: JSONObject): JSONObject {
         openStores()

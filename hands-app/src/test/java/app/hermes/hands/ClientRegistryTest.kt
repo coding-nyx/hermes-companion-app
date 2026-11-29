@@ -207,4 +207,36 @@ class ClientRegistryTest {
         runtime.revokeClient("c2")
         assertFalse(runtime.lease.active())
     }
+
+    @Test fun aFailureWhileForgettingAnOldClientWithdrawsTheNewCredentialSoNoSlotLeaks() {
+        RecordingTokens.reset(); RecordingTokens.live += "old-1"
+        val ctx = RuntimeEnvironment.getApplication()
+        val runtime = HandsRuntime(ctx, ShizukuController(ctx))
+        runtime.forgetClientImpl = { throw IllegalStateException("could not stop what the old client held") }
+        val id = approve(runtime)
+        val failure = runCatching { runtime.issueLocalClient("Companion", id, callerPackage = "app.hermes.companion") }.exceptionOrNull()
+        assertEquals("could not stop what the old client held", failure?.message)
+        assertTrue("the new token must not survive a call that returned no token", RecordingTokens.live.none { it.startsWith("new-") })
+        assertTrue("new-1" in RecordingTokens.revoked)
+    }
+
+    @Test fun ifStoppingControlFailsTheEmergencyStopEndsTheLeaseTheAgentScreenAndThePrivilegedSession() {
+        RecordingTokens.reset(); RecordingTokens.live += "c1"
+        val ctx = RuntimeEnvironment.getApplication()
+        val runtime = HandsRuntime(ctx, ShizukuController(ctx))
+        var screenClosed = 0
+        runtime.screenHost = object : AgentScreenHost {
+            override fun start(width: Int, height: Int, density: Int) = 5
+            override fun closeScreen() { screenClosed++ }
+        }
+        runtime.screenOpened(5)
+        runtime.lease.approve(); runtime.lease.acquire("c1:controller", 600)
+        runtime.stopControlForRemovedClient = { throw IllegalStateException("disarm failed") }
+        runtime.revokeClient("c1")
+        assertFalse("the lease is gone", runtime.lease.active())
+        assertEquals("the agent screen was closed", 1, screenClosed)
+        assertEquals(-1, runtime.state.value.displayId)
+        assertFalse(runtime.state.value.armed)
+        assertTrue(RecordingTokens.live.isEmpty())
+    }
 }

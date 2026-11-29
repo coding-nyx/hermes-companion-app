@@ -469,6 +469,19 @@ class HandsWebhookTest {
         assertEquals(1, engine.destinations.value.size)
     }
 
+    @Test fun readingTheDestinationsWhileWebhooksAreChangingNeverDeadlocksOrShowsAStaleList() {
+        repeat(25) { round ->
+            val engine = engine(prefs("hooks-$round"), prefs("approved-$round"))
+            val start = java.util.concurrent.CountDownLatch(1)
+            val reader = Thread { start.await(); engine.destinations.value }.apply { isDaemon = true }
+            val writer = Thread { start.await(); set(engine, "https://h$round.example.com/x", id = "k") }.apply { isDaemon = true }
+            reader.start(); writer.start(); start.countDown()
+            reader.join(5000); writer.join(5000)
+            assertFalse("round $round: reader stuck", reader.isAlive); assertFalse("round $round: writer stuck", writer.isAlive)
+            assertEquals(listOf("https://h$round.example.com:443"), engine.destinations.value.map { it.authority })
+        }
+    }
+
     @Test fun aRedirectIsNeverFollowed() {
         val elsewhere = receiver()
         val target = receiver("302 Found", "Location: http://127.0.0.1:${elsewhere.port}/stolen\r\n")
