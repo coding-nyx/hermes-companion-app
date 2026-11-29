@@ -1029,18 +1029,18 @@ class DashboardClient internal constructor(
         return created.copy(title = "Branch of ${session.title}")
     }
 
-    private fun optionalKeyRejected(method: String, error: DashboardException): Boolean {
+    private fun optionalKeyRejected(method: String, error: DashboardException, field: String = "idempotency_key"): Boolean {
         if (error.code == "rpc_-32602") return true // JSON-RPC invalid parameters, before dispatch.
         if (error.code != "rpc_4000") return false
         val message = error.message.orEmpty().lowercase()
         val methodPattern = Regex.escape(method)
         val shortRejection = Regex(
-            """^(unknown|unexpected|unsupported|extra) (parameter|param|field|input)(s|\(s\))?( for $methodPattern)?: ['\"\[]?idempotency_key['\"\]]?$"""
-        ).matches(message) || message == "idempotency_key: extra inputs are not permitted"
+            """^(unknown|unexpected|unsupported|extra) (parameter|param|field|input)(s|\(s\))?( for $methodPattern)?: ['\"\[]?${Regex.escape(field)}['\"\]]?$"""
+        ).matches(message) || message == "$field: extra inputs are not permitted"
         // Installed Hermes contracts/registry.py emits this exact extra_forbidden response;
         // rpc_dispatch.py returns it before invoking the mutation handler. A mention of the
         // key in an arbitrary provider/business error is not proof of non-delivery.
-        val validation = "invalid params for $method: idempotency_key: extra inputs are not permitted"
+        val validation = "invalid params for $method: $field: extra inputs are not permitted"
         val versionHint = " — the client and the hermes backend are out of sync (different versions); run `hermes update` and restart both"
         return shortRejection || message == validation || message == validation + versionHint
     }
@@ -1163,8 +1163,16 @@ class DashboardClient internal constructor(
         socket.request("session.interrupt", """{"session_id":${live.json()},"profile":${profileId.json()}}""")
     }
 
-    private fun voiceFields(voice: app.hermes.companion.model.VoiceTurnMetadata?): String =
-        if (voice == null) "" else ",\"surface\":${voice.surface.json()},\"voice_context\":${voice.context.takeLast(6000).json()}"
+    /**
+     * `voice_turn` marks a spoken turn so Hermes can use its fast voice route (reasoning off). It goes only
+     * over the live gateway, whose `prompt.submit` knows it; the REST fallback never sends it.
+     */
+    private fun voiceFields(voice: app.hermes.companion.model.VoiceTurnMetadata?, voiceTurn: Boolean = false): String =
+        if (voice == null) "" else ",\"surface\":${voice.surface.json()},\"voice_context\":${voice.context.takeLast(6000).json()}" +
+            if (voiceTurn) ",\"voice_turn\":true" else ""
+
+    /** The connection that rejected `voice_turn`; a newer host behind a new connection is asked again. */
+    @Volatile private var voiceTurnRejectedOn: GatewaySocket? = null
 
     fun streamTurn(
         origin: String,
@@ -1270,14 +1278,20 @@ class DashboardClient internal constructor(
                 val legacyFields = if (socket.hello?.instanceId == "companion-standalone") {
                     modelField(model) + partsJson + if (clientId.isBlank()) "" else ""","client_id":${clientId.json()}"""
                 } else ""
-                val voiceFields = voiceFields(voice)
-                val result = socket.request(
-                    "prompt.submit",
-                    // Native Hermes forbids unknown params. Models belong to the session;
-                    // images/files are staged through native attachment RPCs before submit.
-                    """{"session_id":${bound.json()},"text":${text.json()},"profile":${profileId.json()}$extra$legacyFields$voiceFields}""",
-                    timeoutMs = 180_000,
-                )
+                // Native Hermes forbids unknown params. Models belong to the session;
+                // images/files are staged through native attachment RPCs before submit.
+                fun submitPayload(voiceTurn: Boolean) =
+                    """{"session_id":${bound.json()},"text":${text.json()},"profile":${profileId.json()}$extra$legacyFields${voiceFields(voice, voiceTurn)}}"""
+                val askVoiceTurn = voice != null && voiceTurnRejectedOn !== socket
+                val result = try {
+                    socket.request("prompt.submit", submitPayload(askVoiceTurn), timeoutMs = 180_000)
+                } catch (e: DashboardException) {
+                    // An older host rejects the unknown field before doing any work, so retrying without it cannot
+                    // duplicate the turn. Any other failure, including a lost reply, is never retried here.
+                    if (!askVoiceTurn || !optionalKeyRejected("prompt.submit", e, "voice_turn")) throw e
+                    voiceTurnRejectedOn = socket
+                    socket.request("prompt.submit", submitPayload(false), timeoutMs = 180_000)
+                }
                 val status = result.str("status").ifBlank { "streaming" }
                 if (status == "rejected" || status == "error") {
                     throw DashboardException("submit_rejected", result.str("message").ifBlank { "Hermes rejected the message" })

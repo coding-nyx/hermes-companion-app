@@ -7,6 +7,7 @@ import app.hermes.companion.model.DeviceCred
 import app.hermes.companion.model.MessageRole
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -19,6 +20,7 @@ import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class DashboardClientTest {
@@ -506,6 +508,116 @@ class DashboardClientTest {
             http.dispatcher.executorService.shutdown()
             http.connectionPool.evictAll()
         }
+    }
+
+    /** A host that records every prompt.submit it receives; `rejectVoiceTurn` makes it refuse the field like Hermes 0.22. */
+    private fun submitRecorder(rejectVoiceTurn: Boolean, seen: MutableList<String>, rejectWith: String = """{"code":-32602,"message":"Invalid params"}""") =
+        MockResponse().withWebSocketUpgrade(
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send(
+                        """{"jsonrpc":"2.0","method":"event","params":{"type":"gateway.ready","payload":{"change_events":true,"heartbeat":false,"instance_id":"t1"}}}""",
+                    )
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    val obj = Json.parseToJsonElement(text).jsonObject
+                    val id = obj["id"]!!.jsonPrimitive.content
+                    when (obj["method"]!!.jsonPrimitive.content) {
+                        "session.resume" -> webSocket.send(
+                            """{"jsonrpc":"2.0","id":"$id","result":{"session_id":"live-a","stored_session_id":"a","messages":[]}}""",
+                        )
+                        "prompt.submit" -> Unit
+                        else -> webSocket.send("""{"jsonrpc":"2.0","id":"$id","result":{}}""")
+                    }
+                    if (obj["method"]!!.jsonPrimitive.content != "prompt.submit") return
+                    seen += text
+                    if (rejectVoiceTurn && text.contains("voice_turn")) {
+                        webSocket.send("""{"jsonrpc":"2.0","id":"$id","error":$rejectWith}""")
+                        return
+                    }
+                    webSocket.send("""{"jsonrpc":"2.0","method":"event","params":{"type":"message.delta","session_id":"live-a","payload":{"text":"ok"}}}""")
+                    webSocket.send("""{"jsonrpc":"2.0","method":"event","params":{"type":"message.complete","session_id":"live-a","payload":{}}}""")
+                    webSocket.send("""{"jsonrpc":"2.0","id":"$id","result":{"status":"streaming"}}""")
+                }
+            },
+        )
+
+    private fun voiceMeta() = app.hermes.companion.model.VoiceTurnMetadata("call-1", "turn-1", context = "earlier")
+
+    @Test
+    fun spokenTurnsCarryVoiceTurnAndTypedTurnsDoNot() = runBlocking {
+      withTimeout(10_000) {
+        MockWebServer().use { server ->
+            val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
+            server.enqueue(submitRecorder(rejectVoiceTurn = false, seen = seen))
+            val http = server.toOkHttp()
+            val client = DashboardClient(http)
+            val origin = server.url("/").toString().trimEnd('/')
+            client.wsHello(origin, "coder")
+            client.streamTurn(origin, "a", "coder", "typed").toList()
+            client.streamTurn(origin, "a", "coder", "spoken", voice = voiceMeta()).toList()
+            assertEquals(2, seen.size)
+            assertFalse("a typed turn must not claim to be spoken", seen[0].contains("voice_turn"))
+            assertTrue(seen[1].contains("\"voice_turn\":true"))
+            assertTrue(seen[1].contains("\"surface\":\"voice-live\""))
+            client.closeRpc()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+      }
+    }
+
+    @Test
+    fun aHostThatRejectsVoiceTurnIsRetriedOnceWithoutItAndRemembered() = runBlocking {
+      withTimeout(10_000) {
+        MockWebServer().use { server ->
+            val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
+            server.enqueue(submitRecorder(rejectVoiceTurn = true, seen = seen))
+            val http = server.toOkHttp()
+            val client = DashboardClient(http)
+            val origin = server.url("/").toString().trimEnd('/')
+            client.wsHello(origin, "coder")
+            val first = client.streamTurn(origin, "a", "coder", "one", voice = voiceMeta()).toList()
+            assertTrue(first.any { it is ChatEvent.Completed })
+            assertEquals("rejected once, then resent without the field", 2, seen.size)
+            assertTrue(seen[0].contains("voice_turn"))
+            assertFalse(seen[1].contains("voice_turn"))
+            assertTrue("the voice context still goes with the retry", seen[1].contains("voice_context"))
+            client.streamTurn(origin, "a", "coder", "two", voice = voiceMeta()).toList()
+            assertEquals("the next call turn does not ask again on this connection", 3, seen.size)
+            assertFalse(seen[2].contains("voice_turn"))
+            client.closeRpc()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+      }
+    }
+
+    @Test
+    fun anUnrelatedSubmitFailureIsNotRetriedAsIfItWereTheVoiceField() = runBlocking {
+      withTimeout(10_000) {
+        MockWebServer().use { server ->
+            val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
+            server.enqueue(
+                submitRecorder(rejectVoiceTurn = true, seen = seen, rejectWith = """{"code":4009,"message":"session busy"}"""),
+            )
+            val http = server.toOkHttp()
+            val client = DashboardClient(http)
+            val origin = server.url("/").toString().trimEnd('/')
+            client.wsHello(origin, "coder")
+            try {
+                client.streamTurn(origin, "a", "coder", "one", voice = voiceMeta()).toList()
+                fail("a busy session must surface, not be retried")
+            } catch (e: DashboardException) {
+                assertEquals("rpc_4009", e.code)
+            }
+            assertEquals(1, seen.size)
+            client.closeRpc()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+      }
     }
 
     @Test
