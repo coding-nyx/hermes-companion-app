@@ -90,6 +90,19 @@ Relay URL override: `HERMES_COMPANION_RELAY_URL=http://127.0.0.1:9120`.
 
 Pairing file: `~/.hermes/companion-devices.json` (mode 600).
 
+## Hermes calls you
+
+`companion_call_me` lets an agent ring the paired phone; `companion_call_status` reports the outcome. Calls are **off until the user turns them on, per agent, on the phone**; nothing on the host (tool, CLI, route) can change that. The host adds a kill switch and an audit log:
+
+```
+hermes companion calls status      # enabled or OFF
+hermes companion calls off         # no agent can ring a phone; live rings are cancelled
+hermes companion calls on          # lift the host switch (the phone still decides)
+hermes companion calls audit       # every attempt, block and outcome
+```
+
+State lives in `~/.hermes/companion-calls.json` and `companion-calls-audit.jsonl`; `HERMES_COMPANION_CALLS=0` forces the switch off, and `HERMES_COMPANION_PUSH_HOSTS=ntfy.example.net,…` restricts which push hosts a phone may register. Protocol: `docs/protocol/calls.md`. Deploy the plugin and the app together.
+
 ## Boot persistence
 
 `install.sh` (after copy) and `install-services.sh` pick the host supervisor:

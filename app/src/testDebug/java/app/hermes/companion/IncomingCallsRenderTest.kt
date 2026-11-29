@@ -65,12 +65,13 @@ class IncomingCallsRenderTest {
     )
 
     private fun page(host: Recording, font: Float = 1f) {
+        val ui = host.flow.value
         rule.setContent {
             androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font)) {
                 CompanionTheme {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         androidx.compose.runtime.CompositionLocalProvider(app.hermes.companion.calls.LocalCallsSettings provides host) {
-                            IncomingCallsContent(host.flow.value, host)
+                            IncomingCallsContent(ui, host)
                         }
                     }
                 }
