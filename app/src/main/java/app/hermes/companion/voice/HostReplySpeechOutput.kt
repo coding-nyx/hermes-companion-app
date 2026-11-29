@@ -9,7 +9,7 @@ import kotlinx.coroutines.yield
 /** Shown while the phone's voice reads a reply because Hermes' own voice failed. */
 internal const val OFFLINE_REPLY_NOTICE = "Hermes' voice is down, using your phone's."
 
-/** Reported when neither voice can speak; the controller appends that the reply is in the chat. */
+/** Reported when neither voice can speak; the controller appends that it is in the chat. */
 internal const val NO_VOICE_PROBLEM = "No voice is available"
 
 /**
@@ -35,6 +35,8 @@ internal class HostReplySpeechOutput(
     private var closed = false
     private var ducked = false
     private var phoneVoice = false
+    /** Replies in a row whose host voice failed after audio began; a second one moves the next reply to the phone. */
+    private var cutOuts = 0
 
     private class Reply {
         val speech = StreamingSpeechText()
@@ -60,13 +62,13 @@ internal class HostReplySpeechOutput(
         fun live() = epoch == serial && turn.host != null
         turn.host = host(SpeechCallbacks(
             { if (live()) { turn.hostStarted = true; callbacks.onStart() } },
-            { if (live()) complete() },
-            { if (live()) fail(it) },
+            { if (live()) { cutOuts = 0; complete() } },
+            { if (live()) { if (it != TOO_LONG) cutOut(); fail(it) } },
             { problem -> if (live()) {
-                phoneVoice = true
                 onHostProblem(problem)
-                if (turn.hostStarted) fail("Hermes' voice stopped partway through the reply")
+                if (turn.hostStarted) { cutOut(); fail(VOICE_CUT_OUT) }
                 else {
+                    phoneVoice = true
                     turn.host?.shutdown(); turn.host = null
                     startOffline(turn, epoch)
                 }
@@ -144,6 +146,9 @@ internal class HostReplySpeechOutput(
             if (turn.spoken.isEmpty()) complete() else engine.finishFeed()
         }
     }
+
+    /** The host voice failed after audio may have played, so the reply is not replayed; a repeat moves the call to the phone. */
+    private fun cutOut() { if (++cutOuts >= 2) phoneVoice = true }
 
     private fun armWatchdog(turn: Reply) {
         turn.watchdog?.cancel()

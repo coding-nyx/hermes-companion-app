@@ -274,7 +274,7 @@ class VoiceSessionController(
             callbacks = callbacks.copy(onError = { problem ->
                 if (generation == epoch) {
                     android.util.Log.w("VoiceCall", "Reply playback failed: $problem")
-                    turnFailed("$problem. The reply is in the chat.")
+                    turnFailed("$problem. It's in the chat.")
                 }
             }),
             onOfflineStart = { text ->

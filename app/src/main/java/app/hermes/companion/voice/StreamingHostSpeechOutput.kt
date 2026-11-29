@@ -76,7 +76,7 @@ class StreamingHostSpeechOutput(
             } catch (error: CancellationException) {
                 if (error is TimeoutCancellationException && generation.get() == epoch) {
                     job = null; pcm.stop()
-                    if (audioCommitted) callbacks.onError("Speech playback timed out")
+                    if (audioCommitted) callbacks.onError(VOICE_CUT_OUT)
                     else callbacks.onHostUnavailable(hostSpeechProblem(error))
                 } else throw error
             } catch (error: Exception) {
@@ -87,11 +87,11 @@ class StreamingHostSpeechOutput(
                     runCatching { onFailureCode(code) }
                     job = null; pcm.stop()
                     when {
-                        audioCommitted -> callbacks.onError("Host streaming speech failed during playback")
+                        audioCommitted -> callbacks.onError(VOICE_CUT_OUT)
                         error is HostUnavailable -> callbacks.onHostUnavailable(error.problem)
                         error is DashboardException || error is java.io.IOException ->
                             callbacks.onHostUnavailable(hostSpeechProblem(error))
-                        else -> callbacks.onError("Host streaming speech failed")
+                        else -> callbacks.onError(VOICE_FAILED)
                     }
                 }
             } finally {

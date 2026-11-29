@@ -195,10 +195,11 @@ host is unreachable), the reply moves to the installed offline Android voice at 
 as Hermes' text arrives, not after the whole reply. Every later reply in that call goes straight to the Android voice
 without asking the host again; a new call tries the host first. The dock says "Hermes' voice is down, using your
 phone's." while it speaks. Hermes recognition, the conversation, and the configured provider stay in place. A
-failure after host audio has started ends that reply with a plain notice (the text stays in chat) and also moves the
-rest of the call to the Android voice. A partially played reply is never replayed, and stopping or interrupting the
-turn cancels pending or active fallback. If the phone has no offline voice either, the dock says "No voice is available. The reply is in
-the chat." and the next reply tries the host again.
+failure after host audio has started ends that reply with a plain notice ("The voice cut out. It's in the chat."; the
+text stays in chat) and is never replayed. One such failure leaves the next reply on the host voice; a second in a row
+moves the next reply, and the rest of the call, to the Android voice. A host reply that completes clears the count. A partially played reply is never replayed, and stopping or interrupting the
+turn cancels pending or active fallback. If the phone has no offline voice either, the dock says "No voice is available. It's in the
+chat." and the next reply tries the host again.
 Technical reasons (status codes, provider detail) go to the `VoiceCall` log only and never reach the screen.
 
 Spoken turns are marked `voice_turn: true` on `prompt.submit` (live gateway socket) next to `surface` and

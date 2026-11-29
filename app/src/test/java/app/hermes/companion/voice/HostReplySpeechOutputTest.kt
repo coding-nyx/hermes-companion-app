@@ -216,6 +216,41 @@ class HostReplySpeechOutputTest {
         assertEquals(listOf(NO_VOICE_PROBLEM), f.errors)
     }
 
+    private fun audioThenFailureFixture(test: TestScope) = Fixture(test, events = listOf(SpeechStreamEvent.Ready,
+        SpeechStreamEvent.Start(SpeechPcmFormat(24_000)), SpeechStreamEvent.Pcm(byteArrayOf(1, 2)),
+        SpeechStreamEvent.Failed(DashboardException("speech_stream_closed", "provider detail 403"))))
+
+    @Test fun aFailureAfterHostAudioEndsThatReplyInPlainWordsAndRepeatedFailuresMoveTheNextReplyToThePhone() = runTest {
+        val f = audioThenFailureFixture(this)
+        f.output.feedToken("First reply."); f.output.finishFeed(); runCurrent()
+        assertEquals(listOf(VOICE_CUT_OUT), f.errors)
+        assertTrue("nothing replayed on the phone", f.local.isEmpty())
+        f.output.feedToken("Second reply."); f.output.finishFeed(); runCurrent()
+        assertEquals("one failure alone does not change the voice", listOf(VOICE_CUT_OUT, VOICE_CUT_OUT), f.errors)
+        assertTrue(f.local.isEmpty())
+        f.output.feedToken("Third reply."); f.output.finishFeed(); runCurrent()
+        assertEquals("the failure repeated: this reply goes to the phone voice", listOf("Third reply. "), f.local.single().texts)
+        assertTrue(f.errors.none { it.contains("Host", ignoreCase = true) || it.contains("stream", ignoreCase = true) })
+        f.output.shutdown()
+    }
+
+    @Test fun aHostReplyThatCompletesClearsTheCountOfFailures() = runTest {
+        val f = Fixture(this)
+        f.reject = false
+        f.failPlayer = true
+        f.output.feedToken("One."); f.output.finishFeed(); runCurrent()
+        assertEquals(listOf(VOICE_CUT_OUT), f.errors)
+        f.failPlayer = false
+        f.output.feedToken("Two."); f.output.finishFeed(); runCurrent()
+        assertEquals(1, f.completed)
+        f.failPlayer = true
+        f.output.feedToken("Three."); f.output.finishFeed(); runCurrent()
+        f.failPlayer = false
+        f.output.feedToken("Four."); f.output.finishFeed(); runCurrent()
+        assertEquals("a failure, a success, a failure: still on the host voice", listOf("One.", "Two.", "Three.", "Four."), f.hostTexts)
+        assertTrue(f.local.isEmpty())
+    }
+
     @Test fun aReplyWithNothingToSayCompletesWithoutWakingEitherVoice() = runTest {
         val f = Fixture(this)
         f.output.feedToken("```kotlin\nx()\n```")

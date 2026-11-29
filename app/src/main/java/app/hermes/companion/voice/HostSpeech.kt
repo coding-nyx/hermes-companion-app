@@ -35,6 +35,10 @@ interface SpeechCapture {
     fun cancel()
 }
 
+/** Plain words for a host voice that failed after audio began; the technical reason goes to the log, never the screen. */
+internal const val VOICE_CUT_OUT = "The voice cut out"
+internal const val VOICE_FAILED = "The voice didn't work"
+
 interface SpeechPlayer {
     fun play(audio: SynthesizedSpeech, onStart: () -> Unit, onDone: () -> Unit, onError: () -> Unit)
     fun stop()
@@ -145,13 +149,13 @@ class HostSpeechOutput(
             } catch (e: CancellationException) {
                 if (e is TimeoutCancellationException && generation.get() == epoch) {
                     job = null; player.stop()
-                    if (audioCommitted) callbacks.onError("Speech playback timed out")
+                    if (audioCommitted) callbacks.onError(VOICE_CUT_OUT)
                     else callbacks.onHostUnavailable(hostSpeechProblem(e))
                 } else throw e
             } catch (e: Exception) {
                 if (generation.get() == epoch) {
                     job = null; player.stop()
-                    if (audioCommitted) callbacks.onError("Speech playback failed")
+                    if (audioCommitted) callbacks.onError(VOICE_CUT_OUT)
                     else callbacks.onHostUnavailable(hostSpeechProblem(e))
                 }
             }
