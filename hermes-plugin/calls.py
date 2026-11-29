@@ -471,6 +471,9 @@ class CallService:
         ended = body.get("ended_at_ms")
         if isinstance(ended, int) and not isinstance(ended, bool) and ended > 0 and "ended_at" not in inv:
             inv["ended_at"] = ended
+            reason = clean_text(body.get("reason"), 40)
+            if reason:
+                inv["outcome_reason"] = reason
             duration = body.get("duration_s")
             if isinstance(duration, int) and not isinstance(duration, bool) and 0 <= duration <= 24 * 3600:
                 inv["duration_s"] = duration

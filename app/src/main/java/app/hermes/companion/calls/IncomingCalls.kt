@@ -56,6 +56,7 @@ class IncomingCalls(
     val history: StateFlow<List<CallRecord>> = _history
     private var answered: CallInvitation? = null
     private var pendingAnswer: CallInvitation? = null
+    private var pendingAnswerAt = 0L
     private val inFlight = HashSet<String>()
     /** When the user last asked for a test call; a test invitation rings only inside this window, once. */
     @Volatile private var testRequestedAt = 0L
@@ -165,16 +166,41 @@ class IncomingCalls(
         notifier.cancelRinging()
         answered = invitation
         addRecord(invitation, "answered")
+        // Busy until the call ends, or until it never starts: this clears itself if nothing takes the call over.
+        watchCall(invitation)
         return AnswerResult.Answered(invitation)
     }
 
-    /** Remembers which invitation the next voice session starts for; [VoiceCallService] takes it. */
+    /** Remembers which invitation the next voice session starts for; [VoiceCallService] takes it, within [ARM_WINDOW_MS]. */
     fun armAnswer(invitation: CallInvitation) {
         pendingAnswer = invitation
-        watchCall(invitation)
+        pendingAnswerAt = clock()
     }
 
-    fun consumeAnswer(): CallInvitation? = pendingAnswer.also { pendingAnswer = null }
+    /**
+     * The invitation an answered call armed, only while it is fresh and [matches] the conversation that is open, so an ordinary
+     * voice start later never says "Hello?" with old context.
+     */
+    fun consumeAnswer(matches: (CallInvitation) -> Boolean = { true }): CallInvitation? {
+        val pending = pendingAnswer ?: return null
+        pendingAnswer = null
+        if (clock() - pendingAnswerAt > ARM_WINDOW_MS) return null
+        return pending.takeIf(matches)
+    }
+
+    /**
+     * The answered call could not start (conversation missing, speech not ready, already in a call, an error). Frees the phone,
+     * tells the host the call is over and keeps the failure in the history. Safe to call more than once.
+     */
+    fun abortAnswer(invitation: CallInvitation, reason: String) {
+        if (answered?.id != invitation.id && pendingAnswer?.id != invitation.id) return
+        callWatch?.cancel()
+        if (pendingAnswer?.id == invitation.id) pendingAnswer = null
+        if (answered?.id == invitation.id) answered = null
+        addRecord(invitation, "failed", detail = reason)
+        val end = clock()
+        scope.launch { runCatching { api(invitation.origin)?.report(invitation.origin, invitation.id, "answered", reason = "start_failed", endedAtMs = end, durationS = 0) } }
+    }
 
     /** The call just answered, held for the activity that takes the user into the conversation. */
     fun answeredCall(): CallInvitation? = answered
@@ -191,11 +217,12 @@ class IncomingCalls(
                 if (active) seenActive = true
                 val elapsed = clock() - started
                 if (seenActive && !active) break
-                if (!seenActive && elapsed > 60_000) break
+                if (!seenActive && elapsed > START_TIMEOUT_MS) break
                 if (active && elapsed > invitation.maxCallSeconds * 1000L) { endCall(); break }
             }
             val end = clock()
             if (answered?.id == invitation.id) answered = null
+            if (pendingAnswer?.id == invitation.id) pendingAnswer = null
             runCatching { api(invitation.origin)?.report(invitation.origin, invitation.id, "answered", endedAtMs = end, durationS = ((end - started) / 1000).toInt()) }
         }
     }
@@ -244,6 +271,10 @@ class IncomingCalls(
     companion object {
         /** How long after the user taps "Send a test call" a test invitation may ring. */
         const val TEST_WINDOW_MS = 60_000L
+        /** How long an answered call may wait for its voice session to be taken over before it is forgotten. */
+        const val ARM_WINDOW_MS = 15_000L
+        /** How long after Answer the voice session may take to start before the phone stops counting itself busy. */
+        const val START_TIMEOUT_MS = 20_000L
 
         /** Do Not Disturb is on (any filter other than "allow all"): never rung through. */
         fun dndActive(context: Context): Boolean = runCatching {

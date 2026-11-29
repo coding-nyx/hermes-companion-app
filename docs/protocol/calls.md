@@ -45,7 +45,7 @@ pending ──phone reports ringing──▶ ringing ──▶ answered | declin
 
 Terminal: `answered` (until `ended_at`), `declined`, `missed`, `expired`, `cancelled`. Every transition is
 idempotent: reporting the same state twice returns `200 {duplicate:true}`; a conflicting terminal state
-returns `409 state_conflict {state}`. `answered` also accepts `ended_at_ms` and `duration_s` (call over).
+returns `409 state_conflict {state}`. `answered` also accepts `ended_at_ms`, `duration_s` and an optional `reason` (call over; `start_failed` when the call was answered but the voice session never started).
 `POST {id}/state` body: `{state, ended_at_ms?, duration_s?, reason?}` where state is one of
 `ringing|answered|declined|missed|cancelled`. A phone-side refusal (`quiet_hours`, `dnd`, `consent_off`,
 `local_cap`, `busy`) is reported as `cancelled` with `reason`.

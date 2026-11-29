@@ -372,4 +372,99 @@ class IncomingCallsTest {
         val sent = host.takeRequest()
         assertTrue(sent.path!!.endsWith("/policy"))
     }
+
+    // ---- an answered call that cannot start must not leave the phone busy ------------------------------------------
+
+    private fun answered(): CallInvitation {
+        allow(); notice(1)
+        return (runBlocking { calls.answer(origin, id(1)) } as AnswerResult.Answered).invitation
+    }
+
+    private fun assertFreedAndTold(reason: String, shown: List<String>) {
+        assertFalse("the phone is no longer busy", calls.busy)
+        assertNull(calls.answeredCall())
+        assertNull("nothing is left armed for an ordinary voice start", calls.consumeAnswer())
+        waitFor("host told") { reports.any { it.second.has("ended_at_ms") } }
+        val end = reports.last { it.second.has("ended_at_ms") }.second
+        assertEquals("answered", end.getString("state"))
+        assertEquals("start_failed", end.getString("reason"))
+        assertEquals(0, end.getInt("duration_s"))
+        assertEquals("failed", store.history().first { it.id == id(1) }.outcome)
+        assertEquals(reason, store.history().first { it.id == id(1) }.detail)
+        assertEquals(1, shown.size)
+    }
+
+    @Test fun aConversationThatCannotBeOpenedFreesThePhoneAndSaysSo() {
+        val inv = answered(); val shown = mutableListOf<String>()
+        runBlocking { startAnsweredCall(inv, calls, prepare = { false }, voiceActive = { false }, speechBlocked = { false }, startVoice = { error("must not start") }, showReason = { shown += it }) }
+        assertEquals("That call's conversation isn't available on this phone.", shown.single())
+        assertFreedAndTold(shown.single(), shown)
+    }
+
+    @Test fun anAlreadyRunningVoiceCallFreesThePhoneAndSaysSo() {
+        val inv = answered(); val shown = mutableListOf<String>()
+        runBlocking { startAnsweredCall(inv, calls, prepare = { true }, voiceActive = { true }, speechBlocked = { false }, startVoice = { error("must not start") }, showReason = { shown += it }) }
+        assertEquals("You're already in a voice conversation.", shown.single())
+        assertFreedAndTold(shown.single(), shown)
+    }
+
+    @Test fun aSpeechModelThatIsNotReadyLeavesNothingArmedAndTheUserReadsWhy() {
+        val inv = answered(); val shown = mutableListOf<String>()
+        runBlocking { startAnsweredCall(inv, calls, prepare = { true }, voiceActive = { false }, speechBlocked = { true }, startVoice = { error("must not start") }, showReason = { shown += it }) }
+        assertEquals("The call couldn't start because speech isn't ready on this phone yet.", shown.single())
+        assertFreedAndTold(shown.single(), shown)
+    }
+
+    @Test fun anErrorWhileStartingFreesThePhoneWithItsMessage() {
+        val inv = answered(); val shown = mutableListOf<String>()
+        runBlocking { startAnsweredCall(inv, calls, prepare = { throw IllegalStateException("Could not connect to the Hermes voice host.") }, voiceActive = { false }, speechBlocked = { false }, startVoice = {}, showReason = { shown += it }) }
+        assertFreedAndTold("Could not connect to the Hermes voice host.", shown)
+        val inv2 = answered2(); val shown2 = mutableListOf<String>()
+        runBlocking { startAnsweredCall(inv2, calls, prepare = { true }, voiceActive = { false }, speechBlocked = { false }, startVoice = { throw RuntimeException() }, showReason = { shown2 += it }) }
+        assertEquals("The call couldn't start.", shown2.single())
+    }
+
+    private fun answered2(): CallInvitation {
+        now.addAndGet(11 * 60_000); store.clearHistory(); reports.clear()
+        notice(2)
+        return (runBlocking { calls.answer(origin, id(2)) } as AnswerResult.Answered).invitation
+    }
+
+    @Test fun aCancelledStartAlsoFreesThePhone() {
+        val inv = answered()
+        try {
+            runBlocking { startAnsweredCall(inv, calls, prepare = { throw kotlinx.coroutines.CancellationException("left") }, voiceActive = { false }, speechBlocked = { false }, startVoice = {}, showReason = {}) }
+        } catch (e: kotlinx.coroutines.CancellationException) { }
+        assertFalse(calls.busy)
+        assertNull(calls.consumeAnswer())
+    }
+
+    @Test fun aSuccessfulStartArmsTheCallForTheVoiceServiceOnce() {
+        val inv = answered(); var started = 0
+        runBlocking { startAnsweredCall(inv, calls, prepare = { true }, voiceActive = { false }, speechBlocked = { false }, startVoice = { started++ }, showReason = { error("no error expected") }) }
+        assertEquals(1, started)
+        assertTrue(calls.busy)
+        assertEquals(inv.id, calls.consumeAnswer()?.id)
+        assertNull(calls.consumeAnswer())
+    }
+
+    @Test fun anAnswerThatIsNeverTakenOverStopsCountingAsBusyAndTheHostIsTold() {
+        answered()
+        assertTrue(calls.busy)
+        now.addAndGet(IncomingCalls.START_TIMEOUT_MS + 1_000)
+        waitFor("not busy") { !calls.busy }
+        waitFor("end reported") { reports.any { it.second.has("ended_at_ms") } }
+    }
+
+    @Test fun anArmedAnswerExpiresAndOnlyMatchesItsOwnConversation() {
+        val inv = answered()
+        calls.armAnswer(inv)
+        now.addAndGet(IncomingCalls.ARM_WINDOW_MS + 1)
+        assertNull("an ordinary voice start 16 s later never says Hello with old context", calls.consumeAnswer())
+        calls.armAnswer(inv)
+        assertNull("a different conversation is open", calls.consumeAnswer { false })
+        assertNull("and it was dropped, not kept for later", calls.consumeAnswer())
+        calls.armAnswer(inv)
+        assertEquals(inv.id, calls.consumeAnswer { it.profile == "coder" }?.id)
+    }
 }

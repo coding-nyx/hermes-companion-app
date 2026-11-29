@@ -390,6 +390,16 @@ class StateMachineTests(ServiceBase):
         final = self.svc.get_for_device(inv["id"], "dev_a")
         self.assertEqual((final["ended_at"], final["duration_s"]), (1234567, 61))
 
+    def test_a_call_that_never_started_is_ended_with_its_reason_and_frees_the_phone(self):
+        inv, _ = self.create()
+        self.finish(inv, "answered")
+        self.assertBlocked("busy", reason="another")
+        self.svc.report_state(inv["id"], "dev_a", {"state": "answered", "reason": "start_failed", "ended_at_ms": int(self.clock.t * 1000), "duration_s": 0})
+        final = self.svc.get_for_device(inv["id"], "dev_a")
+        self.assertEqual((final["outcome_reason"], final["duration_s"]), ("start_failed", 0))
+        self.assertEqual(self.svc.agent_view(inv["id"])["outcome_reason"], "phone_unavailable")
+        self.create(reason="the phone is free again")
+
     def test_conflicting_terminal_states_are_refused(self):
         inv, _ = self.create()
         self.svc.report_state(inv["id"], "dev_a", {"state": "declined"})

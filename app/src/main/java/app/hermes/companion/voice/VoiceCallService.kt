@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.hermes.companion.CompanionApp
 import app.hermes.companion.MainActivity
+import app.hermes.companion.calls.opensIn
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
@@ -42,7 +43,7 @@ class VoiceCallService : Service() {
                 app.stopService(Intent(app, WakeWordService::class.java))
                 app.conversationState?.update { it.copy(awakeOnVoice = false) }
                 // An answered incoming call starts the same session, then speaks the first turn; anything else is the plain start.
-                app.incomingCalls.consumeAnswer()?.let { invitation -> app.incomingCalls.opening(invitation).let { voice.startAnswering(it.text, it.context) } } ?: voice.start()
+                app.incomingCalls.consumeAnswer { inv -> app.conversationState?.value?.let { st -> inv.opensIn(st) } == true }?.let { invitation -> app.incomingCalls.opening(invitation).let { voice.startAnswering(it.text, it.context) } } ?: voice.start()
                 ownedCall = voice.callId
                 if (!watching) {
                     watching = true

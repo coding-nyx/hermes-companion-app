@@ -353,21 +353,22 @@ class CompanionViewModel(
             val session = invitation.sessionId.takeIf { it.isNotBlank() }?.let { SessionRef(it, invitation.profile, "", 0) }
             val target = StudioVoiceTarget(owner = "", origin = OriginPolicy.canonicalize(invitation.origin), profile = invitation.profile,
                 session = session, newThread = session == null)
-            try {
-                val ready = prepareStudioVoiceContext(target, { _state.value }, { true },
-                    connect = { origin -> connect(origin, reuseAuthenticatedSession = true); connectJob?.join() },
-                    selectProfile = ::selectProfile, openSession = ::openSession,
-                    closeConversation = { if (_state.value.inRoom) rooms.closeRoom() },
-                    newThread = chat::newThread)
-                if (!ready) { noteError("That call's conversation isn't available on this phone."); return@launch }
-                _state.update { it.copy(tab = MainTab.THREADS, chatMinimized = false) }
-                if (voiceStream.isActive) return@launch
-                runtime.incomingCalls.armAnswer(invitation)
-                toggleVoiceStream()
-                // Studio shows the conversation the call belongs to, as a tap on Voice there would.
-                returnToStudioVoiceConversation()
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { noteError(e.message ?: "The call couldn't start") }
+            app.hermes.companion.calls.startAnsweredCall(invitation, runtime.incomingCalls,
+                prepare = {
+                    prepareStudioVoiceContext(target, { _state.value }, { true },
+                        connect = { origin -> connect(origin, reuseAuthenticatedSession = true); connectJob?.join() },
+                        selectProfile = ::selectProfile, openSession = ::openSession,
+                        closeConversation = { if (_state.value.inRoom) rooms.closeRoom() },
+                        newThread = chat::newThread).also { if (it) _state.update { s -> s.copy(tab = MainTab.THREADS, chatMinimized = false) } }
+                },
+                voiceActive = { voiceStream.isActive },
+                speechBlocked = ::speechBlocked,
+                startVoice = {
+                    toggleVoiceStream()
+                    // Studio shows the conversation the call belongs to, as a tap on Voice there would.
+                    returnToStudioVoiceConversation()
+                },
+                showReason = { noteError(it) })
         }
     }
 
