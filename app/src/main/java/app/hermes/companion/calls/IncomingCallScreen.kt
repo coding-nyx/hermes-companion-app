@@ -50,6 +50,8 @@ data class IncomingCallUi(
     val connecting: Boolean = false,
     /** The call is over (expired, answered elsewhere, cancelled): shown instead of the buttons. */
     val endedMessage: String? = null,
+    /** The phone is locked: say only that a call is coming. Who is calling and why wait until the user unlocks. */
+    val concealed: Boolean = false,
 )
 
 /**
@@ -72,14 +74,15 @@ fun IncomingCallScreen(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = inset, vertical = CompanionSpace.Xl),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
-            Text(if (ui.test) "Test call" else "Incoming call", style = CompanionType.Label, color = CompanionColor.TextDim,
+            Text(if (ui.test && !ui.concealed) "Test call" else "Incoming call", style = CompanionType.Label, color = CompanionColor.TextDim,
                 modifier = Modifier.semantics { heading() }.testTag("call.kicker"))
-            Box(Modifier.padding(top = CompanionSpace.Xl)) { IdentityAvatar(ui.profile.ifBlank { ui.agent }, ui.agent, size = 96.dp) }
-            Text(ui.agent, style = CompanionType.Title, textAlign = TextAlign.Center,
+            val shownAgent = if (ui.concealed) "Hermes" else ui.agent
+            Box(Modifier.padding(top = CompanionSpace.Xl)) { IdentityAvatar(if (ui.concealed) "hermes" else ui.profile.ifBlank { ui.agent }, shownAgent, size = 96.dp) }
+            Text(shownAgent, style = CompanionType.Title, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = CompanionSpace.Lg).testTag("call.agent"))
-            Text(if (ui.test) "is calling to show you this screen" else "is calling you", style = CompanionType.Secondary,
-                textAlign = TextAlign.Center, modifier = Modifier.padding(top = CompanionSpace.Xs))
-            if (ui.reason.isNotBlank() && !ui.test) Text(ui.reason, style = CompanionType.Body, textAlign = TextAlign.Center,
+            Text(when { ui.concealed -> "Unlock to see who is calling"; ui.test -> "is calling to show you this screen"; else -> "is calling you" },
+                style = CompanionType.Secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = CompanionSpace.Xs).testTag("call.subtitle"))
+            if (ui.reason.isNotBlank() && !ui.test && !ui.concealed) Text(ui.reason, style = CompanionType.Body, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = CompanionSpace.Xl).fillMaxWidth()
                     .background(CompanionColor.VoidSurface, RoundedCornerShape(CompanionSpace.RadiusCard)).padding(CompanionSpace.Lg)
                     .testTag("call.reason"))
