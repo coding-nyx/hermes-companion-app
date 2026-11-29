@@ -30,8 +30,25 @@ data class HandsClientState(
     val capabilities: Set<String> = emptySet(),
     val protectedPackages: Set<String> = emptySet(),
     val keepAwakeJson: String = """{"enabled":false,"available":false}""",
+    /** Raw wire code of the last problem. For logs and the host plugin only: use [HandsLinkCopy] for anything people read. */
     val error: String? = null,
-)
+    /** [armed] is a gating value (false unless Hands said true); [control] is the honest one. */
+    val control: HandsControl = HandsControl.OFF,
+    val linkError: HandsLinkError? = null,
+    val details: HandsStatusDetails = HandsStatusDetails(),
+    val compat: HandsCompat = HandsCompat.UNKNOWN,
+    /** When Hands last answered `/v1/status` (epoch ms), or null if it never has. */
+    val lastStatusAtMs: Long? = null,
+    /** The last control state we actually read before losing sight of Hands (ON or OFF), or null. */
+    val lastKnownControl: HandsControl? = null,
+) {
+    /** True when we cannot currently see Hands. */
+    val controlUnknown: Boolean get() = control == HandsControl.UNKNOWN
+    fun statusAgeMs(now: Long): Long? = lastStatusAtMs?.let { (now - it).coerceAtLeast(0) }
+    /** The sentence to show for the current problem, if any. */
+    val problem: String? get() = if (linkError == null || linkError == HandsLinkError.COMMAND_FAILED) HandsLinkCopy.message(error)
+        else HandsLinkCopy.message(linkError)
+}
 
 data class HandsReply(val ok: Boolean, val resultJson: String = "{}", val errorCode: String = "", val message: String = "")
 
@@ -42,8 +59,13 @@ class HandsClient(
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(125, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build(),
     private val endpointAllowed: (String) -> Boolean = ::isHandsEndpoint,
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** This build's version code, for the minimum-Companion check. 0 skips that check. */
+    private val companionVersion: Int = 0,
 ) {
-    private val mutable = MutableStateFlow(HandsClientState(configured = store.isSelected()))
+    // A selected Hands we have not asked yet is "unknown", not "off".
+    private val mutable = MutableStateFlow(HandsClientState(configured = store.isSelected(),
+        control = if (store.isSelected()) HandsControl.UNKNOWN else HandsControl.OFF))
     val state: StateFlow<HandsClientState> = mutable
     private val leases = mutableMapOf<String, LinkedHashSet<String>>()
     private val snapshots = mutableMapOf<String, String>()
@@ -69,7 +91,7 @@ class HandsClient(
         controlEpoch++
         snapshots.clear()
         observationEpochs.clear()
-        mutable.value = HandsClientState(configured = true)
+        mutable.value = HandsClientState(configured = true, control = HandsControl.UNKNOWN)
         // Keep the approved owner selected even if its foreground server has stopped.
         refreshUnlocked()
         true
@@ -203,7 +225,7 @@ class HandsClient(
         val owned = leases[controllerId]?.toList().orEmpty()
         if (owned.isEmpty()) return@withLock true
         val connection = store.load() ?: run {
-            mutable.value = mutable.value.copy(error = "hands_credentials_unavailable")
+            mutable.value = noted(HandsLinkError.CREDENTIALS_UNAVAILABLE.wire)
             return@withLock false
         }
         var released = true
@@ -221,14 +243,14 @@ class HandsClient(
             if (reply.ok) updateState(JSONObject(reply.resultJson))
             return true
         }
-        mutable.value = mutable.value.copy(error = "hands_release_uncertain")
+        mutable.value = noted(HandsLinkError.RELEASE_UNCERTAIN.wire)
         return false
     }
 
     private suspend fun releaseAll(): Boolean {
         val connection = store.load() ?: return !store.isSelected()
         if (inFlight > 0) {
-            mutable.value = mutable.value.copy(error = "hands_command_in_progress")
+            mutable.value = noted(HandsLinkError.COMMAND_IN_PROGRESS.wire)
             return false
         }
         for ((controller, holders) in leases.mapValues { it.value.toList() }) {
@@ -244,7 +266,7 @@ class HandsClient(
         if (!status.ok) return false
         updateState(JSONObject(status.resultJson), statusMetadata = true)
         if (mutable.value.armed || mutable.value.privacyActive) {
-            mutable.value = mutable.value.copy(error = "hands_owner_active")
+            mutable.value = noted(HandsLinkError.OWNER_ACTIVE.wire)
             return false
         }
         return true
@@ -252,9 +274,7 @@ class HandsClient(
 
     private suspend fun refreshUnlocked() {
         val connection = store.load() ?: run {
-            if (store.isSelected()) mutable.value = mutable.value.copy(reachable = false, armed = false,
-                screenControlAvailable = false,
-                keepAwakeJson = """{"enabled":false,"available":false}""", error = "hands_credentials_unavailable")
+            if (store.isSelected()) mutable.value = failed(HandsLinkError.CREDENTIALS_UNAVAILABLE)
             return
         }
         val reply = request(connection, "/v1/status")
@@ -273,8 +293,19 @@ class HandsClient(
             ?: """{"enabled":false,"available":false}""" else old.keepAwakeJson
         val screenControlAvailable = if (statusMetadata) (result.opt("screen_control_available") as? Boolean)
             ?: (result.opt("lanes") == "l0+l1") else old.screenControlAvailable
-        mutable.value = old.copy(configured = true, reachable = true, error = null,
-            armed = if (result.has("armed")) result.optBoolean("armed") else old.armed,
+        val armedNow = if (result.has("armed")) result.optBoolean("armed") else old.armed
+        // Hands answered, so control is known again. A reply that doesn't say keeps what we last read.
+        val control = when {
+            result.has("armed") -> if (armedNow) HandsControl.ON else HandsControl.OFF
+            old.control != HandsControl.UNKNOWN -> old.control
+            else -> if (armedNow) HandsControl.ON else HandsControl.OFF
+        }
+        val details = if (statusMetadata) HandsStatusDetails.from(result) else old.details
+        val compat = if (statusMetadata) HandsProtocol.evaluate(details.protocolVersion, details.minCompanion, companionVersion) else old.compat
+        mutable.value = old.copy(configured = true, reachable = true, error = null, linkError = null,
+            control = control, lastKnownControl = control, details = details, compat = compat,
+            lastStatusAtMs = if (statusMetadata) clock() else old.lastStatusAtMs,
+            armed = armedNow,
             backend = result.optString("backend", old.backend), target = result.optString("target", old.target),
             a11yBound = result.optBoolean("a11y_bound", old.a11yBound),
             screenControlAvailable = screenControlAvailable,
@@ -288,7 +319,11 @@ class HandsClient(
     }
 
     private suspend fun request(connection: HandsConnection, path: String, body: JSONObject? = null): HandsReply = withContext(Dispatchers.IO) {
-        if (!endpointAllowed(connection.endpoint)) return@withContext HandsReply(false, errorCode = "hands_invalid_endpoint")
+        if (!endpointAllowed(connection.endpoint)) {
+            mutable.value = failed(HandsLinkError.INVALID_ENDPOINT)
+            return@withContext HandsReply(false, errorCode = HandsLinkError.INVALID_ENDPOINT.wire,
+                message = HandsLinkCopy.message(HandsLinkError.INVALID_ENDPOINT).orEmpty())
+        }
         val attempts = if (body == null) 2 else 1
         for (attempt in 1..attempts) {
             try {
@@ -300,11 +335,9 @@ class HandsClient(
                     val raw = response.body?.string().orEmpty()
                     val parsed = runCatching { JSONObject(raw) }.getOrNull()
                     if (!response.isSuccessful || parsed == null || parsed.opt("ok") !is Boolean) {
-                        val code = if (response.code == 401 || response.code == 403) "hands_unauthorized" else "hands_invalid_response"
-                        mutable.value = mutable.value.copy(reachable = false, armed = false,
-                            screenControlAvailable = false,
-                            keepAwakeJson = """{"enabled":false,"available":false}""", error = code)
-                        return@withContext HandsReply(false, errorCode = code, message = "Open Hands to reconnect")
+                        val link = if (response.code == 401 || response.code == 403) HandsLinkError.UNAUTHORIZED else HandsLinkError.INVALID_RESPONSE
+                        mutable.value = failed(link)
+                        return@withContext HandsReply(false, errorCode = link.wire, message = HandsLinkCopy.message(link).orEmpty())
                     }
                     if (parsed.getBoolean("ok")) {
                         val result = parsed.optJSONObject("result") ?: JSONObject()
@@ -312,7 +345,7 @@ class HandsClient(
                     } else {
                         val error = parsed.optJSONObject("error") ?: JSONObject()
                         val code = error.optString("code", "hands_command_failed")
-                        mutable.value = mutable.value.copy(error = code)
+                        mutable.value = noted(code)
                         return@withContext HandsReply(false, errorCode = code, message = error.optString("message"))
                     }
                 }
@@ -323,16 +356,35 @@ class HandsClient(
                     kotlinx.coroutines.delay(250L)
                     continue
                 }
-                mutable.value = mutable.value.copy(reachable = false, armed = false,
-                    screenControlAvailable = false,
-                    keepAwakeJson = """{"enabled":false,"available":false}""", error = "hands_unavailable")
-                return@withContext HandsReply(false, errorCode = "hands_unavailable", message = "Open Hands; external control remains selected")
+                mutable.value = failed(HandsLinkError.UNREACHABLE)
+                return@withContext HandsReply(false, errorCode = HandsLinkError.UNREACHABLE.wire,
+                    message = HandsLinkCopy.message(HandsLinkError.UNREACHABLE).orEmpty())
             }
         }
-        HandsReply(false, errorCode = "hands_unavailable", message = "Open Hands; external control remains selected")
+        HandsReply(false, errorCode = HandsLinkError.UNREACHABLE.wire, message = HandsLinkCopy.message(HandsLinkError.UNREACHABLE).orEmpty())
     }
 
+    /**
+     * Hands could not be read. We say so (control UNKNOWN, with the last state we did see) instead of
+     * claiming it is off: a Hands that re-arms by itself may well be armed.
+     *
+     * [HandsClientState.armed] still goes false here on purpose. It is the value the host's gating reads,
+     * and an unreadable Hands is never treated as armed (commands could not reach it anyway).
+     */
+    private fun failed(link: HandsLinkError): HandsClientState {
+        val old = mutable.value
+        val seen = if (old.control != HandsControl.UNKNOWN) old.control else old.lastKnownControl
+        return old.copy(reachable = false, armed = false, screenControlAvailable = false,
+            keepAwakeJson = KEEP_AWAKE_OFF, control = HandsControl.UNKNOWN, lastKnownControl = seen,
+            error = link.wire, linkError = link)
+    }
+
+    /** A problem that does not change what we know about control (Hands answered, or this is local bookkeeping). */
+    private fun noted(wire: String): HandsClientState =
+        mutable.value.copy(error = wire, linkError = HandsLinkError.fromWire(wire) ?: HandsLinkError.COMMAND_FAILED)
+
     companion object {
+        private const val KEEP_AWAKE_OFF = """{"enabled":false,"available":false}"""
         private val PROTECTED_RULE = Regex("^[a-z_][a-z0-9_]*(\\.[a-z0-9_]+)+(\\.\\*)?$")
         private val INVALIDATE_OBSERVATION = setOf("device.arm", "device.disarm", "device.click", "device.long_press", "device.double_tap", "device.pinch", "device.type", "device.swipe",
             "device.scroll", "device.press", "device.open_app", "device.screenshot", "device.agent_screen.start", "device.agent_screen.stop")
