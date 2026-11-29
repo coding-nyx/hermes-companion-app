@@ -191,8 +191,14 @@ class DeviceNodeCoordinator(
         }
     }
     fun disconnectExternalHands() { scope.launch {
-        if (!handsClient.stopAll() || !handsClient.disconnect()) _errors.tryEmit(HandsLinkCopy.DISCONNECT_BLOCKED)
-        else { eventBridge.reset(); notifications.invalidateRoute(); transcripts.invalidateRoute(); refreshLaneRegistrations() }
+        val outcome = handsClient.disconnectCompletely()
+        if (outcome == HandsClient.DisconnectOutcome.BLOCKED) { _errors.tryEmit(HandsLinkCopy.DISCONNECT_BLOCKED); return@launch }
+        eventBridge.reset(); notifications.invalidateRoute(); transcripts.invalidateRoute(); refreshLaneRegistrations()
+        when (outcome) {
+            HandsClient.DisconnectOutcome.ALREADY_REMOVED -> _errors.tryEmit(HandsLinkCopy.DISCONNECT_ALREADY_REMOVED)
+            HandsClient.DisconnectOutcome.NOT_REACHED -> _errors.tryEmit(HandsLinkCopy.DISCONNECT_LEFT_ACCESS)
+            else -> Unit
+        }
     } }
     fun refreshExternalHands() { if (handsClient.state.value.configured) scope.launch { handsClient.refresh() } }
 

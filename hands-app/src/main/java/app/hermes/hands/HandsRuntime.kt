@@ -76,15 +76,19 @@ class HandsRuntime(
         protectedPackages = preferences.getStringSet("protected", emptySet()).orEmpty().toSet(),
     ))
     val state: StateFlow<HandsState> = _state
-    private val lease = ControlLease(SystemClock::elapsedRealtime)
+    internal val lease = ControlLease(SystemClock::elapsedRealtime)
     private val commands = ReentrantLock()
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pairingBoundary = LocalPairingBoundary(commands, { revokeControl() },
         remotePairing::openWindow, ::requirePairingReady,
         { _localAuthorization.value != null || remotePairing.state.value.let { it.open || it.pending != null } })
     val secureEntry by lazy { HandsSecureEntryController(context, this) }
-    internal val eventEngine by lazy { HandsEventEngine(context) }
-    val notifications by lazy {
+    internal val eventEngine: HandsEventEngine by lazy {
+        HandsEventEngine(context).also { engine ->
+            engine.mayReadNotificationContent = { id -> notifications.state.value.let { it.enabled && it.clientId == id } }
+        }
+    }
+    val notifications: HandsNotifications by lazy {
         HandsNotifications(context, { state.value.protectedPackages },
             { DevicePrivacy.active || pairingBoundary.isProtected }).also { n ->
             n.onAcceptedEvent = { payload -> eventEngine.emit("notification", payload) }
@@ -161,13 +165,15 @@ class HandsRuntime(
         return reply.getJSONObject("result")
     }
 
-    fun executeScheduled(id: String, action: String, args: JSONObject) {
+    /** [owner] is the client that scheduled the run; only it is shown the arguments. */
+    fun executeScheduled(id: String, action: String, args: JSONObject, owner: String? = null) {
         eventEngine.emit(
             "scheduler",
             JSONObject()
                 .put("id", id)
                 .put("action", action)
                 .put("args", args),
+            owner,
         )
     }
 
@@ -184,10 +190,34 @@ class HandsRuntime(
         _state.value = state.value.copy(protectedPackages = packages.toSet())
     }
 
+    /** Destinations agents asked to send phone events to, and which of them the owner has allowed. */
+    val webhookDestinations: StateFlow<List<WebhookDestination>> get() = eventEngine.destinations
+    fun allowWebhookDestination(authority: String) = eventEngine.approveDestination(authority)
+    fun removeWebhookDestination(authority: String) = eventEngine.removeDestination(authority)
+
     fun revokeClient(id: String) {
-        if (activeClientId == id) disarmControl()
-        notifications.onClientRevoked(id)
-        tokens.revoke(id)
+        // The credential goes first: even if stopping what the client held fails, the token no longer works.
+        try { tokens.revoke(id) } finally { forgetClient(id) }
+    }
+
+    /**
+     * Ends everything a client held (control, notification scope, event subscriptions). The token itself is removed
+     * separately, and first. Each step is tried even if an earlier one fails, failures are logged, and if stopping control
+     * itself fails the lease is revoked directly: a client's lease must never outlive its token.
+     */
+    private fun forgetClient(id: String) {
+        try {
+            if (activeClientId == id || lease.holders().any { it.owner.startsWith("$id:") }) {
+                try { disarmControl() }
+                catch (failure: Exception) {
+                    android.util.Log.w("HandsRuntime", "Stopping control for a removed client failed; revoking its lease directly", failure)
+                    synchronized(holderClassification) { lease.revoke(); directOnlyHolders.clear() }
+                }
+            }
+        } finally {
+            try { notifications.onClientRevoked(id) } catch (failure: Exception) { android.util.Log.w("HandsRuntime", "Could not end a removed client's notification sharing", failure) }
+            try { eventEngine.onClientRevoked(id) } catch (failure: Exception) { android.util.Log.w("HandsRuntime", "Could not end a removed client's event subscriptions", failure) }
+        }
     }
 
     fun configureNotifications(enabled: Boolean, clientId: String?, packages: Set<String>, content: String,
@@ -224,7 +254,8 @@ class HandsRuntime(
         notifications.refresh()
     }
 
-    fun issueLocalClient(label: String, approvalId: String, protectedAdditions: Set<String> = emptySet()): Pair<ClientTokens.Client, String> {
+    fun issueLocalClient(label: String, approvalId: String, protectedAdditions: Set<String> = emptySet(),
+        callerPackage: String? = null): Pair<ClientTokens.Client, String> {
         check(_localAuthorization.value == approvalId) { "approval_cancelled" }
         requireLocalAuthorizationReady()
         if (protectedAdditions.isNotEmpty()) {
@@ -233,12 +264,22 @@ class HandsRuntime(
             preferences.edit().putStringSet("protected", combined).apply()
             _state.value = state.value.copy(protectedPackages = combined)
         }
-        val issued = tokens.issue(label)
+        // The old credential stays valid until the new one is confirmed: a cancelled approval undoes only the new one.
+        val issued = tokens.issueFor(label, callerPackage, replaceExisting = false)
         if (_localAuthorization.value != approvalId) {
-            tokens.revoke(issued.first.id)
+            tokens.revoke(issued.client.id)
             throw IllegalStateException("approval_cancelled")
         }
-        return issued
+        // Re-approving an app replaces its old access. Remove the old tokens first, then what they held. If removing
+        // them fails, the new credential is withdrawn too, so the outcome is all or nothing.
+        try {
+            if (issued.replaced.isNotEmpty()) tokens.revokeAll(issued.replaced.map { it.id })
+        } catch (failure: Exception) {
+            runCatching { tokens.revoke(issued.client.id) }
+            throw failure
+        }
+        issued.replaced.forEach { forgetClient(it.id) }
+        return issued.client to issued.token
     }
 
     private fun requireLocalAuthorizationReady() {
@@ -265,7 +306,7 @@ class HandsRuntime(
                 port = 8766,
                 remoteIdentity = identity,
                 pair = remotePairing::request,
-                streamEvents = { listener -> eventEngine.addStreamListener(listener) },
+                streamEvents = { reader, listener -> eventEngine.addClientStreamListener(reader.id, listener) },
             )
             next.start()
             remoteServer = next
@@ -385,7 +426,7 @@ class HandsRuntime(
     /** Local preview uses the same approved session; it never acquires a remote controller lease. */
     fun openPreview(): Int {
         check(state.value.serving && (state.value.target == "agent" || state.value.target == "auto")) { "Start the service and select the agent screen first." }
-        check(state.value.backend != "accessibility") { "Select Shizuku or Hybrid for the separate agent screen." }
+        check(state.value.backend != "accessibility") { "Choose Automatic control or Shizuku to use the separate agent screen." }
         val epoch = lease.currentEpoch()
         if (privilegedSession == 0L) privilegedSession = shizuku.beginSession()
         check(state.value.serving && lease.currentEpoch() == epoch) { "disarmed" }
@@ -400,7 +441,7 @@ class HandsRuntime(
             tokens::authenticate,
             { status() },
             ::command,
-            streamEvents = { listener -> eventEngine.addStreamListener(listener) },
+            streamEvents = { reader, listener -> eventEngine.addClientStreamListener(reader.id, listener) },
         )
         next.start()
         server = next
@@ -463,6 +504,71 @@ class HandsRuntime(
         } finally { commands.unlock() }
     }
 
+    private fun packageDenyRules(): List<String> = LaunchGuard.denyRules(state.value.protectedPackages, context.packageName)
+    private fun requirePackageAllowed(pkg: String) = LaunchGuard.requireAllowed(pkg, state.value.protectedPackages, context.packageName)
+
+    /** Reads the package name inside an APK; replaceable in tests (Robolectric cannot parse a real APK). */
+    internal var archivePackageName: (String) -> String? = { path ->
+        runCatching { context.packageManager.getPackageArchiveInfo(path, 0)?.packageName }.getOrNull()
+    }
+
+    /** The package name inside an APK Hands can read, or null. */
+    private fun apkPackage(path: String): String? = archivePackageName(path)?.takeIf { it.isNotBlank() }
+
+    /**
+     * A private copy of an APK that only Hands can write, so the file cannot be swapped between the package-name check
+     * and the install. Older copies are removed first. Null when the source cannot be read.
+     */
+    private fun stageApk(path: String): java.io.File? = runCatching {
+        val source = java.io.File(path)
+        require(source.isFile && source.canRead())
+        val dir = java.io.File(context.cacheDir, "hands-install").also { it.mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        java.io.File(dir, "${java.util.UUID.randomUUID()}.apk").also { source.copyTo(it, overwrite = false) }
+    }.getOrNull()
+
+    /**
+     * The one rule for opening, installing and uninstalling apps (see [LaunchGuard]): refuses with `protected_package`
+     * (or `apk_unreadable`, `guard_unavailable`) and returns the arguments to act on. For an install through the
+     * installer screen, the APK is copied to a private file, its package name is checked on the copy, and the copy is
+     * what gets installed. When a Shizuku service does the work, the service is asked to prove it enforces the deny list
+     * first (an older one would ignore it), the deny list is attached (replacing anything the agent sent), and the
+     * service reads the APK itself as the shell user, so a name Hands can read is only a first check here.
+     */
+    internal fun guardPackageAction(action: String, args: JSONObject, shizukuBound: Boolean, serviceEnforcesGuard: () -> Boolean): JSONObject {
+        when (action) {
+            "device.open_app" -> requirePackageAllowed(args.optString("package"))
+            "device.apps.uninstall" -> {
+                requirePackageAllowed(args.optString("package"))
+                if (args.optBoolean("silent", false) && shizukuBound) {
+                    check(serviceEnforcesGuard()) { "guard_unavailable" }
+                    return JSONObject(args.toString()).put("deny_packages", JSONArray(packageDenyRules()))
+                }
+            }
+            "device.apps.install" -> {
+                args.optString("package").takeIf { it.isNotBlank() }?.let(::requirePackageAllowed)
+                val path = args.optString("path")
+                if (shizukuBound) {
+                    check(serviceEnforcesGuard()) { "guard_unavailable" }
+                    if (path.isNotBlank()) apkPackage(path)?.let(::requirePackageAllowed)
+                    return JSONObject(args.toString()).put("deny_packages", JSONArray(packageDenyRules()))
+                }
+                if (path.isNotBlank()) {
+                    val staged = stageApk(path) ?: throw IllegalStateException("apk_unreadable")
+                    try { requirePackageAllowed(apkPackage(staged.absolutePath) ?: throw IllegalStateException("apk_unreadable")) }
+                    catch (failure: Exception) { staged.delete(); throw failure }
+                    return JSONObject(args.toString()).put("path", staged.absolutePath)
+                }
+            }
+        }
+        return args
+    }
+
+    /** This Hands build's version name, for `/v1/status`; null when Android cannot say. */
+    private val appVersion: String? by lazy {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
     fun leaseRemainingSeconds(): Long = lease.remainingSeconds()
 
     fun status(): JSONObject {
@@ -478,7 +584,9 @@ class HandsRuntime(
             "auto" -> if ((locked || !screenOn || !accessibilityReady()) && (st.backend != "accessibility" && engine.bound && engine.permissionGranted)) "agent" else "primary"
             else -> st.target
         }
-        return ok(JSONObject().put("service", "hermes-hands").put("protocol_version", 1)
+        return ok(JSONObject().put("service", "hermes-hands").put("protocol_version", PROTOCOL_VERSION)
+            .put("min_companion", MIN_COMPANION_VERSION_CODE)
+            .also { reply -> appVersion?.let { reply.put("app_version", it) } }
             .put("always_on", st.alwaysOn).put("allow_unattended_rearm", st.allowUnattendedRearm)
             .put("battery_unrestricted", st.batteryUnrestricted)
             .put("armed", st.armed).put("consent_approved", st.consent).put("backend", st.backend)
@@ -507,6 +615,11 @@ class HandsRuntime(
         if (!controller.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return error("bad_args", "A controller_id is required")
         val owner = client.id + ":" + controller
         if (action == "device.status" || action == "device.agent_screen.status") return status()
+        // A client can always withdraw its own access, even while control is paused for private entry or pairing.
+        if (action == REVOKE_SELF) return try {
+            revokeClient(client.id)
+            ok(JSONObject().put("revoked", true))
+        } catch (failure: Exception) { failure(failure) }
         if (action == "device.agent_screen.stop") { disarm(); return status() }
         if (action == "device.disarm") {
             if (request.has("lease_id")) try {
@@ -756,19 +869,14 @@ class HandsRuntime(
                     shizuku.execute("device.shell.exec", args, 0)
                 }
                 action == "device.apps.install" -> {
-                    if (shizuku.status.value.bound) {
-                        shizuku.execute("device.apps.install", args, 0)
-                    } else {
-                        checkNotNull(deviceTools.execute(action, args) { executionPermit() })
-                    }
+                    val checked = guardPackageAction(action, args, shizuku.status.value.bound) { shizuku.packageGuardCapable() }
+                    if (shizuku.status.value.bound) shizuku.execute("device.apps.install", checked, 0)
+                    else checkNotNull(deviceTools.execute(action, checked) { executionPermit() })
                 }
                 action == "device.apps.uninstall" -> {
-                    val silent = args.optBoolean("silent", false)
-                    if (silent && shizuku.status.value.bound) {
-                        shizuku.execute("device.apps.uninstall", args, 0)
-                    } else {
-                        checkNotNull(deviceTools.execute(action, args) { executionPermit() })
-                    }
+                    val checked = guardPackageAction(action, args, shizuku.status.value.bound) { shizuku.packageGuardCapable() }
+                    if (checked.optBoolean("silent", false) && shizuku.status.value.bound) shizuku.execute("device.apps.uninstall", checked, 0)
+                    else checkNotNull(deviceTools.execute(action, checked) { executionPermit() })
                 }
                 action == "device.secure_entry" -> ok(secureEntry.command(owner, args) { executionPermit(allowPrivate = true) })
                 action in HandsNotifications.ACTIONS -> checkNotNull(notifications.command(client.id, action, args) { executionPermit() })
@@ -776,7 +884,7 @@ class HandsRuntime(
                 action in HandsSecureSettingsTools.ACTIONS -> checkNotNull(secureSettingsTools.execute(action, args) { executionPermit() })
                 action in HandsDeviceTools.ACTIONS -> checkNotNull(deviceTools.execute(action, args) { executionPermit() })
                 action in HandsConnectivityTools.ACTIONS -> ok(checkNotNull(connectivityTools.execute(action, args) { executionPermit() }))
-                action in HandsPimTelephonyTools.ACTIONS -> ok(checkNotNull(pimTelephonyTools.execute(action, args) { executionPermit() }))
+                action in HandsPimTelephonyTools.ACTIONS -> ok(checkNotNull(pimTelephonyTools.execute(action, args, client.id) { executionPermit() }))
                 action in HandsPackageIntentTools.ACTIONS -> ok(checkNotNull(packageIntentTools.execute(action, args) { executionPermit() }))
                 action in HandsCameraOcrTools.ACTIONS -> ok(checkNotNull(cameraOcrTools.execute(action, args) { executionPermit() }))
                 action in HandsEventEngine.ACTIONS -> ok(checkNotNull(eventEngine.execute(action, client.id, args) { executionPermit() }))
@@ -910,6 +1018,8 @@ class HandsRuntime(
         val targetPkg = args.optString("package")
         val protected = st.protectedPackages + context.packageName
         check(!DeviceLanePolicy.isProtected(targetPkg, protected)) { "protected_package" }
+        // Opening an app by name is a launch like any other: never Settings, an installer or a permission screen.
+        if (action == "device.open_app") guardPackageAction(action, args, false) { true }
         if (privileged) {
             if (!shizuku.status.value.bound && shizuku.status.value.running && shizuku.status.value.permissionGranted) {
                 runCatching { shizuku.connect(waitMs = 1000) }
@@ -1227,7 +1337,7 @@ class HandsRuntime(
         private val LOCAL_PERMISSION_REQUESTS = mapOf("device.files.enable" to "files",
             "device.notifications.nls.enable" to "notifications", "device.notifications.enable" to "notifications",
             "device.accessibility.enable" to "accessibility")
-        private val LOCAL_PERMISSION_PAGES = mapOf("accessibility" to "accessibility", "notification_listener" to "notifications",
+        internal val LOCAL_PERMISSION_PAGES = mapOf("accessibility" to "accessibility", "notification_listener" to "notifications",
             "dnd_access" to "dnd", "usage_access" to "usage", "write_settings" to "brightness",
             "app_details" to "app_settings", "battery_optimization" to "app_settings")
         private val SCREEN_ACTIONS = setOf(
@@ -1258,6 +1368,12 @@ class HandsRuntime(
             "device.recorder.call_sync",
             "device.recorder.audio.pull",
         )
+        /** Wire protocol of `/v1/status` and `/v1/commands`. Bump only for a change an older Companion cannot read. */
+        const val PROTOCOL_VERSION = 1
+        /** Oldest Companion build (its version code) this Hands works with. Companion shows "Update Companion" below it. */
+        const val MIN_COMPANION_VERSION_CODE = 1
+        /** Not advertised to agents: it ends the calling client's own credential (Companion uses it on Disconnect). */
+        const val REVOKE_SELF = "device.client.revoke_self"
         val CAPABILITIES = SCREEN_ACTIONS +
             HandsDeviceTools.ACTIONS +
             HandsNotifications.ACTIONS +

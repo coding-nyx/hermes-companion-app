@@ -13,6 +13,7 @@ import app.hermes.hands.client.HandsConnection
 import app.hermes.hands.client.HandsConnectionStore
 import app.hermes.hands.client.HandsControl
 import app.hermes.hands.client.HandsEventStream
+import app.hermes.hands.client.HandsLinkCopy
 import app.hermes.hands.client.StreamHealth
 import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.Dispatcher
@@ -20,6 +21,8 @@ import okhttp3.mockwebserver.RecordedRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -230,6 +233,69 @@ class DeviceNodeHandsLinkTest {
         withContext(Dispatchers.Default) { awaitHealth(StreamHealth.OFF) }
         node.pauseForBackgroundLimit()
         assertEquals(StreamHealth.OFF, events.health.value)
+    }
+
+    @Test fun `disconnect asks Hands to revoke this phone, and says so when Hands could not`() = runTest {
+        val actions = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var revokeAnswer = """{"ok":true,"result":{"revoked":true}}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/v1/status") return status(false)
+                val action = JSONObject(request.body.readUtf8()).getString("action")
+                actions += action
+                return MockResponse().setBody(if (action == "device.client.revoke_self") revokeAnswer else """{"ok":true,"result":{"armed":false}}""")
+            }
+        }
+        val node = node(this)
+        val notice = kotlinx.coroutines.CompletableDeferred<String>()
+        backgroundScope.launch(Dispatchers.Unconfined) { notice.complete(node.errors.first()) }
+        node.disconnectExternalHands()
+        withContext(Dispatchers.Default) {
+            val until = System.nanoTime() + 8_000_000_000
+            while ("device.client.revoke_self" !in actions) { check(System.nanoTime() < until) { "no revoke, saw $actions" }; kotlinx.coroutines.delay(20) }
+        }
+        assertEquals(listOf("device.disarm", "device.client.revoke_self"), actions.toList())
+        // Hands answered, so nothing needs saying.
+        assertFalse(notice.isCompleted)
+
+        // The same on a Hands that cannot remove it: the person is told where to do it.
+        revokeAnswer = """{"ok":false,"error":{"code":"unsupported_action","message":"x"}}"""
+        actions.clear()
+        node.disconnectExternalHands()
+        withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeout(8_000) { notice.await() } }
+        assertEquals(HandsLinkCopy.DISCONNECT_LEFT_ACCESS, notice.getCompleted())
+        assertFalse(snakeCase.containsMatchIn(notice.getCompleted()))
+    }
+
+    private suspend fun TestScope.disconnectNotice(prepare: () -> Unit): String {
+        val node = node(this)
+        val notice = kotlinx.coroutines.CompletableDeferred<String>()
+        backgroundScope.launch(Dispatchers.Unconfined) { notice.complete(node.errors.first()) }
+        prepare()
+        node.disconnectExternalHands()
+        return withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeout(8_000) { notice.await() } }
+    }
+
+    @Test fun `disconnect says so plainly when Hands had already removed this phone`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(401)
+                .setBody("""{"ok":false,"error":{"code":"unauthorized","message":"x"}}""")
+        }
+        val text = disconnectNotice {}
+        assertEquals(HandsLinkCopy.DISCONNECT_ALREADY_REMOVED, text)
+        assertFalse(snakeCase.containsMatchIn(text))
+    }
+
+    @Test fun `disconnect warns when Hands cannot be reached to remove access`() = runTest {
+        val text = disconnectNotice { server.shutdown() }
+        assertEquals(HandsLinkCopy.DISCONNECT_LEFT_ACCESS, text)
+    }
+
+    @Test fun `disconnect refuses, with its own copy, while control is still on`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500).setBody("oops")
+        }
+        assertEquals(HandsLinkCopy.DISCONNECT_BLOCKED, disconnectNotice {})
     }
 
     private suspend fun awaitHealth(expected: StreamHealth) {

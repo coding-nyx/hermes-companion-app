@@ -387,7 +387,7 @@ control rate limit, as is `device.disarm`. No accessibility binding or foregroun
 for these three capabilities. Room-turn restrictions still apply at the tool layer.
 
 An authorized normal ARM can restore Hands Accessibility when its grant already exists,
-only for a primary-screen Accessibility backend or Hybrid without usable Shizuku. It never
+only for a primary-screen Accessibility backend or Automatic control (`hybrid`) without usable Shizuku. It never
 overrides a saved explicit OFF and never runs for direct-only, agent-screen or Shizuku-backed
 ARM. It is session recovery, not background monitoring.
 
@@ -492,7 +492,12 @@ While `ARMED` the phone **must** show: persistent notification `HERMES HAS HANDS
 |---|---|
 | `disarmed` | Hands off |
 | `no_device` | Nothing paired |
-| `protected_package` | Deny list |
+| `protected_package` | Deny list. Also `open_uri`, `intent.launch` and `packages.manage` aimed at a protected app, Hands, Settings, the package installer or a permission screen |
+| `invalid_webhook_url`, `webhook_url_credentials`, `webhook_requires_https`, `webhook_host_not_allowed`, `webhook_limit` | `device.webhooks.set` refused the address (see [Hands HTTP API](hands-http-api.md#webhooks)) |
+| `webhook_dns_timeout`, `webhook_dns_failed` | A webhook delivery could not resolve its host in time, or at all |
+| `apk_unreadable` | `device.apps.install` could not read the package name inside the APK, so it did not install it |
+| `guard_unavailable`, `guard_required` | An install or silent uninstall through Shizuku was refused because the service did not report that it enforces the protected-app list, or no list was sent |
+| `destination_not_approved` | A webhook test or delivery to a destination the phone owner has not allowed |
 | `stale_ref` | Click/type without a fresh snapshot |
 | `no_match` | `text=` did not uniquely match a node |
 | `no_focus` | `mobile_type` with no focused field — click the input first |

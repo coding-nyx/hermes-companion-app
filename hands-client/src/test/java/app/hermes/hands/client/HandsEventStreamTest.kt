@@ -5,6 +5,11 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -36,6 +41,25 @@ class HandsEventStreamTest {
     private val ready = "event: ready\ndata: {}\n\n"
     private fun frame(id: Int, type: String, data: String = "{}") = "id: $id\nevent: $type\ndata: $data\n\n"
 
+    /** One canned HTTP answer for [scripted]. No socket is involved, so these tests wait for nothing. */
+    private class Answer(val code: Int, val contentType: String = "text/event-stream", val body: String = "")
+    private fun sseAnswer(body: String) = Answer(200, body = body)
+
+    /** An OkHttp client that answers from a script, in order, and counts the requests it saw (never touches the network). */
+    private class Scripted(vararg answers: Answer) {
+        private val queue = ArrayDeque(answers.toList())
+        /** Answers actually served. */
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val client: OkHttpClient = OkHttpClient.Builder().addInterceptor { chain ->
+            // Once the test has what it needs the collector is cancelled, but the pump may already be asking again: that
+            // looks like a dropped connection, exactly as it would against a real server that went away.
+            val answer = synchronized(queue) { queue.removeFirstOrNull() } ?: throw java.io.IOException("script exhausted")
+            requests.incrementAndGet()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(answer.code).message("scripted")
+                .header("Content-Type", answer.contentType).body(answer.body.toResponseBody(answer.contentType.toMediaType())).build()
+        }.build()
+    }
+
     private fun <T> within(block: suspend () -> T): T = runBlocking { withTimeout(15_000) { block() } }
 
     @Test fun `delivers events, drops payloads, and sends the token and type filter`() = within {
@@ -60,42 +84,45 @@ class HandsEventStreamTest {
     }
 
     @Test fun `a dropped stream reconnects after a short backoff`() = within {
-        server.enqueue(sse(ready + frame(1, "notification")))
-        server.enqueue(sse(ready + frame(2, "notification")))
-        val got = stream().events().take(2).toList()
+        val http = Scripted(sseAnswer(ready + frame(1, "notification")), sseAnswer(ready + frame(2, "notification")))
+        val got = HandsEventStream(store!!, http.client, endpointAllowed = { it == endpoint }, sleep = { sleeps += it }).events().take(2).toList()
         assertEquals(listOf(1L, 2L), got.map { it.seq })
-        assertTrue(server.requestCount >= 2)
+        assertEquals(2, http.requests.get())
         assertEquals(listOf(1_000L), sleeps.take(1))
     }
 
     @Test fun `a server that drops right after ready keeps backing off`() = within {
-        repeat(4) { server.enqueue(sse(ready)) }
-        server.enqueue(sse(ready + frame(9, "network")))
+        val http = Scripted(*Array(4) { sseAnswer(ready) }, sseAnswer(ready + frame(9, "network")))
         // The clock never advances, so no stream is ever live for the 30 s needed to reset the backoff.
-        val s = HandsEventStream(store!!, endpointAllowed = { it == endpoint }, sleep = { sleeps += it }, now = { 0L })
+        val s = HandsEventStream(store!!, http.client, endpointAllowed = { it == endpoint }, sleep = { sleeps += it }, now = { 0L })
         assertEquals(9L, s.events().take(1).toList().single().seq)
         assertEquals(listOf(1_000L, 2_000L, 5_000L, 10_000L), sleeps.take(4))
     }
 
     @Test fun `a stream that stayed live resets the backoff`() = within {
         var clock = 0L
-        server.enqueue(sse(ready))
-        server.enqueue(sse(ready))
-        server.enqueue(sse(ready + frame(5, "network")))
+        val http = Scripted(sseAnswer(ready), sseAnswer(ready), sseAnswer(ready + frame(5, "network")))
         // Each connection reads `ready` at the clock's current time and ends 31 s later.
-        val s = HandsEventStream(store!!, endpointAllowed = { it == endpoint }, sleep = { sleeps += it },
+        val s = HandsEventStream(store!!, http.client, endpointAllowed = { it == endpoint }, sleep = { sleeps += it },
             now = { clock.also { clock += 31_000 } })
         assertEquals(5L, s.events().take(1).toList().single().seq)
         assertEquals(listOf(1_000L, 1_000L), sleeps.take(2))
     }
 
     @Test fun `server errors back off further each time and recover`() = within {
-        server.enqueue(MockResponse().setResponseCode(503))
-        server.enqueue(MockResponse().setResponseCode(503))
-        server.enqueue(MockResponse().setResponseCode(503))
-        server.enqueue(sse(ready + frame(3, "network")))
-        assertEquals(3L, stream().events().take(1).toList().single().seq)
+        // Scripted answers, no sockets: the whole sequence runs without waiting, so machine load cannot time it out.
+        val http = Scripted(Answer(503, "text/plain"), Answer(503, "text/plain"), Answer(503, "text/plain"), sseAnswer(ready + frame(3, "network")))
+        val s = HandsEventStream(store!!, http.client, endpointAllowed = { it == endpoint }, sleep = { sleeps += it })
+        assertEquals(3L, s.events().take(1).toList().single().seq)
         assertEquals(listOf(1_000L, 2_000L, 5_000L), sleeps.take(3))
+        assertEquals(4, http.requests.get())
+    }
+
+    @Test fun `the backoff keeps growing to its cap and the sequence is exactly the configured one`() = within {
+        val http = Scripted(*Array(7) { Answer(503, "text/plain") }, sseAnswer(ready + frame(1, "screen")))
+        val s = HandsEventStream(store!!, http.client, endpointAllowed = { it == endpoint }, sleep = { sleeps += it })
+        s.events().take(1).toList()
+        assertEquals(listOf(1_000L, 2_000L, 5_000L, 10_000L, 30_000L, 30_000L, 30_000L), sleeps.take(7))
     }
 
     @Test fun `a refused token ends the flow and is never retried`() = within {

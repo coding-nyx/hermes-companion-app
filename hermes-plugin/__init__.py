@@ -154,7 +154,7 @@ def _prompt(_info=None) -> str:
         "printable ASCII only; never invent a shell/clipboard/primary-display workaround for Unicode. "
         "Screen readiness is status.screen_control_available, falling back to a11y_bound only on older protocols. "
         "Shizuku screen control and private entry may work while a11y_bound=false. "
-        "A normal ARM may restore Hands Accessibility only for the primary Accessibility backend, or Hybrid "
+        "A normal ARM may restore Hands Accessibility only for the primary Accessibility backend, or Automatic (`hybrid`) "
         "when Shizuku is unavailable, if WRITE_SECURE_SETTINGS is granted and no explicit OFF is saved. "
         "Direct-only, agent-screen and Shizuku-backed ARM never do so. This recovery is not a background toggle. "
         "Accessibility ON uses an explicit tool call when needed for an authorized task: arm direct-only first if necessary, "

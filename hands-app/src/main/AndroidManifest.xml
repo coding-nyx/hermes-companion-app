@@ -30,6 +30,14 @@
     <!-- Hands owns every mobile permission; Companion only retains its chat/voice permissions. -->
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <queries>
+        <!-- Lets launch resolution see the guarded system apps (LaunchGuard). The broad package-visibility permission is deliberately not requested. -->
+        <package android:name="com.android.settings" />
+        <package android:name="com.samsung.android.settings" />
+        <package android:name="com.android.packageinstaller" />
+        <package android:name="com.google.android.packageinstaller" />
+        <package android:name="com.samsung.android.packageinstaller" />
+        <package android:name="com.android.permissioncontroller" />
+        <package android:name="com.google.android.permissioncontroller" />
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent><action android:name="android.accessibilityservice.AccessibilityService" /></intent>
         <!-- device.sms.compose: opens the messaging app pre-filled, no permission needed. -->

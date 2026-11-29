@@ -69,6 +69,8 @@ Mobile control is executed by the standalone **Hands** application (`app.hermes.
    - Tap **Share with agent** (or **Copy**) to share the connection payload (endpoint, SHA-256 TLS fingerprint, and 8-digit one-time code) with your agent.
    - When the agent sends `POST /v1/pair`, the phone displays an explicit in-app confirmation (*"Allow [Agent] to connect? From [IP]"*).
    - Tap **Allow** to grant the agent its revocable bearer token and full tool access.
+   - Companion on the same phone connects through Hands' own approval screen (one credential per app; connecting again replaces it, and **Disconnect** in Companion removes it from Hands). The screen marks the real Companion as verified.
+   - If an agent asks Hands to send phone events to a webhook, the address appears on the **Alerts** tab under **Event destinations** and nothing is sent until you tap **Allow**. Public hosts must use `https`; plain `http` works only on this phone, your home network or Tailscale.
 
 4. **Standalone `:hands-recorder` module (currently disabled)**:
    - On-device audio/call recording and Sherpa-ONNX offline transcription live in the standalone [`hands-recorder`](hands-recorder/README.md) library module (`settings.gradle.kts`). It is currently detached from `:hands-app` compilation and disabled (`device.recorder.*` returns `recorder_disabled`) while Hands stays focused on lightweight core device control (`~32 MB` debug APK).

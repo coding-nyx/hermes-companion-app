@@ -211,16 +211,80 @@ class HandsClient(
         true
     }
 
+    /** How a disconnect ended. Companion's own copy of the credential is cleared in every case except [BLOCKED]. */
+    enum class DisconnectOutcome {
+        /** Hands confirmed control is off and deleted this phone's credential. */
+        REVOKED,
+        /** Hands no longer recognised the credential (401): it had already been removed there. */
+        ALREADY_REMOVED,
+        /** Hands could not be reached, or does not know the command: the credential may still be valid there. */
+        NOT_REACHED,
+        /** Control is still on (or being used) in Hands, or the credential could not be read: nothing was changed. */
+        BLOCKED,
+    }
+
+    /** The outcome of the last [disconnect] or [disconnectCompletely]. */
+    @Volatile var lastDisconnect: DisconnectOutcome = DisconnectOutcome.REVOKED
+        private set
+
+    /** False after a disconnect that could not remove this phone's access on the Hands side. */
+    val lastDisconnectRevokedAccess: Boolean get() = lastDisconnect != DisconnectOutcome.NOT_REACHED
+
     /** An uncertain release keeps external mode selected; the operator can stop it in Hands. */
-    suspend fun disconnect(): Boolean = lock.withLock {
-        if (!releaseAll()) return@withLock false
+    suspend fun disconnect(): Boolean = lock.withLock { disconnectUnlocked(stopFirst = false) != DisconnectOutcome.BLOCKED }
+
+    /** Stop control, release this phone's holders, delete its credential in Hands, then forget it here. */
+    suspend fun disconnectCompletely(): DisconnectOutcome = lock.withLock { disconnectUnlocked(stopFirst = true) }
+
+    /**
+     * HTTP status of the last failed request (0 when it was not an HTTP answer). Hands answers 401 for a token it does not
+     * know, but also 403 for a browser Origin, a chunked body or a wrong Host: only 401 means "already removed".
+     */
+    @Volatile private var lastFailureStatus = 0
+
+    private fun unreadableOutcome(wire: String?): DisconnectOutcome? = when {
+        wire == HandsLinkError.UNAUTHORIZED.wire && lastFailureStatus == 401 -> DisconnectOutcome.ALREADY_REMOVED
+        wire == HandsLinkError.UNREACHABLE.wire -> DisconnectOutcome.NOT_REACHED
+        else -> null
+    }
+
+    private suspend fun disconnectUnlocked(stopFirst: Boolean): DisconnectOutcome {
+        var outcome = DisconnectOutcome.REVOKED
+        val connection = store.load()
+        // A Hands that no longer knows our token (401) or cannot be reached cannot be told to stop anything; the first
+        // is a finished job, the second is reported. Any other failure means control may still be on: keep everything.
+        if (stopFirst && connection != null) {
+            val reply = request(connection, "/v1/commands", JSONObject().put("action", "device.disarm")
+                .put("arguments", JSONObject()).put("controller_id", "companion-local-ui"))
+            if (reply.ok) {
+                controlEpoch++; leases.clear(); snapshots.clear(); observationEpochs.clear()
+            } else outcome = unreadableOutcome(reply.errorCode) ?: return recordBlocked()
+        }
+        if (outcome == DisconnectOutcome.REVOKED) {
+            mutable.value = mutable.value.copy(linkError = null)
+            if (!releaseAll()) outcome = unreadableOutcome(mutable.value.linkError?.wire) ?: return recordBlocked()
+        }
+        if (outcome == DisconnectOutcome.REVOKED && connection != null) {
+            // Ask Hands to delete this client's credential so Disconnect leaves no valid token behind.
+            val reply = request(connection, "/v1/commands", JSONObject().put("action", REVOKE_SELF)
+                .put("arguments", JSONObject()).put("controller_id", "companion-local-ui"))
+            outcome = when {
+                reply.ok -> DisconnectOutcome.REVOKED
+                reply.errorCode == HandsLinkError.UNAUTHORIZED.wire && lastFailureStatus == 401 -> DisconnectOutcome.ALREADY_REMOVED
+                else -> DisconnectOutcome.NOT_REACHED
+            }
+        }
+        leases.clear()
         store.clear()
         controlEpoch++
         snapshots.clear()
         observationEpochs.clear()
         mutable.value = HandsClientState()
-        true
+        lastDisconnect = outcome
+        return outcome
     }
+
+    private fun recordBlocked(): DisconnectOutcome = DisconnectOutcome.BLOCKED.also { lastDisconnect = it }
 
     /** Release only holders issued to this controller; lane cleanup is never a global stop. */
     suspend fun releaseController(controllerId: String): Boolean = lock.withLock {
@@ -329,6 +393,7 @@ class HandsClient(
                 message = HandsLinkCopy.message(HandsLinkError.INVALID_ENDPOINT).orEmpty())
         }
         val attempts = if (body == null) 2 else 1
+        lastFailureStatus = 0
         for (attempt in 1..attempts) {
             try {
                 val builder = Request.Builder().url(connection.endpoint.trimEnd('/') + path)
@@ -339,6 +404,7 @@ class HandsClient(
                     val raw = response.body?.string().orEmpty()
                     val parsed = runCatching { JSONObject(raw) }.getOrNull()
                     if (!response.isSuccessful || parsed == null || parsed.opt("ok") !is Boolean) {
+                        lastFailureStatus = response.code
                         val link = if (response.code == 401 || response.code == 403) HandsLinkError.UNAUTHORIZED else HandsLinkError.INVALID_RESPONSE
                         mutable.value = failed(link)
                         return@withContext HandsReply(false, errorCode = link.wire, message = HandsLinkCopy.message(link).orEmpty())
@@ -388,6 +454,8 @@ class HandsClient(
         mutable.value.copy(error = wire, linkError = HandsLinkError.fromWire(wire) ?: HandsLinkError.COMMAND_FAILED)
 
     companion object {
+        /** Hands command that ends the calling client's own credential. */
+        const val REVOKE_SELF = "device.client.revoke_self"
         private const val KEEP_AWAKE_OFF = """{"enabled":false,"available":false}"""
         private val PROTECTED_RULE = Regex("^[a-z_][a-z0-9_]*(\\.[a-z0-9_]+)+(\\.\\*)?$")
         private val INVALIDATE_OBSERVATION = setOf("device.arm", "device.disarm", "device.click", "device.long_press", "device.double_tap", "device.pinch", "device.type", "device.swipe",

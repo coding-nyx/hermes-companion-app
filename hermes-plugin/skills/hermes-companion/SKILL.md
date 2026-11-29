@@ -107,7 +107,7 @@ Host CLI (outside chat): `hermes companion qr`, `hermes companion list`, `hermes
 
 1. **`mobile_status`** / **`mobile_devices`** — paired? a11y? overlay? armed? which lanes?
 2. If multi-device or ambiguous: **`mobile_select_device`** (or pass `device=` on later calls).
-3. Connect Companion to Hands through local phone approval; permissions remain in Hands Access. If the host is unpaired: tell the user to run `hermes companion qr` on the host to scan or tap the link, or tap PAIR on the Device tab and approve on host. Stop.
+3. Connect Companion to Hands through local phone approval; permissions remain in Hands Access. If the host is unpaired: tell the user to run `hermes companion qr` on the host to scan or tap the link, or tap **Pair this phone** on the Device tab and approve on host. Stop.
 4. Choose the lane: files/direct APIs use `direct_only=true`, including when Accessibility is explicitly off. Check the selected screen and backend in `mobile_status`; arm using those selections. A saved explicit Accessibility OFF choice must not be automatically overridden. No separate local session approval is needed while the Hands service is running.
 5. **`mobile_arm` immediately** — before long planning text and before controls or personal-data reads — so the phone does not lock / sleep while you think. It returns `lanes`: **`l0+l1`** means Hands screen control is available too, **`l0`** means direct-API tools only. If you get `l0`, do not plan a snapshot/tap sequence — use an L0 tool or inspect Hands backend/readiness; never infer that Accessibility must be enabled. Check `keep_awake` and `working_lease_managed` in the result; arming does not wake/unlock an already sleeping phone.
 6. **`mobile_snapshot`** — work from `@eN` refs. Prefer snapshot over screenshot.
@@ -249,7 +249,7 @@ Disarm when done; agents must not issue artificial tool keepalives.
 - `mobile_accessibility_status` reports Hands binding and `screen_control_available`. Shizuku
   readiness can be true without Accessibility. `listed` alone does not prove a live binding.
 - With Hands `WRITE_SECURE_SETTINGS` already granted, a normal ARM can recover Hands Accessibility
-  on the primary screen when the selected backend is Accessibility, or Hybrid with Shizuku unavailable.
+  on the primary screen when the selected backend is Accessibility, or Automatic (`hybrid`) with Shizuku unavailable.
   It never overrides a saved OFF and never runs for direct-only, agent-display or Shizuku-backed ARM;
   it does not keep re-enabling the service in the background.
 - Call `mobile_accessibility_enable` explicitly when needed for an authorized task; it requires an armed holder;
