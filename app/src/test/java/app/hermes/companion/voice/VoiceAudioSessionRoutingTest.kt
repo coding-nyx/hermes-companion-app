@@ -30,7 +30,7 @@ class VoiceAudioSessionRoutingTest {
         override fun clearCommunicationDevice() { clears++; active = null }
         override fun outputDevices() = emptyList<DeviceInfo>()
         override fun hasBluetoothPermission() = true
-        override fun bluetoothPresent() = false
+        override fun voiceOutputRoute(): DeviceInfo? = null
         override fun listen(onChange: () -> Unit): AutoCloseable { listener = onChange; return AutoCloseable { listener = null } }
         override fun inputDeviceFor(route: AudioRoute): AudioDeviceInfo? = null
         fun plug(device: DeviceInfo) { devices += device; listener?.invoke() }
@@ -62,8 +62,11 @@ class VoiceAudioSessionRoutingTest {
         var lost = 0
         assertTrue(session.acquire { lost++ })
         port.plug(DeviceInfo(3, AudioDeviceInfo.TYPE_WIRED_HEADSET, "Headset"))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(RouteKind.WIRED, session.routes.value.active?.kind)
         port.unplug(3)
+        // The fall-back waits out a short grace period in case the headset comes straight back.
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
         assertEquals(RouteKind.SPEAKER, session.routes.value.active?.kind)
         assertEquals(0, lost)
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, manager.mode)
@@ -82,6 +85,28 @@ class VoiceAudioSessionRoutingTest {
         assertEquals(RouteKind.SPEAKER, session.routes.value.active?.kind)
         session.release()
         assertFalse(session.selectRoute(1))
+    }
+
+    @Test fun acquiringAndReleasingFromAnotherThreadStillRoutesOnMain() {
+        // The realtime peer acquires and releases audio from its own worker thread.
+        val port = Port(); val session = VoiceAudioSession(context, port)
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        var acquired = false
+        val worker = Thread { acquired = session.acquire {} }
+        looper.pause()
+        worker.start()
+        // The worker waits for main to run its request; let the main looper do so.
+        val deadline = System.currentTimeMillis() + 5_000
+        while (worker.isAlive && System.currentTimeMillis() < deadline) { looper.idle(); Thread.sleep(5) }
+        worker.join(1_000)
+        assertTrue(acquired)
+        assertEquals(RouteKind.SPEAKER, session.routes.value.active?.kind)
+        val releaser = Thread { session.release() }
+        releaser.start()
+        while (releaser.isAlive && System.currentTimeMillis() < deadline) { looper.idle(); Thread.sleep(5) }
+        releaser.join(1_000)
+        assertNull(session.routes.value.active)
+        assertEquals(1, port.clears)
     }
 
     @Test fun anotherCallOwningAudioLeavesRoutingAlone() {

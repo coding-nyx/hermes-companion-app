@@ -58,7 +58,7 @@ data class RouteState(
     val automatic: Boolean = true,
     val problem: RouteProblem? = null,
     val notice: RouteNotice? = null,
-    /** Bluetooth devices are connected but the "Nearby devices" permission is missing, so they can't be listed. */
+    /** The "Nearby devices" permission isn't granted, so Android may hide Bluetooth devices from the list. */
     val needsBluetoothPermission: Boolean = false,
 )
 
@@ -104,15 +104,30 @@ object RouteRules {
      * automatically (this is an assistant, not a phone call), and neither are Bluetooth headphones that
      * Android doesn't offer as a communication device: they are listed for a manual pick.
      */
-    fun automatic(available: List<AudioRoute>): AudioRoute? =
-        available.firstOrNull { it.kind == RouteKind.BLUETOOTH && it.hasMic }
-            ?: available.firstOrNull { (it.kind == RouteKind.WIRED || it.kind == RouteKind.USB) && it.hasMic }
-            ?: available.firstOrNull { it.kind == RouteKind.HEARING_AID }
-            ?: available.firstOrNull { it.isHeadset && it.viaCommunicationDevice }
-            ?: available.firstOrNull { it.kind == RouteKind.SPEAKER }
-            ?: available.firstOrNull { it.kind == RouteKind.EARPIECE }
-            ?: available.firstOrNull { it.viaCommunicationDevice }
+    fun automatic(available: List<AudioRoute>, skip: Set<Int> = emptySet()): AudioRoute? {
+        // [skip] holds routes the platform refused or never switched to: the next candidate is tried, ending at the speaker.
+        val usable = available.filter { it.id !in skip }
+        return usable.firstOrNull { it.kind == RouteKind.BLUETOOTH && it.hasMic }
+            ?: usable.firstOrNull { (it.kind == RouteKind.WIRED || it.kind == RouteKind.USB) && it.hasMic }
+            ?: usable.firstOrNull { it.kind == RouteKind.HEARING_AID }
+            ?: usable.firstOrNull { it.isHeadset && it.viaCommunicationDevice }
+            ?: usable.firstOrNull { it.kind == RouteKind.SPEAKER }
+            ?: usable.firstOrNull { it.kind == RouteKind.EARPIECE }
+            ?: usable.firstOrNull { it.viaCommunicationDevice }
+    }
 
-    /** Whether Hermes' own voice can leak back into the microphone on this route. */
-    fun echoRisk(active: AudioRoute?): Boolean = active?.isHeadset != true
+    /**
+     * Whether Hermes' own voice can leak back into the microphone on this route. Bluetooth headphones without a
+     * microphone count as a risk: the phone's microphone listens, and until this is verified on a device the
+     * guards stay on rather than risk Hermes answering itself.
+     */
+    fun echoRisk(active: AudioRoute?): Boolean = active == null || !active.isHeadset || active.kind == RouteKind.HEADPHONES
+
+    /** An output device that is Bluetooth: where "Headphones" audio is really going when the route is honest. */
+    fun isBluetoothOutput(type: Int): Boolean = type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+        type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER || type == AudioDeviceInfo.TYPE_BLE_BROADCAST
+
+    /** The same physical device after it reconnected with a new id. */
+    fun sameDevice(a: AudioRoute, b: AudioRoute): Boolean =
+        a.kind == b.kind && a.name.isNotBlank() && a.name.equals(b.name, ignoreCase = true)
 }

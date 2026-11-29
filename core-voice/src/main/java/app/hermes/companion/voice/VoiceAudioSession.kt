@@ -11,9 +11,6 @@ import app.hermes.companion.voice.route.AndroidAudioPort
 import app.hermes.companion.voice.route.AudioManagerRouter
 import app.hermes.companion.voice.route.AudioPort
 import app.hermes.companion.voice.route.RouteState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -22,9 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class VoiceAudioSession(private val context: Context, port: AudioPort? = null) : VoiceAudioSessionControl {
     private val manager = context.getSystemService(AudioManager::class.java)
-    private val router by lazy {
-        AudioManagerRouter(port ?: AndroidAudioPort(context), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
-    }
+    // The router confines itself to the main thread, so acquire/release may run on the realtime peer's worker.
+    private val router by lazy { AudioManagerRouter(port ?: AndroidAudioPort(context)) }
     override val routes: StateFlow<RouteState> get() = router.state
     private var request: AudioFocusRequest? = null
     private var ownsMode = false
@@ -79,6 +75,10 @@ class VoiceAudioSession(private val context: Context, port: AudioPort? = null) :
     companion object {
         val attributes: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        /** Read-aloud is playback, not a call: it plays on the normal media route (a Bluetooth headset's A2DP, else the speaker). */
+        val mediaAttributes: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     }
 }

@@ -38,6 +38,7 @@ class VoiceStreamEngine(
     private var activeGeneration = 0L
     private var streamState = VoiceStreamState.IDLE
     private var inactivityJob: Job? = null
+    private var routeJob: Job? = null
     private var lastSpeechAt = 0L
     private var silentRestarts = 0
     private var waitingForReply = false
@@ -82,6 +83,7 @@ class VoiceStreamEngine(
             lastSpeechAt = nowMs()
             waitingForReply = false
             updateState(VoiceStreamState.LISTENING)
+            followRoute(epoch)
             val output = outputFactory(SpeechCallbacks(
                 onStart = { onMain(epoch) { if (waitingForReply) updateState(VoiceStreamState.SPEAKING) } },
                 onCompleted = { onMain(epoch) {
@@ -291,7 +293,26 @@ class VoiceStreamEngine(
         onError(message)
     }
 
+    /**
+     * The system recogniser opens its own microphone, so a route change mid-listen (headset in or out) restarts
+     * it to pick up the new one. A turn already being transcribed is left alone.
+     */
+    private fun followRoute(epoch: Long) {
+        routeJob?.cancel()
+        routeJob = scope.launch(mainDispatcher) {
+            var last = audioSession.routes.value.active?.id
+            audioSession.routes.collect { now ->
+                val id = now.active?.id ?: return@collect
+                if (id == last) return@collect
+                val moved = last != null
+                last = id
+                if (moved && current(epoch) && !microphoneMuted && streamState == VoiceStreamState.LISTENING) startListeningLoop()
+            }
+        }
+    }
+
     private fun releaseResources() {
+        routeJob?.cancel(); routeJob = null
         inactivityJob?.cancel(); inactivityJob = null
         waitingForReply = false
         if (microphoneMuted) { microphoneMuted = false; onMutedChange(false) }

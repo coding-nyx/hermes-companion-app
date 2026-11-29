@@ -39,6 +39,35 @@ class VoiceStreamEngineTest {
         }
     }
 
+    private fun routeTo(id: Int) = app.hermes.companion.voice.route.RouteState(
+        active = app.hermes.companion.voice.route.AudioRoute(id, app.hermes.companion.voice.route.RouteKind.BLUETOOTH, "Buds $id"))
+
+    @Test fun aRouteChangeWhileListeningRestartsTheRecogniserOnTheNewMicrophone() = runTest {
+        Fixture(this).use { f ->
+            f.engine.startStream(); runCurrent()
+            f.audio.route.value = routeTo(1); runCurrent()
+            assertEquals("the first route is not a change", 1, f.input.starts)
+            f.audio.route.value = routeTo(2); runCurrent()
+            assertEquals(2, f.input.starts)
+            assertEquals(VoiceStreamState.LISTENING, f.engine.state)
+            assertTrue(f.errors.isEmpty())
+        }
+    }
+
+    @Test fun aRouteChangeWhileTranscribingOrMutedLeavesTheRecogniserAlone() = runTest {
+        Fixture(this).use { f ->
+            f.engine.startStream(); runCurrent()
+            f.audio.route.value = routeTo(1); runCurrent()
+            f.input.processing(); runCurrent()
+            assertEquals(VoiceStreamState.TRANSCRIBING, f.engine.state)
+            f.audio.route.value = routeTo(2); runCurrent()
+            assertEquals("a phrase being understood is not cut off", 1, f.input.starts)
+            f.engine.setMicrophoneMuted(true); runCurrent()
+            f.audio.route.value = routeTo(3); runCurrent()
+            assertEquals(1, f.input.starts)
+        }
+    }
+
     @Test fun aRoutePickedBeforeStartIsApplied() = runTest {
         Fixture(this).use { f ->
             f.engine.selectRoute(4)
@@ -387,6 +416,8 @@ class VoiceStreamEngineTest {
         var lost: () -> Unit = {}
         override fun acquire(onLost: () -> Unit): Boolean { lost = onLost; held = granted; return granted }
         override fun release() { if (held) { releases++; held = false } }
+        val route = kotlinx.coroutines.flow.MutableStateFlow(app.hermes.companion.voice.route.RouteState())
+        override val routes: kotlinx.coroutines.flow.StateFlow<app.hermes.companion.voice.route.RouteState> get() = route
         val picks = mutableListOf<Int>()
         var autos = 0
         var accepts: (Int) -> Boolean = { true }

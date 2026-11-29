@@ -3,9 +3,11 @@ package app.hermes.companion.voice.route
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -23,11 +25,17 @@ interface AudioPort {
     /** Output devices, to find Bluetooth headphones that are not communication devices. */
     fun outputDevices(): List<DeviceInfo>
     fun hasBluetoothPermission(): Boolean
-    /** Any Bluetooth audio device is connected, even if the app may not list it yet. */
-    fun bluetoothPresent(): Boolean
+    /**
+     * Where voice-communication playback is routed right now (API 33+), or null when the platform can't say.
+     * Used to check that a route Android only reaches through its default output really went where we said.
+     */
+    fun voiceOutputRoute(): DeviceInfo?
     /** [onChange] runs on the main thread when devices come, go or the active communication device changes. */
     fun listen(onChange: () -> Unit): AutoCloseable
-    /** The microphone that belongs to [route], for `AudioRecord.setPreferredDevice`; null leaves it to the platform. */
+    /**
+     * The headset microphone that belongs to [route], for `AudioRecord.setPreferredDevice`. Null (the platform's
+     * default microphone and its echo cancellation) for the speaker, earpiece, headphones and any route without a mic.
+     */
     fun inputDeviceFor(route: AudioRoute): AudioDeviceInfo?
 }
 
@@ -35,7 +43,7 @@ class AndroidAudioPort(
     private val context: Context,
     private val handler: Handler = Handler(Looper.getMainLooper()),
 ) : AudioPort {
-    private val manager: AudioManager? = context.getSystemService(AudioManager::class.java)
+    private val manager: AudioManager? = try { context.getSystemService(AudioManager::class.java) } catch (e: RuntimeException) { null }
 
     private fun AudioDeviceInfo.info() = DeviceInfo(id, type, runCatching { productName?.toString().orEmpty() }.getOrDefault(""))
 
@@ -60,8 +68,10 @@ class AndroidAudioPort(
     override fun hasBluetoothPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
-    override fun bluetoothPresent(): Boolean =
-        safe(false) { manager?.getDevices(AudioManager.GET_DEVICES_ALL).orEmpty().any { it.type in BLUETOOTH_TYPES } }
+    override fun voiceOutputRoute(): DeviceInfo? {
+        if (Build.VERSION.SDK_INT < 33) return null
+        return safe(null) { manager?.getAudioDevicesForAttributes(VoiceRouteAttributes)?.firstOrNull()?.info() }
+    }
 
     override fun listen(onChange: () -> Unit): AutoCloseable {
         val audio = manager ?: return AutoCloseable { }
@@ -80,26 +90,23 @@ class AndroidAudioPort(
         }
     }
 
-    override fun inputDeviceFor(route: AudioRoute): AudioDeviceInfo? = safe(null) {
-        val inputs = manager?.getDevices(AudioManager.GET_DEVICES_INPUTS).orEmpty().toList()
-        fun first(vararg types: Int) = inputs.firstOrNull { it.type in types }
-        val builtIn = first(AudioDeviceInfo.TYPE_BUILTIN_MIC)
-        when (route.kind) {
-            RouteKind.SPEAKER, RouteKind.EARPIECE, RouteKind.HEADPHONES -> builtIn
-            RouteKind.WIRED -> if (route.hasMic) first(AudioDeviceInfo.TYPE_WIRED_HEADSET) ?: builtIn else builtIn
-            RouteKind.USB -> first(AudioDeviceInfo.TYPE_USB_HEADSET) ?: builtIn
-            RouteKind.HEARING_AID -> first(AudioDeviceInfo.TYPE_HEARING_AID) ?: builtIn
-            RouteKind.BLUETOOTH -> inputs.firstOrNull {
-                (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET) &&
-                    it.productName?.toString().equals(route.name, ignoreCase = true)
-            } ?: first(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET) ?: builtIn
+    override fun inputDeviceFor(route: AudioRoute): AudioDeviceInfo? {
+        val types = when (route.kind) {
+            RouteKind.WIRED -> if (route.hasMic) intArrayOf(AudioDeviceInfo.TYPE_WIRED_HEADSET) else return null
+            RouteKind.USB -> intArrayOf(AudioDeviceInfo.TYPE_USB_HEADSET)
+            RouteKind.HEARING_AID -> intArrayOf(AudioDeviceInfo.TYPE_HEARING_AID)
+            RouteKind.BLUETOOTH -> intArrayOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET)
+            RouteKind.SPEAKER, RouteKind.EARPIECE, RouteKind.HEADPHONES -> return null
+        }
+        return safe(null) {
+            val inputs = manager?.getDevices(AudioManager.GET_DEVICES_INPUTS).orEmpty().filter { it.type in types }
+            // Prefer the microphone named like the route, else the first of that type.
+            inputs.firstOrNull { it.productName?.toString().equals(route.name, ignoreCase = true) } ?: inputs.firstOrNull()
         }
     }
 
     private companion object {
-        val BLUETOOTH_TYPES = setOf(
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_BLE_BROADCAST, AudioDeviceInfo.TYPE_HEARING_AID,
-        )
+        val VoiceRouteAttributes: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     }
 }

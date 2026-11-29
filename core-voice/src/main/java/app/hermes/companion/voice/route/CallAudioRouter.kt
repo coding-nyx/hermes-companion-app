@@ -1,16 +1,27 @@
 package app.hermes.companion.voice.route
 
 import android.media.AudioDeviceInfo
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Chooses and applies where call audio goes. Main thread only, like the audio session that owns it.
+ * Chooses and applies where call audio goes. Every method may be called from any thread; the router does its
+ * work on one dispatcher (main on a phone), so its state is never touched by two threads at once.
  *
  * Rules: a connected Bluetooth or wired headset wins; with none the loudspeaker is used (as before), and the
  * earpiece only when the caller picks it. A manual pick holds for the rest of the call. If the chosen device
@@ -28,142 +39,226 @@ interface CallAudioRouter {
     fun automatic(): Boolean
     /** Re-read devices, e.g. after the Bluetooth permission was granted. */
     fun refresh()
+    /** Clears the headset notice and any switch problem once they have been shown. */
     fun clearNotice()
-    /** The microphone that belongs to the active route, or null for the platform default. */
+    /** The headset microphone that belongs to the active route, or null for the platform default. */
     fun preferredInput(): AudioDeviceInfo?
 }
 
 class AudioManagerRouter(
     private val port: AudioPort,
-    private val scope: CoroutineScope,
+    private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val settleMs: Long = 2_000,
     private val bluetoothSettleMs: Long = 4_000,
+    /** How long a vanished headset is waited for before the call falls back; a headset that returns changes nothing. */
+    private val removalGraceMs: Long = 1_200,
+    /** The longest a call from another thread waits for the router's thread. */
+    private val hopTimeoutMs: Long = 3_000,
 ) : CallAudioRouter {
+    private val scope = CoroutineScope(SupervisorJob() + main)
+    /** Calls from other threads queue here, apart from [scope], so [stop] cancelling its jobs never strands a waiting caller. */
+    private val hops = CoroutineScope(SupervisorJob() + main)
     private val mutable = MutableStateFlow(RouteState())
     override val state: StateFlow<RouteState> = mutable.asStateFlow()
+
+    // Everything below is touched only on [main].
     private var listener: AutoCloseable? = null
-    private var running = false
+    @Volatile private var running = false
+    private val evaluating = AtomicBoolean(false)
     private var userChoice: Int? = null
     private var weChangedPlatform = false
     private var settleJob: Job? = null
-    /** A route the platform refused or never switched to: not retried until the device list changes. */
-    private var blockedId: Int? = null
+    private var removalJob: Job? = null
+    /** The active headset that just vanished; the call stays as it is until the grace period ends. */
+    private var vanished: AudioRoute? = null
+    /** Routes the platform refused or never switched to: skipped until the device list changes. */
+    private val blocked = HashSet<Int>()
     private var lastIds: Set<Int> = emptySet()
 
-    override fun start(): Boolean {
-        if (running) return true
+    override fun start(): Boolean = onMain(false) {
+        if (running) return@onMain true
         running = true
-        listener = try { port.listen { if (running) evaluate() } } catch (e: RuntimeException) { null }
+        listener = try { port.listen { scheduleEvaluate() } } catch (e: RuntimeException) { null }
         evaluate(initial = true)
-        return true
+        true
     }
 
-    override fun stop() {
-        if (!running) return
+    override fun stop() = onMain(Unit) {
+        if (!running) return@onMain
         running = false
-        settleJob?.cancel(); settleJob = null
+        scope.coroutineContext.cancelChildren()
+        settleJob = null; removalJob = null; vanished = null
         runCatching { listener?.close() }; listener = null
         if (weChangedPlatform) runCatching { port.clearCommunicationDevice() }
         weChangedPlatform = false
-        userChoice = null; blockedId = null; lastIds = emptySet()
+        userChoice = null; blocked.clear(); lastIds = emptySet()
         mutable.value = RouteState()
     }
 
-    override fun select(id: Int): Boolean {
-        if (!running) return false
-        if (mutable.value.available.none { it.id == id }) return false
-        userChoice = id; blockedId = null
+    override fun select(id: Int): Boolean = onMain(false) {
+        if (!running) return@onMain false
+        if (mutable.value.available.none { it.id == id }) return@onMain false
+        userChoice = id; blocked.remove(id)
         mutable.value = mutable.value.copy(problem = null, notice = null)
         evaluate()
-        return true
+        true
     }
 
-    override fun automatic(): Boolean {
-        if (!running) return false
-        userChoice = null; blockedId = null
+    override fun automatic(): Boolean = onMain(false) {
+        if (!running) return@onMain false
+        userChoice = null; blocked.clear()
         mutable.value = mutable.value.copy(problem = null)
         evaluate()
-        return true
+        true
     }
 
-    override fun refresh() { if (running) evaluate() }
+    override fun refresh() = onMain(Unit) { if (running) evaluate() }
 
-    override fun clearNotice() { if (mutable.value.notice != null) mutable.value = mutable.value.copy(notice = null) }
+    override fun clearNotice() = onMain(Unit) {
+        val now = mutable.value
+        if (now.notice != null || now.problem != null) mutable.value = now.copy(notice = null, problem = null)
+    }
 
-    override fun preferredInput(): AudioDeviceInfo? = mutable.value.active?.let { runCatching { port.inputDeviceFor(it) }.getOrNull() }
+    override fun preferredInput(): AudioDeviceInfo? = onMain(null) {
+        mutable.value.active?.let { runCatching { port.inputDeviceFor(it) }.getOrNull() }
+    }
 
-    private fun evaluate(initial: Boolean = false) {
+    /**
+     * Runs [block] on the router's thread: inline when already there, otherwise the caller waits (bounded) for it.
+     * A caller that gave up is not served late: the queued block is skipped.
+     */
+    private fun <T> onMain(default: T, block: () -> T): T {
+        if (!main.isDispatchNeeded(EmptyCoroutineContext)) return block()
+        val gaveUp = AtomicBoolean(false)
+        val result = CompletableDeferred<T>()
+        hops.launch {
+            if (gaveUp.get()) result.cancel()
+            else try { result.complete(block()) } catch (e: Throwable) { result.completeExceptionally(e) }
+        }
+        return runBlocking { withTimeoutOrNull(hopTimeoutMs) { result.await() } ?: run { gaveUp.set(true); default } }
+    }
+
+    /** Device callbacks arrive in bursts (a headset connecting adds several devices); one evaluation covers them. */
+    private fun scheduleEvaluate() {
+        if (!evaluating.compareAndSet(false, true)) return
+        scope.launch { evaluating.set(false); if (running) evaluate() }
+    }
+
+    private fun evaluate(initial: Boolean = false, forceApply: Boolean = false) {
         val routes = RouteRules.routes(guarded(emptyList()) { port.communicationDevices() }, guarded(emptyList()) { port.outputDevices() })
         val ids = routes.map { it.id }.toSet()
-        if (ids != lastIds) { blockedId = null; lastIds = ids }
+        if (ids != lastIds) { blocked.clear(); lastIds = ids }
         val before = mutable.value
-        val choice = userChoice?.let { id -> routes.firstOrNull { it.id == id } }
-        if (userChoice != null && choice == null) userChoice = null // The route the caller picked is gone.
-        val target = choice ?: RouteRules.automatic(routes)
+        mutable.value = before.copy(available = routes, needsBluetoothPermission = guarded(false) { !port.hasBluetoothPermission() })
 
         val active = before.active
-        val headsetGone = !initial && active != null && active.isHeadset && routes.none { it.id == active.id }
-        var notice = before.notice
-        if (headsetGone) notice = RouteNotice.HEADSET_REMOVED
-        else if (!initial && choice == null && target != null && target.isHeadset && target.id != active?.id && target.id != before.pending?.id)
-            notice = RouteNotice.HEADSET_CONNECTED
-        val needsPermission = routes.none { it.kind == RouteKind.BLUETOOTH } && guarded(false) { !port.hasBluetoothPermission() && port.bluetoothPresent() }
-        mutable.value = before.copy(available = routes, automatic = userChoice == null, notice = notice,
-            needsBluetoothPermission = needsPermission, active = active?.takeIf { a -> routes.any { it.id == a.id } })
+        var announce = !initial
+        val away = vanished
+        if (away != null) {
+            // Waiting out a headset that may come straight back.
+            val back = routes.firstOrNull { it.id == away.id } ?: routes.firstOrNull { RouteRules.sameDevice(it, away) }
+            if (back != null) {
+                removalJob?.cancel(); vanished = null
+                announce = false // The same device returned: nothing to say.
+            } else if (RouteRules.automatic(routes, blocked)?.let { it.isHeadset && it.viaCommunicationDevice } == true) {
+                removalJob?.cancel(); vanished = null // A different headset arrived: use it at once.
+            } else return
+        } else if (!initial && removalGraceMs > 0 && active != null && active.isHeadset && routes.none { it.id == active.id }) {
+            vanished = active
+            removalJob = scope.launch {
+                delay(removalGraceMs)
+                val gone = vanished ?: return@launch
+                vanished = null
+                if (running) expire(gone)
+            }
+            return
+        }
+        settle(routes, before, forceApply, announce)
+    }
+
+    /** The grace period passed and the headset is still gone: say so and fall back. */
+    private fun expire(gone: AudioRoute) {
+        val now = mutable.value
+        if (now.active?.id == gone.id) mutable.value = now.copy(active = null, notice = RouteNotice.HEADSET_REMOVED)
+        evaluate(forceApply = true)
+    }
+
+    private fun settle(routes: List<AudioRoute>, before: RouteState, forceApply: Boolean, announce: Boolean) {
+        val choice = userChoice?.let { id -> routes.firstOrNull { it.id == id } }
+        if (userChoice != null && choice == null) userChoice = null // The route the caller picked is gone.
+        val target = choice ?: RouteRules.automatic(routes, blocked)
+        val now = mutable.value
+        mutable.value = now.copy(automatic = userChoice == null, active = now.active?.takeIf { a -> routes.any { it.id == a.id } })
 
         // The platform confirmed a pending switch: settle without waiting for the poll.
         val pending = mutable.value.pending
-        if (pending != null && platformActiveId() == pending.id) {
+        if (pending != null && confirmed(pending)) {
             settleJob?.cancel()
-            mutable.value = mutable.value.copy(active = pending, pending = null)
+            confirm(pending, announce = false)
         }
-        if (target == null || blockedId == target.id) return
+        if (target == null) return
         if (mutable.value.pending?.id == target.id) return
-        val there = if (target.viaCommunicationDevice) platformActiveId() == target.id else mutable.value.active?.id == target.id
-        if (there) {
-            if (mutable.value.active?.id != target.id) mutable.value = mutable.value.copy(active = target, pending = null)
+        val loud = announce && choice == null && target.isHeadset
+        if (!forceApply && mutable.value.active?.id == target.id && (!target.viaCommunicationDevice || confirmed(target))) return
+        if (!forceApply && target.viaCommunicationDevice && confirmed(target)) {
+            // The platform already moved there on its own (a headset connecting): adopt it.
+            confirm(target, announce = loud && before.active?.id != target.id)
             return
         }
-        apply(target)
+        apply(target, announce = loud)
     }
 
-    private fun apply(route: AudioRoute) {
+    /** Whether the platform is really on [route]: the communication device, or for headphones where playback verifiably goes. */
+    private fun confirmed(route: AudioRoute): Boolean =
+        if (route.viaCommunicationDevice) platformActiveId() == route.id
+        else guarded<DeviceInfo?>(null) { port.voiceOutputRoute() }?.let { RouteRules.isBluetoothOutput(it.type) } ?: true
+
+    private fun confirm(route: AudioRoute, announce: Boolean) {
+        val now = mutable.value
+        mutable.value = now.copy(active = route, pending = null,
+            notice = if (announce && route.isHeadset) RouteNotice.HEADSET_CONNECTED else now.notice)
+    }
+
+    private fun apply(route: AudioRoute, announce: Boolean) {
         settleJob?.cancel()
-        val previous = mutable.value.active
-        if (!route.viaCommunicationDevice) {
+        val accepted = if (route.viaCommunicationDevice) guarded(false) { port.setCommunicationDevice(route.id) }
+        else {
             // Bluetooth headphones without a microphone: let the platform use its default output.
             guarded(Unit) { port.clearCommunicationDevice() }
             weChangedPlatform = false
-            mutable.value = mutable.value.copy(active = route, pending = null, problem = null)
-            return
+            true
         }
-        if (!guarded(false) { port.setCommunicationDevice(route.id) }) {
-            blockedId = route.id
-            mutable.value = mutable.value.copy(pending = null, problem = RouteProblem.SWITCH_FAILED)
-            if (userChoice == route.id) { userChoice = null; mutable.value = mutable.value.copy(automatic = true) }
-            return
-        }
-        weChangedPlatform = true
-        if (platformActiveId() == route.id) {
-            // Most switches complete before the call returns; only a slow Bluetooth link needs the wait.
-            mutable.value = mutable.value.copy(active = route, pending = null, problem = null)
-            return
-        }
-        mutable.value = mutable.value.copy(pending = route, problem = null)
+        if (!accepted) { failed(route); return }
+        if (route.viaCommunicationDevice) weChangedPlatform = true
+        if (confirmed(route)) { confirm(route, announce); return } // Most switches finish before the call returns.
+        mutable.value = mutable.value.copy(pending = route)
         settleJob = scope.launch {
-            val limit = if (route.kind == RouteKind.BLUETOOTH) bluetoothSettleMs else settleMs
-            var waited = 0L
-            while (waited < limit && platformActiveId() != route.id) { delay(POLL_MS); waited += POLL_MS }
-            if (platformActiveId() == route.id) {
-                mutable.value = mutable.value.copy(active = route, pending = null)
-            } else {
-                // Never became active: put the old route back and say so. The call carries on.
-                blockedId = route.id
-                if (previous != null && previous.viaCommunicationDevice) guarded(false) { port.setCommunicationDevice(previous.id) }
-                else guarded(Unit) { port.clearCommunicationDevice() }
-                if (userChoice == route.id) userChoice = null
-                mutable.value = mutable.value.copy(pending = null, problem = RouteProblem.SWITCH_FAILED, automatic = userChoice == null)
-            }
+            try {
+                val limit = if (route.kind == RouteKind.BLUETOOTH) bluetoothSettleMs else settleMs
+                var waited = 0L
+                while (waited < limit && !confirmed(route)) { delay(POLL_MS); waited += POLL_MS }
+                if (confirmed(route)) confirm(route, announce) else failed(route)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Throwable) { failed(route) }
+        }
+    }
+
+    /**
+     * The platform refused [route] or never switched to it. It is skipped, the problem is shown, and the next
+     * candidate is applied (ending at the speaker) so the call is never left on whatever Android defaults to.
+     */
+    private fun failed(route: AudioRoute) {
+        settleJob = null
+        blocked += route.id
+        if (userChoice == route.id) userChoice = null
+        mutable.value = mutable.value.copy(pending = null, problem = RouteProblem.SWITCH_FAILED, automatic = userChoice == null)
+        // A request that stalled may still land later: always re-assert the next route, even if it looks active.
+        evaluate(forceApply = true)
+        if (mutable.value.active == null && mutable.value.pending == null &&
+            RouteRules.automatic(mutable.value.available, blocked) == null) {
+            // Nothing else to try: hand audio back to Android rather than hold a half-made switch.
+            guarded(Unit) { port.clearCommunicationDevice() }
+            weChangedPlatform = false
         }
     }
 
