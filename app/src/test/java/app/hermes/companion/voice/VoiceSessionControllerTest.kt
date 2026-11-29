@@ -88,6 +88,29 @@ class VoiceSessionControllerTest {
         }
     }
 
+    @Test fun answeringAnIncomingCallStartsTheSameSessionThenSpeaksTheOpeningWithItsContext() = runBlocking {
+        Fixture().use { f ->
+            f.voice.startAnswering("Hello?", "You called because: deploy is blocked.")
+            withTimeout(10000) { while (f.chat.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("Hello?"), f.chat.texts)
+            assertEquals("You called because: deploy is blocked.", f.chat.sent.single().context)
+            assertEquals(f.voice.callId, f.chat.sent.single().callId)
+            assertTrue(f.voice.isActive)
+            // A plain start never speaks first, and answering while a call runs changes nothing.
+            f.voice.startAnswering("Hello again?", "ignored")
+            delay(100)
+            assertEquals(1, f.chat.sent.size)
+        }
+    }
+
+    @Test fun aPlainStartDoesNotSpeakFirst() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            delay(150)
+            assertTrue(f.chat.sent.isEmpty())
+        }
+    }
+
     @Test fun muteDuringConnectionSetupAppliesBeforeTheFirstCaptureFrame() = runBlocking {
         Fixture(settingsDelay = 200).use { f ->
             f.voice.start()

@@ -611,6 +611,30 @@ class DashboardClient internal constructor(
 
     fun replyDevice(result: DeviceResult): Boolean = deviceWs?.send(result) == true
 
+    /** Incoming-call notices on the open device lane; completes when the lane closes. */
+    fun callEvents(): Flow<CallLaneEvent> = callbackFlow {
+        val socket = deviceWs
+        if (socket == null) {
+            close()
+            return@callbackFlow
+        }
+        val job = launch { socket.callEvents.collect { trySend(it) } }
+        val wait = launch {
+            socket.awaitDisconnect()
+            close()
+        }
+        awaitClose {
+            job.cancel()
+            wait.cancel()
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun incomingCallsSupported(): Boolean = deviceWs?.let { it.isOpen && it.incomingCalls } == true
+
+    /** Authenticated call to the host's incoming-call routes (`/companion/calls/...`); returns the JSON body. */
+    internal suspend fun callsGet(origin: String, path: String): String = get(hostMachine(origin, "/companion/calls$path")) { it }
+    internal suspend fun callsPost(origin: String, path: String, json: String): String = post(hostMachine(origin, "/companion/calls$path"), json) { it }
+
     fun sendDeviceEvent(
         event: String,
         deviceId: String,

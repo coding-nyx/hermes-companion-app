@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class CompanionApp : Application() {
     internal var conversationState: MutableStateFlow<CompanionState>? = null
@@ -59,6 +60,34 @@ class CompanionApp : Application() {
         private set
     lateinit var deviceNode: DeviceNodeCoordinator
         private set
+    /** What the user allowed for incoming calls (off by default) and the history behind the limits. Phone only. */
+    val callsStore by lazy { app.hermes.companion.calls.CallsStore(this) }
+    /** Call push through the user's own ntfy server. Off until a server is set. */
+    val callPush: app.hermes.companion.calls.CallPush by lazy {
+        app.hermes.companion.calls.UnifiedPushCalls(
+            store = callsStore, port = app.hermes.companion.calls.AndroidPushPort(this), scope = appScope,
+            api = { origin -> deviceCreds.load(origin)?.let { cred -> clientFor(origin).also { it.companionAuth = "${cred.deviceId}:${cred.credential}" }.let { app.hermes.companion.data.remote.CallsApi(it) } } },
+            origins = { deviceCreds.loadAll().map { it.origin } },
+            onInvitation = { origin, id -> incomingCalls.onNotice(origin, id) },
+        )
+    }
+    /** Hermes calls you: receives a notice, checks the phone's own consent and limits, rings. */
+    val incomingCalls: app.hermes.companion.calls.IncomingCalls by lazy {
+        val notifier = app.hermes.companion.calls.AndroidCallNotifier(this)
+        app.hermes.companion.calls.IncomingCalls(
+            store = callsStore, scope = appScope, notifier = notifier,
+            api = { origin ->
+                deviceCreds.load(origin)?.let { cred ->
+                    // The lane may not be open yet (a push woke the app): the credential must still reach the host.
+                    clientFor(origin).also { it.companionAuth = "${cred.deviceId}:${cred.credential}" }.let { app.hermes.companion.data.remote.CallsApi(it) }
+                }
+            },
+            deviceId = { origin -> deviceCreds.load(origin)?.deviceId },
+            inCall = { voiceController?.isActive == true },
+            dndActive = { app.hermes.companion.calls.IncomingCalls.dndActive(this) },
+            endCall = { voiceController?.stopStream() },
+        )
+    }
 
     // The guard is a backstop: an unexpected failure in background work is logged, not fatal. See AppCoroutineGuard.
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + AppCoroutineGuard)
@@ -93,6 +122,16 @@ class CompanionApp : Application() {
         // otherwise race channel creation, and the user could not find them in Settings to tune
         // until one had already fired.
         runCatching { WakeNotifier.ensureChannels(this) }
+        // Calls: a Do Not Disturb change resyncs the host's copy of the policy while the app runs. The phone re-checks DND at ring time anyway.
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(this, object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                    if (callsStore.policy().enabled) appScope.launch { incomingCalls.syncPolicy(deviceCreds.loadAll().map { it.origin }) }
+                }
+            }, android.content.IntentFilter(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        }
+        // Calls: bring the push registration back after a restart. Does nothing until the user sets a ntfy server.
+        runCatching { if (callsStore.pushServer.isNotBlank()) callPush.refresh() }
         if (sticky.stayConnected || sticky.notifStreamEnabled) {
             val stay = android.content.Intent(this, StayConnectedService::class.java)
             runCatching { androidx.core.content.ContextCompat.startForegroundService(this, stay) }

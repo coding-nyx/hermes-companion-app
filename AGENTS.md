@@ -59,6 +59,14 @@ Agents must call `mobile_arm` before snapshot/gestures (and before long reasonin
 - Skill + `_prompt()` document the workflow; never auto-inject into Telegram/chat.
 - Deploy plugin to **lab** and **raj** together with app changes that touch stream protocol/tools.
 
+## Incoming calls (Hermes calls you)
+
+- Protocol: `docs/protocol/calls.md`; design and owner decisions: `docs/design/calls-and-audio-routing.md` Part B. Host: `hermes-plugin/calls.py` (+ `companion_call_me` / `companion_call_status` in `tools.py`, routes in `relay.py`, mirrored in `mock-dashboard`). Phone: `app/.../calls/*`, pure rules in `domain/IncomingCalls.kt` and `CallPushPolicy.kt`.
+- **Consent lives only on the phone** and is off by default. No host route, tool, CLI, push or invitation may write it; the host can only refuse more (`hermes companion calls off`). A ring grants no authority and never overrides Do Not Disturb or quiet hours. Keep every guard on both sides (`CallGuard` and `CallService.create`) in step with the numbers in the doc.
+- A push carries an invitation id only. The phone fetches the invitation over authenticated HTTP and runs `CallGuard` before anything rings. Never put text from the host in a notification except through the fetched, cleaned invitation.
+- Triggers: only agents answering the user in their own chats and schedules marked "may call me". Rooms, notification wakes and webhooks are refused (`classify_trigger`, plus the relay's room guard).
+- Ship the plugin (tools, skill, `_prompt()`) and the app together.
+
 ## Agent rooms (P21)
 
 - Rooms live in the plugin (`hermes-plugin/rooms.py`); each participant profile gets a backing session titled `room:<id>` (hidden from the phone rail). Turns are mention-first then round-robin, capped by `max_rounds`; `PASS` stays silent. Agents must not call `mobile_*` control tools from a room turn (skill + `_prompt()` say so).

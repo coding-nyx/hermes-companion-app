@@ -344,6 +344,34 @@ class CompanionViewModel(
         prepareStudioAudio { toggleVoiceStream() }
     }
 
+    /**
+     * The user answered an incoming call: open the conversation it names (never another one), then start the same voice
+     * session as a tap on Voice, with the invitation's reason as the opening context. Caller owns RECORD_AUDIO.
+     */
+    fun answerCall(invitation: app.hermes.companion.domain.CallInvitation) {
+        viewModelScope.launch {
+            val session = invitation.sessionId.takeIf { it.isNotBlank() }?.let { SessionRef(it, invitation.profile, "", 0) }
+            val target = StudioVoiceTarget(owner = "", origin = OriginPolicy.canonicalize(invitation.origin), profile = invitation.profile,
+                session = session, newThread = session == null)
+            app.hermes.companion.calls.startAnsweredCall(invitation, runtime.incomingCalls,
+                prepare = {
+                    prepareStudioVoiceContext(target, { _state.value }, { true },
+                        connect = { origin -> connect(origin, reuseAuthenticatedSession = true); connectJob?.join() },
+                        selectProfile = ::selectProfile, openSession = ::openSession,
+                        closeConversation = { if (_state.value.inRoom) rooms.closeRoom() },
+                        newThread = chat::newThread).also { if (it) _state.update { s -> s.copy(tab = MainTab.THREADS, chatMinimized = false) } }
+                },
+                voiceActive = { voiceStream.isActive },
+                speechBlocked = ::speechBlocked,
+                startVoice = {
+                    toggleVoiceStream()
+                    // Studio shows the conversation the call belongs to, as a tap on Voice there would.
+                    returnToStudioVoiceConversation()
+                },
+                showReason = { noteError(it) })
+        }
+    }
+
     fun beginStudioDictation() {
         if (_state.value.isListeningVoice) { cancelDictation(); return }
         if (studioAudioJob?.isActive == true) return

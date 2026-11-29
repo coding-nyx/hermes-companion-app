@@ -186,6 +186,20 @@ class VoiceSessionController(
         job.start()
     }
 
+    /**
+     * Gated entry for an answered incoming call: the same call as [start], then [opening] is spoken as the first turn
+     * (with [context] for the agent) as soon as the microphone is ready. Nothing else about the session changes.
+     */
+    fun startAnswering(opening: String, context: String) {
+        if (isActive) return
+        start()
+        val call = callId
+        scope.launch {
+            withTimeoutOrNull(60_000) { state.first { it.voiceMicrophoneReady || !isActive } }
+            if (isActive && callId == call && state.value.voiceMicrophoneReady) submit(opening, context = context)
+        }
+    }
+
     private fun runSystem(selected: CompanionState) {
         system = VoiceStreamEngine(app, requireNotNull(callScope), { submit(it) }, {},
             { next -> update { it.copy(voiceStreamState = next, voiceCallPhase = if (next == VoiceStreamState.IDLE) NativeCallPhase.ENDED else NativeCallPhase.CONNECTED) }

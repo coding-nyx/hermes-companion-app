@@ -652,6 +652,17 @@ class DeviceNodeCoordinator(
                     }
                     markLane(key, open = true)
                     backoff = 1_000L
+                    // Hermes calls you: the host sends an invitation id on this lane. The call engine fetches it over HTTP and checks consent.
+                    launch {
+                        client(laneOrigin).callEvents().collect { event ->
+                            val canonical = deviceCreds.load(laneOrigin)?.origin ?: return@collect
+                            if (event.cancel) app.incomingCalls.onCancel(event.invitationId)
+                            else launch { app.incomingCalls.onNotice(canonical, event.invitationId) }
+                        }
+                    }
+                    app.incomingCalls.let { calls -> launch { calls.syncPolicy(listOf(deviceCreds.load(laneOrigin)?.origin ?: return@launch)) } }
+                    // Tell this host where a closed app can be reached (the user's own ntfy server), when push is set up.
+                    launch { app.callPush.registerWith(deviceCreds.load(laneOrigin)?.origin ?: return@launch) }
                     dispatchArmCommands(
                         client(laneOrigin).deviceCommands(),
                         armBusy = { command -> client(laneOrigin).replyDevice(DeviceLanePolicy.fail(command.commandId, "arm_pending")) },
