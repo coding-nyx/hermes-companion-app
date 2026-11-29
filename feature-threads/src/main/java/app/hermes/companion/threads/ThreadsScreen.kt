@@ -166,7 +166,7 @@ fun ThreadsScreen(
                 onSearch = { localSearch = !localSearch },
             )
             if (hasLocalDraft) {
-                GroupSurface(Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm)) {
+                GroupSurface(Modifier.padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm)) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("threads.resumeDraft")
                         .clickable(role = Role.Button, onClick = onResumeLocalDraft)
                         .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Md),
@@ -520,7 +520,7 @@ private fun ThreadRow(
         // The avatar is the chat's bot (tint and initial), matching the chat header.
         IdentityAvatar(session.profileId.ifBlank { session.id }, botName.ifBlank { session.profileId.ifBlank { title } })
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                 Text(title, style = CompanionType.RowTitle.copy(fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold),
                     maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))

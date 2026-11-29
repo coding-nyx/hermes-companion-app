@@ -344,7 +344,7 @@ private fun GroupEditor(state: BotModeState, onDismiss: () -> Unit, onCreate: (S
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = CompanionColor.VoidElevated,
         contentColor = CompanionColor.Text, dragHandle = null, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().heightIn(max = height).background(CompanionColor.VoidElevated).testTag("bots.group.sheet").navigationBarsPadding()) {
-            LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { SheetHeading("New group chat", onDismiss) }
                 item { HairlineField(name, { name = app.hermes.companion.domain.NativeGroupNames.limit(it) }, label = "Group name (optional)",
                     placeholder = defaultName, keyboardType = androidx.compose.ui.text.input.KeyboardType.Text, modifier = Modifier.testTag("bots.group.name")) }

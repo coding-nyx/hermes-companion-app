@@ -97,7 +97,7 @@ fun CodeReviewScreen(
                     modifier = Modifier
                         .fillMaxWidth()
 
-                        .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
+                        .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -252,7 +252,7 @@ fun CodeReviewScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(CompanionColor.Void)
-                .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
+                .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val dismissKeyboard = rememberDismissKeyboard()

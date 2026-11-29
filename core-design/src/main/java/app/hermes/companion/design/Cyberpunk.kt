@@ -120,7 +120,7 @@ fun ContextControl(label: String, value: String, onClick: () -> Unit, modifier: 
         .semantics(mergeDescendants = true) { contentDescription = "$label: $value. Change $label" }
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = CompanionType.Meta)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
             Text(value, style = CompanionType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("▾", style = CompanionType.Label, color = accent, modifier = Modifier.clearAndSetSemantics { })
         }
@@ -130,7 +130,7 @@ fun ContextControl(label: String, value: String, onClick: () -> Unit, modifier: 
 /** Status always has a textual value; the colored edge is supplemental. */
 @Composable
 fun ProtocolStatus(label: String, value: String, modifier: Modifier = Modifier, tone: Color = CompanionColor.Signal) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
         Box(Modifier.size(3.dp, 26.dp).background(tone).clearAndSetSemantics { })
         Column(Modifier.weight(1f)) {
             Text(label, style = CompanionType.Caption)
@@ -146,7 +146,7 @@ fun StatusSummary(label: String, value: String, modifier: Modifier = Modifier, t
         ProtocolStatus(label, value, modifier, tone)
     } else {
         Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
             val icon = when (tone) {
                 CompanionColor.Danger -> "error"
                 CompanionColor.Warn -> "warning"

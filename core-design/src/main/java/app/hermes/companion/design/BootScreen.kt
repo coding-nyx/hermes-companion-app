@@ -23,11 +23,11 @@ fun BootScreen(modifier: Modifier = Modifier) {
             }
         } else {
             Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md)) {
                 RobotMark(size = 40.dp)
                 Text("Companion", style = CompanionType.BootWordmark)
             }
-            Column(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(bottom = 28.dp),
+            Column(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(bottom = CompanionSpace.Xl),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = CompanionColor.Signal, trackColor = CompanionColor.Line)
                 Text("Connecting to your workspace…", style = CompanionType.Meta)
