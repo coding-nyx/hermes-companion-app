@@ -1475,6 +1475,17 @@ class CompanionHandler(BaseHTTPRequestHandler):
             return None
         return device_id
 
+    @staticmethod
+    def _calls_wake_inflight(profile: str) -> bool:
+        try:
+            try:
+                from . import agent_wake
+            except ImportError:
+                import agent_wake
+            return bool(profile) and profile in agent_wake._inflight
+        except Exception:
+            return False
+
     def _calls_pick_device(self, hint: str) -> str:
         pairing = self.state.pairing
         if hint:
@@ -1527,6 +1538,8 @@ class CompanionHandler(BaseHTTPRequestHandler):
                 if body.get("trigger") in ("chat", "schedule") and body.get("profile") and \
                         self.state.room_controller.guard(str(body["profile"])).get("in_room_turn"):
                     body["trigger"] = "room"  # the relay knows a room turn is running; the tool cannot lie its way out
+                if body.get("trigger") in ("chat", "schedule") and self._calls_wake_inflight(str(body.get("profile") or "")):
+                    body["trigger"] = "untrusted"  # a notification wake is running for this profile: untrusted text drives it
                 device_id = self._calls_pick_device(str(body.get("device") or "").strip())
                 reachable = bool(device_id) and (device_id in self.state.lanes or calls.has_push(device_id))
                 inv, duplicate = calls.create(body, device_id, reachable=reachable)

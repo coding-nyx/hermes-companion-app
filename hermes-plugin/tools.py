@@ -490,7 +490,8 @@ def make_call_handlers():
             if not isinstance(reason, str) or not reason.strip():
                 raise BrokerError("invalid_args", "reason is required")
             sid, key = _session(kwargs)
-            trigger, schedule_id = classify_trigger(sid, key)
+            import os
+            trigger, schedule_id = classify_trigger(sid, key, os.environ.get("COMPANION_TURN_KIND", ""))
             profile = _current_profile()
             digest = hashlib.sha256(f"{sid}|{profile}|{reason.strip()[:140]}".encode()).hexdigest()[:32]
             body = {

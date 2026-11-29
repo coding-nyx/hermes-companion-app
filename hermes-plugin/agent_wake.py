@@ -256,6 +256,8 @@ def _profile_env(profile: str, profile_home: Path) -> dict:
     env.setdefault("HERMES_ACCEPT_HOOKS", "1")
     # Detached chat must hit the standalone companion relay for notifications.
     env.setdefault("HERMES_COMPANION_RELAY_URL", "http://127.0.0.1:9120")
+    # This turn is driven by untrusted notification text: companion_call_me refuses it (calls.classify_trigger).
+    env["COMPANION_TURN_KIND"] = "wake"
     return env
 
 

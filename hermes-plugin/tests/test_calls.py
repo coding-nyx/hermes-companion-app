@@ -514,7 +514,6 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(classify_trigger("x", "agent:main:cron:nightly"), ("schedule", "x"))
         self.assertEqual(classify_trigger("room:abc")[0], "room")
         self.assertEqual(classify_trigger("webhook_1")[0], "untrusted")
-        self.assertEqual(classify_trigger("cron_companion-wake-tg_20261129_080000")[0], "untrusted")
         self.assertEqual(classify_trigger("")[0], "unknown")
         self.assertEqual(classify_trigger(None)[0], "unknown")
 
@@ -961,6 +960,31 @@ class ToolTests(RelayCallsBase):
             self.assertIn(out["error"]["code"], {"untrusted_trigger", "schedule_not_allowed"}, sid)
             self.assertTrue(out["error"]["hint"], sid)
         self.assertEqual(self.lane.frames, [])
+
+    def test_a_notification_wake_subprocess_cannot_call_whatever_its_session_id_looks_like(self):
+        """agent_wake runs `hermes chat -Q` with untrusted notification text and an ordinary session id."""
+        import agent_wake
+        wake_env = agent_wake._profile_env("coder", Path(self.dir.name))
+        self.assertEqual(wake_env.get("COMPANION_TURN_KIND"), "wake")
+        for turn_kind in ("wake", "WAKE", " wake "):
+            with patch.dict(os.environ, {"COMPANION_TURN_KIND": turn_kind}):
+                out = self.call_me(session_id="20261129_120000_ab12")
+            self.assertEqual(out["error"]["code"], "untrusted_trigger", turn_kind)
+        self.assertEqual(self.lane.frames, [])
+        self.assertEqual(self.svc.data["invitations"], {})
+        with patch.dict(os.environ, {k: v for k, v in wake_env.items() if k == "COMPANION_TURN_KIND"}):
+            self.assertEqual(self.call_me()["error"]["code"], "untrusted_trigger")
+        self.assertTrue(self.call_me()["ok"])  # an ordinary chat turn still works
+
+    def test_the_relay_refuses_calls_from_a_profile_that_is_in_the_middle_of_a_wake(self):
+        import agent_wake
+        agent_wake._inflight.add("coder")
+        try:
+            out = self.call_me(session_id="20261129_120000_ab12")
+        finally:
+            agent_wake._inflight.discard("coder")
+        self.assertEqual(out["error"]["code"], "untrusted_trigger")
+        self.assertEqual(self.svc.data["invitations"], {})
 
     def test_allowed_schedule_may_call(self):
         out = self.call_me(session_id="cron_daily-brief_20261129_080000")

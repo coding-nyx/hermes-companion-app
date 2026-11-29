@@ -99,7 +99,7 @@ _CRON_ID = re.compile(r"^cron[_:-](?P<job>.+?)[_-]\d{8}[_-]\d{4,6}$", re.I)
 _UNTRUSTED_PREFIXES = ("room", "webhook", "hook", "notif", "wake", "event", "companion-wake", "companion_wake")
 
 
-def classify_trigger(session_id: Any, session_key: Any = "") -> tuple[str, str]:
+def classify_trigger(session_id: Any, session_key: Any = "", turn_kind: Any = "") -> tuple[str, str]:
     """What started this agent turn? Returns (trigger, schedule_id). Fails closed.
 
     chat      a turn answering the user in one of the user's own conversations
@@ -112,6 +112,10 @@ def classify_trigger(session_id: Any, session_key: Any = "") -> tuple[str, str]:
     """
     sid = str(session_id or "").strip()
     key = str(session_key or "").strip().lower()
+    kind = str(turn_kind or "").strip().lower()
+    # A subprocess the host started for untrusted input (a notification wake) says so in its environment, whatever its session id looks like.
+    if kind and kind != "chat":
+        return "untrusted", ""
     if not sid:
         return "unknown", ""
     low = sid.lower()

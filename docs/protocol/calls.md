@@ -82,14 +82,17 @@ them as `known_agents` / `known_schedules` so the phone can offer a switch.
 ## Guards (host, in order; the phone re-checks them all)
 
 Each refusal is audited with its guard. Codes returned to the agent:
-`calls_disabled` (kill switch), `invalid_args`, `untrusted_trigger` (room, notification, webhook,
-unidentified session), `schedule_not_allowed`, `no_device`, `device_unreachable` (no lane and no push),
+`calls_disabled` (kill switch), `invalid_args`, `untrusted_trigger` (room, notification wake, webhook,
+unidentified session; the loopback invite route also refuses `trigger:"test"`), `schedule_not_allowed`, `no_device`, `device_unreachable` (no lane and no push),
 `consent_off`, `agent_not_allowed`, `agent_paused` (`retry_after_s`; 24 h after 2 consecutive misses of
 one agent, cleared by the phone via `pause_cleared_at_ms`), `busy` (a live ring, or an answered call not
 ended within 20 minutes), `cooldown` (10 minutes after any unanswered outcome), `rate_limited`
 (3 per hour, 10 per rolling day, per device), `quiet_hours`, `dnd`. Quiet hours and DND are never
 overridden. `test` bypasses agent consent, caps and cooldown but not the kill switch, master switch,
 busy or DND, and is limited to one per 30 s.
+
+Notification wakes: `agent_wake` starts its `hermes chat -Q` subprocesses with `COMPANION_TURN_KIND=wake`, which the tool
+treats as untrusted whatever the session id looks like, and the relay refuses invites from a profile that is mid-wake.
 
 ## Idempotency
 
