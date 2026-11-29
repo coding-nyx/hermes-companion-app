@@ -77,8 +77,8 @@ class HandsBehaviourTest {
 
     @Test fun allowingAndRemovingAnEventDestinationReportsTheExactAddress() {
         val allowed = mutableListOf<String>(); val removed = mutableListOf<String>()
-        screen(tab = 3, webhooks = listOf(WebhookDestination("hooks.example.com:443", approved = false, webhooks = 1),
-            WebhookDestination("192.168.1.5:80", approved = true, webhooks = 2)),
+        screen(tab = 3, webhooks = listOf(WebhookDestination("https://hooks.example.com:443", approved = false, webhooks = 1),
+            WebhookDestination("http://192.168.1.5:80", approved = true, webhooks = 2)),
             onAllowWebhook = { allowed += it }, onRemoveWebhook = { removed += it })
         rule.onNodeWithText("Event destinations").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Waiting for your approval").assertIsDisplayed()
@@ -86,10 +86,36 @@ class HandsBehaviourTest {
         // Only the waiting destination offers Allow.
         rule.onAllNodesWithTag("hands.webhook.allow").assertCountEquals(1)
         rule.onNodeWithTag("hands.webhook.allow").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
-        assertEquals(listOf("hooks.example.com:443"), allowed)
-        rule.onNodeWithContentDescription("Remove 192.168.1.5:80").performScrollTo().performClick()
-        assertEquals(listOf("192.168.1.5:80"), removed)
+        assertEquals(listOf("https://hooks.example.com:443"), allowed)
+        rule.onNodeWithContentDescription("Remove http://192.168.1.5:80").performScrollTo().performClick()
+        assertEquals(listOf("http://192.168.1.5:80"), removed)
         assertEquals(emptyList<String>(), allowed.drop(1))
+    }
+
+    @Test fun aBlockedDestinationOffersOnlyRemove() {
+        val allowed = mutableListOf<String>(); val removed = mutableListOf<String>()
+        screen(tab = 3, webhooks = listOf(WebhookDestination("blocked:old", approved = false, webhooks = 1, blocked = true, label = "http://example.com")),
+            onAllowWebhook = { allowed += it }, onRemoveWebhook = { removed += it })
+        rule.onNodeWithText("http://example.com").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Blocked. Nothing is sent. Remove it to delete what Hands stored.").assertIsDisplayed()
+        rule.onAllNodesWithTag("hands.webhook.allow").assertCountEquals(0)
+        rule.onNodeWithTag("hands.webhook.remove").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(listOf("blocked:old"), removed); assertTrue(allowed.isEmpty())
+    }
+
+    @Test fun theApprovalScreenNeverCallsADifferentKeyVerifiedAndOnlyWarnsAboutLookAlikes() {
+        var verdict by mutableStateOf(CallerTrust.Verdict.VERIFIED_COMPANION)
+        rule.setContent { CompanionTheme { CallerTrustLine(verdict) } }
+        rule.onNodeWithText("Verified: this is the Hermes Companion app.").assertIsDisplayed()
+        verdict = CallerTrust.Verdict.DIFFERENT_KEY
+        rule.onNodeWithText("Verified", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Unverified: signed with a different key than Hands. That is expected if one of the apps is a test build.").assertIsDisplayed()
+        rule.onNodeWithText("Not verified", substring = true).assertDoesNotExist()
+        verdict = CallerTrust.Verdict.LOOKALIKE
+        rule.onNodeWithText("Verified: this is", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Not verified. This app uses the Hermes name but is not the Hermes Companion app. Allow it only if you trust it.").assertIsDisplayed()
+        verdict = CallerTrust.Verdict.OTHER
+        rule.onNodeWithText("verified", substring = true, ignoreCase = true).assertDoesNotExist()
     }
 
     @Test fun removeAllCancelKeepsEveryAgent() {

@@ -28,8 +28,11 @@ class CallerTrustTest {
         assertEquals(Verdict.LOOKALIKE, CallerTrust.evaluate("com.evil.app", "HERMES companion", sameSigner = false))
     }
 
-    @Test fun theRightPackageWithAnotherKeyIsFlaggedNotTrusted() {
-        assertEquals(Verdict.LOOKALIKE, CallerTrust.evaluate("app.hermes.companion", "Companion", sameSigner = false))
+    @Test fun theRightPackageWithAnotherKeyIsUnverifiedButNotAnAlarm() {
+        // A debug-signed Companion beside a release-signed Hands (or the reverse) must not look like an impostor.
+        assertEquals(Verdict.DIFFERENT_KEY, CallerTrust.evaluate("app.hermes.companion", "Companion", sameSigner = false))
+        assertEquals(Verdict.DIFFERENT_KEY, CallerTrust.evaluate("app.hermes.companion.preview", "Hermes Companion", sameSigner = false))
+        assertNotEquals(Verdict.VERIFIED_COMPANION, CallerTrust.evaluate("app.hermes.companion", "Hermes Companion", sameSigner = false))
     }
 
     @Test fun otherAppsGetNoBadgeAndNoWarning() {

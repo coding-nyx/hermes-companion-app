@@ -74,13 +74,7 @@ class ConnectActivity : ComponentActivity() {
                             Text("Allow $label to connect?", style = CompanionType.TitleSmall)
                             Text("It gets its own key that you can remove at any time, and can ask for control only while Hands is running.", style = CompanionType.Body)
                             Text(caller, style = CompanionType.Meta)
-                            when (trust) {
-                                CallerTrust.Verdict.VERIFIED_COMPANION -> Text("Verified: this is the Hermes Companion app.", style = CompanionType.Body)
-                                CallerTrust.Verdict.LOOKALIKE -> Text(
-                                    "Not verified. This app uses the Hermes name but was not signed by the same developer as Hands. Allow it only if you trust it.",
-                                    style = CompanionType.Body.copy(color = CompanionColor.Danger))
-                                CallerTrust.Verdict.OTHER -> Unit
-                            }
+                            CallerTrustLine(trust)
                             if (incomingProtection.isNotEmpty()) Text("It also adds ${incomingProtection.size} protected ${if (incomingProtection.size == 1) "app" else "apps"}. Your existing protected apps stay.", style = CompanionType.Body)
                         }
                     }
@@ -114,5 +108,19 @@ class ConnectActivity : ComponentActivity() {
     override fun onDestroy() {
         if (!isChangingConfigurations) approvalId?.let(runtime::endLocalAuthorization)
         super.onDestroy()
+    }
+}
+
+/** One line under the app's package on the approval screen. Plain words; only the real, same-signed Companion is ever "Verified". */
+@Composable
+internal fun CallerTrustLine(trust: CallerTrust.Verdict) {
+    when (trust) {
+        CallerTrust.Verdict.VERIFIED_COMPANION -> Text("Verified: this is the Hermes Companion app.", style = CompanionType.Body)
+        CallerTrust.Verdict.DIFFERENT_KEY -> Text("Unverified: signed with a different key than Hands. That is expected if one of the apps is a test build.",
+            style = CompanionType.Body)
+        CallerTrust.Verdict.LOOKALIKE -> Text(
+            "Not verified. This app uses the Hermes name but is not the Hermes Companion app. Allow it only if you trust it.",
+            style = CompanionType.Body.copy(color = CompanionColor.Danger))
+        CallerTrust.Verdict.OTHER -> Unit
     }
 }

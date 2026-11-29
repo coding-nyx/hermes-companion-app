@@ -8,14 +8,24 @@ import android.content.pm.PackageManager
  * package signed with the same key as this Hands (both apps are built and signed together).
  */
 internal object CallerTrust {
-    enum class Verdict { VERIFIED_COMPANION, LOOKALIKE, OTHER }
+    enum class Verdict {
+        /** The Companion package, signed with the same key as Hands. */
+        VERIFIED_COMPANION,
+        /** The Companion package, signed with another key (for example a test build next to a release build). Never "verified". */
+        DIFFERENT_KEY,
+        /** A different package that uses the Hermes name: possibly an impostor. */
+        LOOKALIKE,
+        OTHER,
+    }
 
     val COMPANION_PACKAGES = setOf("app.hermes.companion", "app.hermes.companion.preview")
 
     fun evaluate(callerPackage: String, label: String, sameSigner: Boolean): Verdict = when {
         callerPackage in COMPANION_PACKAGES && sameSigner -> Verdict.VERIFIED_COMPANION
-        // Uses the product name without proof: either an impostor or a Companion signed with another key. Say so either way.
-        label.contains("hermes", ignoreCase = true) || callerPackage in COMPANION_PACKAGES -> Verdict.LOOKALIKE
+        // The right package name with another signing key is most often a debug build beside a release build: say it is
+        // unverified without sounding an alarm. A different package that borrows the name gets the warning.
+        callerPackage in COMPANION_PACKAGES -> Verdict.DIFFERENT_KEY
+        label.contains("hermes", ignoreCase = true) -> Verdict.LOOKALIKE
         else -> Verdict.OTHER
     }
 

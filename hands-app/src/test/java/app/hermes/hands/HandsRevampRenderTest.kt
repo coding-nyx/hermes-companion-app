@@ -2,6 +2,7 @@ package app.hermes.hands
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
+import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.test.*
@@ -137,14 +138,33 @@ class HandsRevampRenderTest {
         rule.onNodeWithText("Addresses").performScrollTo(); capture("pairing-addresses-large20-light")
     }
     @Test fun alertsEventDestinationsLight() {
-        show(ready, 3, webhooks = listOf(WebhookDestination("hooks.example.com:443", false, 1), WebhookDestination("192.168.1.5:80", true, 2)))
+        show(ready, 3, webhooks = listOf(WebhookDestination("https://hooks.example.com:443", false, 1), WebhookDestination("http://192.168.1.5:80", true, 2)))
         rule.onNodeWithText("Event destinations").performScrollTo().assertIsDisplayed(); capture("alerts-destinations-light")
     }
     @Test @Config(qualifiers = "w320dp-h720dp-night-xhdpi") fun alertsEventDestinationsLarge20Dark() {
         RuntimeEnvironment.setFontScale(2f)
-        show(ready, 3, webhooks = listOf(WebhookDestination("phone.tail1234.ts.net:8080", false, 1), WebhookDestination("192.168.1.5:80", true, 2)))
+        show(ready, 3, webhooks = listOf(WebhookDestination("http://phone.tail1234.ts.net:8080", false, 1), WebhookDestination("http://192.168.1.5:80", true, 2)))
         rule.onNodeWithText("Event destinations").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithContentDescription("Remove 192.168.1.5:80").performScrollTo(); capture("alerts-destinations-large20-dark")
+        rule.onNodeWithContentDescription("Remove http://192.168.1.5:80").performScrollTo(); capture("alerts-destinations-large20-dark")
+    }
+    @Test fun callerTrustLinesLight() {
+        rule.setContent { CompanionTheme { androidx.compose.foundation.layout.Column(Modifier.padding(20.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
+            CallerTrustLine(CallerTrust.Verdict.VERIFIED_COMPANION); CallerTrustLine(CallerTrust.Verdict.DIFFERENT_KEY); CallerTrustLine(CallerTrust.Verdict.LOOKALIKE)
+        } } }
+        rule.onNodeWithText("Unverified", substring = true).assertIsDisplayed(); capture("caller-trust-light")
+    }
+    @Test @Config(qualifiers = "w320dp-h720dp-night-xhdpi") fun callerTrustLinesLarge20Dark() {
+        RuntimeEnvironment.setFontScale(2f)
+        rule.setContent { CompanionTheme { androidx.compose.foundation.layout.Column(Modifier.background(app.hermes.companion.design.CompanionColor.Void).padding(20.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
+            CallerTrustLine(CallerTrust.Verdict.DIFFERENT_KEY); CallerTrustLine(CallerTrust.Verdict.LOOKALIKE)
+        } } }
+        rule.onNodeWithText("Unverified", substring = true).assertIsDisplayed(); capture("caller-trust-large20-dark")
+    }
+    @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun alertsBlockedDestinationDark() {
+        show(ready, 3, webhooks = listOf(WebhookDestination("blocked:old", false, 1, blocked = true, label = "http://example.com"),
+            WebhookDestination("https://hooks.example.com:443", false, 1)))
+        rule.onNodeWithText("Event destinations").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("http://example.com").performScrollTo(); capture("alerts-destinations-blocked-dark")
     }
     @Test fun alertsOffLight() {
         show(ready, 3); rule.onNodeWithTag("hands.notifications.setup").assertIsDisplayed().assertIsEnabled(); capture("alerts-off-light")
