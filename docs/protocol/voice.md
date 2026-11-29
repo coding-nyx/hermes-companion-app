@@ -153,8 +153,16 @@ Speech detection (`ContinuousUtteranceDetector`):
   1.4 × the median room level (babble) and 0.12 × the utterance's own speech level
   (so reverb tails end the turn), raised 1.5× while Hermes is audible on the loudspeaker. Soft passages
   about 15 dB under the speech do not split a sentence. It ends after the pacing silence, or after four
-  seconds with no dip (noise that arrived mid-utterance, which then seeds the floor).
+  seconds with no dip (noise that arrived mid-utterance, which then seeds the floor). The silence is adaptive around
+  the pacing setting: an utterance with under a second of voiced audio waits 300 ms longer (a hesitation), one with
+  over four seconds waits 200 ms less, always within 600 to 1,400 ms. `adaptiveQuietMs` is the whole rule.
 - An onset with under 200 ms of voiced frames is discarded as noise and not uploaded.
+
+Hold and merge: a transcript that reads as cut off (ends on a comma, dash, ellipsis, hesitation or a word like
+"and", "the", "about", or contains "um"/"uh" without a question mark) is held for up to 1.5 s (`TurnMerge.HOLD_MS`). A
+continuation that arrives within that time is joined to it ("Um, I was going to ask about, tomorrow's weather.") and sent
+once; otherwise the fragment is sent as it was (`hold_expired` in the log). Finished sentences are never held. Muting
+or ending the call drops a held fragment. Barge-in still stops audible playback on the first words, held or not.
 
 Barge-in: an onset only ducks audible playback. It commits (stops the reply and
 supersedes or steers the turn) once STT returns real words. A discarded onset, an
@@ -178,14 +186,36 @@ line break between segments separated by tool calls. A final that revises
 already-sent speech keeps the streamed text instead of cutting off audio that is
 still playing. The voice sheet shows what was heard and the reply as captions, a live
 microphone level, and "Hearing you…" while the caller speaks. Host STT is followed by
-the ordinary Hermes agent and full streaming TTS, with the existing explicit
-same-provider HTTP compatibility fallback. If host synthesis fails before any audio
-is received or handed to playback, the app waits for the final reply and tries an
-installed offline Android voice once. The dock identifies the fallback. Hermes
-recognition, the conversation, and the configured provider stay in place; the next
-reply tries the host again. A partially played reply is never replayed, and stopping
-or interrupting the turn cancels pending or active fallback. If Android cannot speak
-the reply, the dock reports the host speech failure and leaves the text in chat.
+the ordinary Hermes agent and full streaming TTS, with the same-provider HTTP compatibility fallback. When the
+stream reports `fallback` or `unsupported`, the reply is spoken from the start one sentence at a time over HTTP with the
+next sentence synthesized while the current one plays; the first sentence is the probe.
+
+If host synthesis fails before any audio is received or handed to playback (the probe fails, the stream errors, or the
+host is unreachable), the reply moves to the installed offline Android voice at once and is spoken sentence by sentence
+as Hermes' text arrives, not after the whole reply. Every later reply in that call goes straight to the Android voice
+without asking the host again; a new call tries the host first. The dock says "Hermes' voice isn't available, using your
+phone's voice." while it speaks. Hermes recognition, the conversation, and the configured provider stay in place. A
+failure after host audio has started ends that reply with a plain notice (the text stays in chat) and also moves the
+rest of the call to the Android voice. A partially played reply is never replayed, and stopping or interrupting the
+turn cancels pending or active fallback. If the phone has no offline voice either, the dock says Hermes' voice isn't
+available and this phone has no voice to use instead, leaves the text in chat, and the next reply tries the host again.
+Technical reasons (status codes, provider detail) go to the `VoiceCall` log only and never reach the screen.
+
+Spoken turns are marked `voice_turn: true` on `prompt.submit` (live gateway socket) next to `surface` and
+`voice_context`, so Hermes routes them to its fast voice-chat model with reasoning off. Typed messages never carry it.
+A host that rejects the unknown field (`rpc_-32602`, or `rpc_4000` naming the field) gets one retry without it, and the
+client remembers that for the connection; any other submit failure is surfaced, never retried as if it were that field.
+The REST SSE fallback does not send it.
+
+Model text is cleaned for speech by `VoiceTextFilter.cleanForSpeech`: markdown, code and bare URLs are dropped or
+shortened, dashes and parentheses become commas, list markers go, emoji and symbols are removed or spoken (`&`, `%`,
+`->`), number ranges become "to", and underscores inside identifiers become spaces. The first sentence of a reply starts
+at its first comma once six or more words precede it. After 1.2 s of silence following a request, one soft low tone
+plays on the call route (`ThinkingCue`); it does not repeat, and does not play once Hermes is audible, after a stop, or
+while the caller speaks.
+
+Reply playback prebuffers about 200 ms (or until the reply ends, or 250 ms pass) into a 300 ms `AudioTrack` buffer so a
+jittery link does not start and stall.
 
 The Android speech backend restarts recognition after a missed phrase up to four
 times within the 60 s inactivity window before pausing the microphone.
@@ -271,7 +301,14 @@ The Room migration preserves existing queued messages and pins.
 ## Diagnostics and acceptance
 
 `VoiceTimings` records microphone readiness, endpointing, STT, first Hermes text,
-first audio callback and local stop duration separately, without transcript text.
+first audio callback and local stop duration separately, without transcript text. All lines are `name=value` under the
+`VoiceTiming` logcat tag: `end_of_speech_to_first_audio_ms` (the endpoint wait plus the time to the first audio
+callback), `playback_underruns` and `prebuffer_ms` per reply, `inter_chunk_gap_ms` for each audible silence between
+audio chunks (silence still covered by buffered audio is not counted), `held_merged_parts` and `hold_expired`, and a
+`summary` line at the end of each call with turn count, underruns and p50/p90 of end-to-audio and gap. Targets measured
+from these on the S22: end of speech to first audio p50 at most 2.5 s and p90 at most 4 s for a turn without tools (5 and
+8 s with tools), gap between sentences p50 at most 250 ms and p90 at most 600 ms, no more than one underrun per ten
+replies, and the adaptive wait within 700 to 1,400 ms plus a hold of at most 1.5 s.
 Callback timing is not an acoustic interruption measurement. Required physical
 acceptance includes sustained silence, locked screen, real speech/echo, wired and
 Bluetooth routes, interruptions, approvals, long-running work, disconnect and phone
