@@ -85,3 +85,14 @@ All three merged into `builder/release-revamp` (tip `c77b3ff`) after the full su
 - Hands `HandsHttpTransferBoundsTest` now tolerates the early-rejection connection reset the server can produce.
 
 Still open: voice conversation app side (A1 to A7, in review queue), host-side voice fixes (ash TTS provider, SOUL.md spoken section, `auxiliary.voice_chat`), calls feature, S22 install and UI review.
+
+## 2026-11-29 evening: Hands hardening, calls and voice conversation merged
+
+Tip `8a50b07`, local only (origin still `aa40bc6`). Every merge passed the full gate (all unit suites, lint, debug and release builds of both apps, androidTest compile, plugin, mock and hands-mcp tests) and had independent reviews whose blockers were fixed first.
+
+- **Hands hardening:** revoke on disconnect and one client per package; https-only webhooks (plain http only to loopback, LAN, Tailscale) with owner approval per destination and encrypted secrets; token-only `/v1/events` with redacted notification text and scheduler args; protected-package guard for launch, open_app and install/uninstall (`device.shell.exec` cannot be filtered, documented); caller badge. Not done: port-squatting challenge, sherpa-onnx version alignment, transcripts decision (HL4), stale `hands` repo decision.
+- **Calls (B0-B4):** `companion_call_me` host tool, invitation store and guards, CallStyle notification and full-screen call screen, Settings > Incoming calls, UnifiedPush/ntfy delivery. **B5 device acceptance not done.** Needs: whether Hermes passes a `cron_<job>_<ts>` session id for scheduled runs (otherwise scheduled calls are refused), One UI full-screen ringing and locked-screen Answer, push with the app killed against a real ntfy server, app-lock gate, Keystore-backed EncryptedSharedPreferences, Bluetooth prompt, headset route.
+- **Voice conversation (A1-A7):** `voice_turn`, whole-call phone-voice fallback, prebuffered playback with timing logs (`VoiceTiming`), adaptive end-of-speech and hold-and-merge, speech text cleaning, soft thinking cue. Targets to measure on the S22: end of speech to first audio p50 <= 2.5 s, sentence gaps p50 <= 250 ms, underruns <= 1 per 10 replies.
+- **Host (lab):** ash's `SOUL.md` has a "Spoken conversation" section (backup `SOUL.md.bak-before-spoken-20261129`). Still open: ash's TTS provider (xAI returns 403 without a key; Edge would work), optional fast `auxiliary.voice_chat` model.
+- Found: standalone plugin `create_session` ids are `sess-{profile}-{epoch ms}`, so two sessions created in the same millisecond collide. Test-only workaround in place; the product fix is open.
+- Phone: last install 16:09 (before these three); wireless debugging was off at 19:30, APKs are built and ready.
