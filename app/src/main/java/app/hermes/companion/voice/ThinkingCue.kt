@@ -10,6 +10,9 @@ import kotlin.math.sin
 /** A very short sound that says "still working" while Hermes is quiet, so a pause does not feel like a dropped call. */
 fun interface ThinkingCue { fun play() }
 
+/** The tone belongs to the host-voice path only: no Android recogniser, no realtime peer, and a reply output to wait on. */
+internal fun thinkingCueApplies(output: Any?, peer: Any?, system: Any?) = output != null && peer == null && system == null
+
 /** One soft, low tone with a smooth fade, played on the call's own audio route at a low level. */
 internal class AndroidThinkingCue : ThinkingCue {
     override fun play() {

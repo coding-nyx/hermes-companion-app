@@ -325,39 +325,74 @@ class VoiceSessionControllerTest {
 
     @Test fun aSoftCuePlaysOnceWhenHermesStaysSilentAfterARequest() = runBlocking {
         val cue = Cue()
-        Fixture(cue = cue, cueAfterMs = 150).use { f ->
+        virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
             f.start()
-            f.submitTurn("Tell me a story")
-            withTimeout(5_000) { while (cue.plays.get() == 0) delay(10) }
-            delay(600)
+            f.mic.utterance(byteArrayOf(1))
+            assertEquals(1, f.chat.sent.size)
+            f.advance(1_199)
+            assertEquals("not before 1.2 s", 0, cue.plays.get())
+            f.advance(2)
+            assertEquals(1, cue.plays.get())
+            f.advance(20_000)
             assertEquals("one cue per request, not a repeating beep", 1, cue.plays.get())
         }
     }
 
     @Test fun noCuePlaysOnceHermesHasStartedSpeaking() = runBlocking {
         val cue = Cue()
-        Fixture(cue = cue, cueAfterMs = 400).use { f ->
+        virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
             f.start()
-            f.submitTurn("Tell me a story")
+            f.mic.utterance(byteArrayOf(1))
+            f.advance(500)
             f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
-            delay(900)
+            f.advance(5_000)
             assertEquals(0, cue.plays.get())
+        }
+    }
+
+    @Test fun textArrivingBeforeAudioStartsStillSilencesTheCue() = runBlocking {
+        val cue = Cue()
+        virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.voice.onAssistantDelta("Hmm") // text, with no sentence to speak yet
+            f.advance(5_000)
+            assertEquals("Hermes is already answering: no cue over its own voice", 0, cue.plays.get())
         }
     }
 
     @Test fun noCuePlaysAfterTheCallerStopsThePlaybackOrEndsTheCall() = runBlocking {
         val cue = Cue()
-        Fixture(cue = cue, cueAfterMs = 300).use { f ->
+        virtualFixture(FakeTranscriber("Tell me a story", "And another"), cue).use { f ->
             f.start()
-            f.submitTurn("Tell me a story")
+            f.mic.utterance(byteArrayOf(1))
             f.voice.stopPlayback()
-            delay(700)
+            f.advance(5_000)
             assertEquals(0, cue.plays.get())
-            f.submitTurn("And another")
+            f.mic.utterance(byteArrayOf(1))
             f.voice.stopStream()
-            delay(700)
+            f.advance(5_000)
             assertEquals(0, cue.plays.get())
         }
+    }
+
+    @Test fun aMutedCallerStillGetsTheCueBecauseItIsNotSpeech() = runBlocking {
+        val cue = Cue()
+        virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.voice.setMicrophoneMuted(true)
+            f.advance(1_300)
+            assertEquals(1, cue.plays.get())
+        }
+    }
+
+    @Test fun theCueIsOnlyForTheHostVoicePath() {
+        val output = Any()
+        assertTrue(thinkingCueApplies(output, null, null))
+        assertFalse("Android speech speaks for itself", thinkingCueApplies(null, null, output))
+        assertFalse("realtime has its own audio", thinkingCueApplies(output, output, null))
+        assertFalse("no reply output yet", thinkingCueApplies(null, null, null))
     }
 
     @Test fun theAssistantsOwnWordsPickedUpBySpeakerEchoAreIgnored() = runBlocking {

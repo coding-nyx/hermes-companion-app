@@ -526,12 +526,14 @@ class VoiceSessionController(
     private fun armThinkingCue() {
         cueJob?.cancel(); cueJob = null
         val cue = thinkingCue ?: return
+        // Only the host-voice path has silent gaps the app can see; Android speech and realtime speak for themselves.
+        if (!thinkingCueApplies(output, peer, system)) return
         val scope = callScope ?: return
         val epoch = generation
         val turn = turnSerial
         cueJob = scope.launch {
             holdDelay(cueAfterMs)
-            if (generation == epoch && turn == turnSerial && waiting && !audible && !hearing && !isMicrophoneMuted) {
+            if (generation == epoch && turn == turnSerial && waiting && !audible && !hearing) {
                 // The tone is not Hermes' voice, but the microphone should treat it like output while it plays.
                 capture?.outputAudible = true
                 cue.play()
@@ -569,6 +571,7 @@ class VoiceSessionController(
     }
     fun onAssistantDelta(text: String) {
         if (!isActive || !waiting || suppressed) return
+        cancelThinkingCue()
         timings.text()
         // Text after a tool call is a new transcript segment; keep a sentence break between them.
         val segment = state.value.messages.lastOrNull { it.role == MessageRole.ASSISTANT && !it.reasoning }?.id
