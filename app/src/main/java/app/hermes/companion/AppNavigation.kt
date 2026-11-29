@@ -257,7 +257,7 @@ internal val hostsDestination = MoreDestination(MainTab.GATEWAY, "Hermes hosts",
 @Composable
 internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit, onSettings: () -> Unit, onDismiss: () -> Unit, onAppearance: () -> Unit = {}, onConnections: () -> Unit = {},
     modifier: Modifier = Modifier, connectionsModifier: Modifier = Modifier) {
-    ModalBottomSheet(onDismissRequest = onDismiss, dragHandle = null, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    CompanionSheet(onDismissRequest = onDismiss, dragHandle = null, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text,
         shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.large).copy(
             bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),

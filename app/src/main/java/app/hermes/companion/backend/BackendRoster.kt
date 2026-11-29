@@ -142,7 +142,7 @@ fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,
 private fun RenameThreadSheet(thread:AgentThread,onRename:(String)->Unit,onDismiss:()->Unit) {
     var title by remember(thread.id) { mutableStateOf(thread.title) }
     val ready=title.isNotBlank() && title.trim()!=thread.title
-    ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+    CompanionSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
         containerColor=CompanionColor.Void,contentColor=CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal=CompanionSpace.Page).padding(bottom=16.dp)
             .testTag("backend.rename.dialog"),verticalArrangement=Arrangement.spacedBy(12.dp)) {

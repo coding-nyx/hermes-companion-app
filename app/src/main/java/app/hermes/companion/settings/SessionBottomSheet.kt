@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,7 +30,7 @@ fun SessionBottomSheet(
     onBranch: () -> Unit, onDismiss: () -> Unit, onContext: () -> Unit = {}, onControls: () -> Unit = {},
 ) {
     var title by remember(session.id) { mutableStateOf(session.title) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = CompanionColor.VoidElevated) {
+    CompanionSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = CompanionColor.VoidElevated) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).testTag("session.actions"),
             verticalArrangement = Arrangement.spacedBy(32.dp)) {
             SheetHeading("Conversation", onDismiss)

@@ -887,6 +887,7 @@ fun PairingDialog(
                 .background(LocalCompanionTokens.current.colors.scrim)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = dismiss)
                 .testTag("hands.pair.scrim")
+                .safeDrawingPadding()
                 .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xl),
             contentAlignment = Alignment.Center,
         ) {

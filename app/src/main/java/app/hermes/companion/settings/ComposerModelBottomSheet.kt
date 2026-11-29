@@ -48,7 +48,7 @@ fun ComposerModelBottomSheet(
             (query.isBlank() || listOf(it.id, it.name, it.provider).any { value -> value.contains(query.trim(), true) })
     }.groupBy { it.provider }.toSortedMap()
     val enabled = !panel.loading && !panel.busy && panel.pending.isEmpty() && panel.confirmationKey == null && settings != null
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    CompanionSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp)
             .testTag("composer.models"), verticalArrangement = Arrangement.spacedBy(16.dp)) {

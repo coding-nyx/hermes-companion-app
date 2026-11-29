@@ -22,7 +22,7 @@ fun BackendEditor(group: Boolean,state: BackendWorkspaceState,coordinator: Backe
     var agent by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
     val members=state.bots.filter { it.id in selected && !it.group }
-    ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=CompanionColor.Void,contentColor=CompanionColor.Text) {
+    CompanionSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=CompanionColor.Void,contentColor=CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().heightIn(max=620.dp).navigationBarsPadding().imePadding().testTag("backend.editor")) {
             SheetHeading(if(group) "New group" else "New bot",onDismiss,modifier=Modifier.padding(horizontal=CompanionSpace.Page))
             LazyColumn(Modifier.weight(1f,fill=false),contentPadding=PaddingValues(CompanionSpace.Page),verticalArrangement=Arrangement.spacedBy(8.dp)) {

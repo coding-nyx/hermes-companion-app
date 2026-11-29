@@ -83,7 +83,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     val hermesBehind = connection.runtime==AgentRuntime.HERMES && !state.sample &&
         companionState.hostUpdates[app.hermes.companion.domain.GatewayBook.key(connection.endpoint)]?.offersUpdateBadge() == true
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding()
+    Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding().displayCutoutPadding()
         .then(if (state.thread == null) Modifier.imePadding() else Modifier).testTag("backend.workspace")) {
         PageToolbar(state.thread?.title ?: when(state.section) {"Bots"->"Bots";"Chats"->"Chats";else->state.section},
             // 1:1 chats need no subtitle: the avatar and name say who. Rooms say how many bots take part.

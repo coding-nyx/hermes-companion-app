@@ -1,6 +1,7 @@
 package app.hermes.companion.profiles
 
 import app.hermes.companion.design.ActionText
+import app.hermes.companion.design.CompanionSheet
 
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
@@ -19,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -52,7 +52,7 @@ fun ProfileBottomSheet(
     onOpenDashboard: (() -> Unit)? = null,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
 ) {
-    ModalBottomSheet(
+    CompanionSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = app.hermes.companion.design.LocalCompanionTokens.current.shapes.shape(app.hermes.companion.design.LocalCompanionTokens.current.shapes.large),
