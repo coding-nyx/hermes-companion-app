@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -60,6 +61,13 @@ def setup(parser) -> None:
     revoke = sub.add_parser("revoke", help="Revoke a paired device")
     revoke.add_argument("device_id")
     sub.add_parser("lanes", help="Show live device-control lanes")
+    calls = sub.add_parser("calls", help="Incoming calls (an agent ringing the phone): host kill switch and audit")
+    csub = calls.add_subparsers(dest="calls_cmd", required=True)
+    csub.add_parser("status", help="Is calling enabled on this host?")
+    csub.add_parser("off", help="Kill switch: no agent can ring a phone; live rings are cancelled")
+    csub.add_parser("on", help="Lift the host kill switch (the phone's own consent still decides)")
+    caudit = csub.add_parser("audit", help="Recent call attempts, blocks and outcomes")
+    caudit.add_argument("--limit", type=int, default=30)
     default = sub.add_parser("default", help="Set the default target device")
     default.add_argument("device", help="Device id or friendly name")
     rename = sub.add_parser("rename", help="Assign a friendly label to a paired device")
@@ -233,6 +241,9 @@ def handle(args) -> None:
         health = _json("GET", "/companion/health")
         print(json.dumps(health, indent=2))
         return
+    if cmd == "calls":
+        _handle_calls(args)
+        return
     if cmd == "room":
         _handle_room(args)
         return
@@ -246,6 +257,24 @@ def handle(args) -> None:
         _handle_agent(args)
         return
     raise SystemExit(f"unknown companion command: {cmd}")
+
+
+def _handle_calls(args) -> None:
+    """The host can only switch calling off or back on; consent and limits live on the phone."""
+    sub = getattr(args, "calls_cmd", None)
+    if sub in ("off", "on"):
+        result = _json("POST", "/companion/calls/kill", {"enabled": sub == "on"})
+        print("incoming calls: " + ("enabled on this host (the phone still decides)" if result.get("enabled") else "OFF"))
+        return
+    data = _json("GET", f"/companion/calls/audit?limit={int(getattr(args, 'limit', 30) or 30)}")
+    if sub == "status":
+        print("incoming calls: " + ("enabled" if data.get("enabled") else "OFF"))
+        return
+    print("incoming calls: " + ("enabled" if data.get("enabled") else "OFF"))
+    for row in data.get("rows") or []:
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(row.get("ts") or 0) / 1000))
+        detail = row.get("guard") or row.get("outcome") or ""
+        print(f"{stamp}  {row.get('event'):13} {str(row.get('profile') or ''):12} {str(row.get('trigger') or ''):9} {detail}  {row.get('reason') or ''}")
 
 
 def _handle_pair_qr(args) -> None:

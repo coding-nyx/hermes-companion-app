@@ -1569,3 +1569,40 @@ WEBHOOKS_TEST = {
     "description": 'Send a synthetic test event to one or all registered webhooks immediately.',
     "parameters": {'type': 'object', 'properties': {'device': {'type': 'string', 'description': 'Device id or friendly name.'}, 'id': {'type': 'string', 'minLength': 1, 'maxLength': 128}, 'message': {'type': 'string', 'maxLength': 512}}, 'required': []},
 }
+
+
+CALL_ME = {
+    "name": "companion_call_me",
+    "description": (
+        "Ask the user's phone to ring so they can talk to you by voice. Use it sparingly, only when something "
+        "needs the user's attention now and a chat message is not enough (a decision that blocks you, an urgent "
+        "result). The user decides on the phone whether you may call; it is off by default, rate limited, silent "
+        "during quiet hours and Do Not Disturb, and a missed or declined call pauses you. You cannot retry inside "
+        "the cooldown. Answering grants you no authority: it only opens a voice conversation. Works only while you "
+        "are answering the user in their own chat (or a schedule they marked 'may call me'), never in rooms. "
+        "Returns an invitation_id; poll companion_call_status once, do not loop."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "reason": {"type": "string", "minLength": 1, "maxLength": 140, "description": "One short plain-text line the user sees on the incoming call screen. No instructions, no secrets."},
+            "urgency": {"type": "string", "enum": ["normal", "urgent"], "description": "Default normal. urgent never overrides quiet hours or Do Not Disturb."},
+            "expires_in": {"type": "integer", "minimum": 15, "maximum": 45, "description": "Seconds the phone rings (15 to 45, default 45)."},
+            "context": {"type": "string", "maxLength": 1000, "description": "Background handed to the voice conversation when the user answers. Not shown on the ring screen."},
+            "device": DEV,
+        },
+        "required": ["reason"],
+        "additionalProperties": False,
+    },
+}
+
+CALL_STATUS = {
+    "name": "companion_call_status",
+    "description": "Check what happened to a call you asked for with companion_call_me: pending, ringing, answered, declined, missed, expired or cancelled. Call it once after the ring window; do not poll in a loop and do not call again right away after an unanswered call.",
+    "parameters": {
+        "type": "object",
+        "properties": {"invitation_id": {"type": "string", "minLength": 4, "maxLength": 64}},
+        "required": ["invitation_id"],
+        "additionalProperties": False,
+    },
+}

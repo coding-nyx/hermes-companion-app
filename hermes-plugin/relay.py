@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import queue
@@ -22,6 +23,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 try:
+    from .calls import CallError, CallService, FEATURE as CALLS_FEATURE, RESERVED_IDS as CALLS_RESERVED
+    from .calls import default_audit_path as calls_audit_path, default_store_path as calls_store_path
+    from .calls import lane_cancel_frame, lane_invite_frame
     from .connection_mode import ConnectionMode, default_path as connection_mode_path
     from .drift import self_test
     from .rooms import RoomController, RoomError, RoomEvents, RoomStore
@@ -37,6 +41,9 @@ try:
     from .terminal_pty import PtySession, execute_quick_command
     from .tickets import ALLOWLIST, PROTOCOL, TICKET_PREFIX, TicketError, TicketStore, parse_subprotocols
 except ImportError:  # script/tests on sys.path
+    from calls import CallError, CallService, FEATURE as CALLS_FEATURE, RESERVED_IDS as CALLS_RESERVED
+    from calls import default_audit_path as calls_audit_path, default_store_path as calls_store_path
+    from calls import lane_cancel_frame, lane_invite_frame
     from connection_mode import ConnectionMode, default_path as connection_mode_path
     from drift import self_test
     from rooms import RoomController, RoomError, RoomEvents, RoomStore
@@ -57,6 +64,7 @@ SERVER_FEATURES = [
     "notification_delivery_ack_v1",
     "passive_transcript_stream_v1",
     "transcript_delivery_ack_v1",
+    CALLS_FEATURE,
 ]
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -243,8 +251,10 @@ class RelayState:
         peers: PeerStore | None = None,
         agents: AgentSessions | None = None,
         connection: ConnectionMode | None = None,
+        calls: CallService | None = None,
     ):
         self.connection = connection or ConnectionMode()
+        self.calls = calls or CallService(calls_store_path(), calls_audit_path())
         self.routing_lock = threading.RLock()
         self.operator_connections = set()
         self.pairing = pairing or PairingStore()
@@ -390,6 +400,20 @@ class RelayState:
         except Exception:
             self._dashboard_token_cache = None
         return self._dashboard_token_cache
+
+    def send_lane_frame(self, device_id: str, frame: dict) -> bool:
+        """Write one host-to-phone frame on the device lane. False when the lane is down."""
+        with self.lock:
+            wfile = self.lanes.get(device_id)
+        if wfile is None:
+            return False
+        try:
+            with self.lane_write_lock:
+                wfile.write(_ws_text(json.dumps(frame)))
+                wfile.flush()
+        except OSError:
+            return False
+        return True
 
     def send_command(self, device_id: str, action: str, arguments: dict | None = None) -> str:
         event = threading.Event()
@@ -943,6 +967,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             payload["rooms"] = "ok_text_only" if ctl_mode == "ok_text_only" else "unavailable_standalone"
         else:
             payload["rooms"] = "ok" if upstream == "reachable" else ("ok_text_only" if self.state.room_controller.chatq.available() else "upstream_down")
+        payload["calls"] = "ok" if self.state.calls.enabled else "disabled"
         payload["peers"] = [pr["name"] for pr in self.state.peers.public()["peers"]]
         try:
             payload["agents"] = self.state.agents.health()
@@ -1183,6 +1208,15 @@ class CompanionHandler(BaseHTTPRequestHandler):
                 return self._json({"error": extra.code, "message": extra.message}, extra.status)
             except Exception:
                 return self._relay_failed(path)
+        if path.startswith("/companion/calls"):
+            try:
+                return self._calls(path)
+            except CallError as extra:
+                return self._json(extra.payload(), extra.status)
+            except (ValueError, TypeError):
+                return self._json({"ok": False, "error": "invalid_args", "message": "bad request body"}, 400)
+            except Exception:
+                return self._relay_failed(path)
         if path.startswith("/companion/agents"):
             try:
                 return self._agents(path)
@@ -1238,6 +1272,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             if path == "/companion/device/revoke" and self.command == "POST":
                 body = self._read_json()
                 self.state.pairing.revoke(str(body.get("device_id") or ""))
+                self.state.calls.forget_device(str(body.get("device_id") or ""))
                 # A revoked phone must not leave coding-agent sessions running (A23.5).
                 try:
                     self.state.agents.kill_all("device revoked")
@@ -1414,6 +1449,118 @@ class CompanionHandler(BaseHTTPRequestHandler):
             return self._json({"error": extra.code}, status)
         except Exception:
             return self._relay_failed(path)
+
+    # ------------------------------------------------------------------ incoming calls (docs/protocol/calls.md)
+
+    def _calls_host_only(self) -> bool:
+        """The host tool / CLI: loopback with no credential and no proxy hint. Never a phone."""
+        if not self._is_loopback():
+            return False
+        for name in ("Authorization", "X-Forwarded-For", "Forwarded", "X-Real-IP"):
+            if self.headers.get(name):
+                return False
+        return True
+
+    def _calls_device(self) -> str | None:
+        """The authenticated phone, or None. Loopback does not count: consent lives on the phone."""
+        header = self.headers.get("Authorization") or ""
+        scheme, _, value = header.partition(" ")
+        if scheme.lower() != "companion" or ":" not in value:
+            return None
+        device_id, _, credential = value.strip().partition(":")
+        device = self.state.pairing.devices.get(device_id)
+        if device is None or not credential or not hmac.compare_digest(str(device.credential), credential):
+            return None
+        return device_id
+
+    def _calls_pick_device(self, hint: str) -> str:
+        pairing = self.state.pairing
+        if hint:
+            device = pairing.resolve(hint)
+            if device is None:
+                raise CallError("no_device", f"no paired phone matching {hint!r}", 404)
+            return device.device_id
+        if len(pairing.devices) == 1:
+            return next(iter(pairing.devices))
+        if pairing.default_device_id and pairing.default_device_id in pairing.devices:
+            return pairing.default_device_id
+        if not pairing.devices:
+            return ""
+        raise CallError("ambiguous_device", "several phones are paired; pass device or set a default", 400)
+
+    def _calls_deliver(self, inv: dict) -> dict:
+        lane = self.state.send_lane_frame(inv["device_id"], lane_invite_frame(inv))
+        delivery = {"lane": lane}
+        self.state.calls.set_delivery(inv["id"], **delivery)
+        return delivery
+
+    def _calls(self, path: str):
+        calls = self.state.calls
+        parts = [p for p in path[len("/companion/calls"):].split("/") if p]
+        method = self.command
+        head = parts[0] if parts else ""
+        host_routes = {("invite", "POST"), ("kill", "POST"), ("audit", "GET")}
+        if (head, method) in host_routes or (head == "status" and method == "GET" and len(parts) == 2):
+            if not self._calls_host_only():
+                return self._json({"ok": False, "error": "host_only", "message": "this route is for the host tool"}, 403)
+            if head == "invite":
+                body = self._read_json()
+                body = dict(body)
+                if body.get("trigger") in ("chat", "schedule") and body.get("profile") and \
+                        self.state.room_controller.guard(str(body["profile"])).get("in_room_turn"):
+                    body["trigger"] = "room"  # the relay knows a room turn is running; the tool cannot lie its way out
+                device_id = self._calls_pick_device(str(body.get("device") or "").strip())
+                reachable = bool(device_id) and (device_id in self.state.lanes or calls.has_push(device_id))
+                inv, duplicate = calls.create(body, device_id, reachable=reachable)
+                if not duplicate:
+                    inv["delivery"] = self._calls_deliver(inv)
+                return self._json({"ok": True, "duplicate": duplicate, "invitation": inv}, 200 if duplicate else 201)
+            if head == "kill":
+                body = self._read_json()
+                if not isinstance(body.get("enabled"), bool):
+                    raise CallError("invalid_args", "enabled must be true or false")
+                for inv in calls.set_enabled(body["enabled"]):
+                    self.state.send_lane_frame(inv["device_id"], lane_cancel_frame(inv))
+                return self._json({"ok": True, "enabled": calls.enabled})
+            if head == "audit":
+                query = parse_qs(urlparse(self.path).query)
+                try:
+                    limit = int((query.get("limit") or ["50"])[0])
+                except ValueError:
+                    limit = 50
+                return self._json({"ok": True, "enabled": calls.enabled, "rows": calls.audit_tail(limit)})
+            return self._json(calls.agent_view(parts[1]))
+        device_id = self._calls_device()
+        if device_id is None:
+            return self._json({"ok": False, "error": "device_only",
+                               "message": "incoming-call consent and invitations are phone-authenticated"}, 403)
+        if head == "history" and method == "GET":
+            return self._json(calls.history(device_id))
+        if head == "policy" and method == "GET":
+            return self._json(calls.get_policy(device_id))
+        if head == "policy" and method == "POST":
+            return self._json(calls.set_policy(device_id, self._read_json()))
+        if head == "test" and method == "POST":
+            self._read_json()
+            profile = self.state.pairing.devices[device_id].profile or ""
+            inv, duplicate = calls.create(
+                {"trigger": "test", "profile": profile, "agent": "Companion", "reason": "Test call", "session_id": ""},
+                device_id, reachable=True,
+            )
+            inv["delivery"] = self._calls_deliver(inv)
+            return self._json({"ok": True, "invitation": inv}, 201)
+        if head == "push" and method == "POST":
+            return self._json(self._calls_push(device_id, self._read_json()))
+        if head.startswith("inv_") and head not in CALLS_RESERVED:
+            if len(parts) == 1 and method == "GET":
+                return self._json({"ok": True, "invitation": calls.get_for_device(head, device_id)})
+            if len(parts) == 2 and parts[1] == "state" and method == "POST":
+                result = calls.report_state(head, device_id, self._read_json())
+                return self._json(result)
+        return self._json({"ok": False, "error": "not_found"}, 404)
+
+    def _calls_push(self, device_id: str, body: dict) -> dict:
+        raise CallError("invalid_args", "push registration arrives with delivery", 400)
 
     def _rooms(self, path: str):
         ctl = self.state.room_controller
