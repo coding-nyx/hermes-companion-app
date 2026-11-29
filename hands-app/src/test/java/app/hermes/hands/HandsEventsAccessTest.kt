@@ -129,4 +129,37 @@ class HandsEventsAccessTest {
         assertEquals("redacted", polled("someone-else").getString("content_mode"))
         assertFalse(polled("someone-else").has("title"))
     }
+
+    private val scheduled = JSONObject().put("id", "job-1").put("action", "device.sms.send")
+        .put("args", JSONObject().put("address", "+15550100").put("body", "Meet me at 6"))
+
+    @Test fun scheduledRunArgumentsFollowTheSameRuleAsNotificationText() {
+        val engine = engine()
+        engine.mayReadNotificationContent = { it == "chosen" }
+        val chosen = CopyOnWriteArrayList<JSONObject>(); val other = CopyOnWriteArrayList<JSONObject>()
+        val a = engine.addClientStreamListener("chosen") { chosen += it }
+        val b = engine.addClientStreamListener("someone-else") { other += it }
+        engine.emit("scheduler", scheduled)
+        a(); b()
+        assertEquals("+15550100", chosen.single().getJSONObject("payload").getJSONObject("args").getString("address"))
+        val redacted = other.single().getJSONObject("payload")
+        assertEquals(setOf("id", "action", "content_mode"), redacted.keys().asSequence().toSet())
+        assertEquals("job-1", redacted.getString("id")); assertEquals("redacted", redacted.getString("content_mode"))
+        assertFalse(other.single().toString().contains("15550100") || other.single().toString().contains("Meet me"))
+    }
+
+    @Test fun pollingRedactsScheduledArgumentsForEveryoneButTheChosenClient() {
+        val engine = engine()
+        engine.mayReadNotificationContent = { it == "chosen" }
+        engine.emit("scheduler", scheduled)
+        fun polled(client: String) = engine.execute("device.events.poll", client, JSONObject().put("types", JSONArray().put("scheduler"))) {}!!
+            .getJSONArray("events").getJSONObject(0).getJSONObject("payload")
+        assertTrue(polled("chosen").has("args"))
+        assertFalse(polled("someone-else").has("args"))
+    }
+
+    @Test fun otherEventTypesAreNeverChanged() {
+        val battery = JSONObject().put("type", "battery").put("payload", JSONObject().put("level_pct", 9))
+        assertSame(battery, HandsEventEngine.forReader(battery, mayReadContent = false))
+    }
 }

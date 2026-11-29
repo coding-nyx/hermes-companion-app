@@ -249,6 +249,21 @@ class HandsWebhookTest {
         } finally { target.server.close() }
     }
 
+    @Test fun aWebhookNeverGetsScheduledRunArguments() {
+        val target = receiver()
+        try {
+            val engine = engine()
+            engine.mayReadNotificationContent = { true }
+            set(engine, "http://127.0.0.1:${target.port}/hook")
+            engine.approveDestination("127.0.0.1:${target.port}")
+            engine.emit("scheduler", JSONObject().put("id", "job-1").put("action", "device.sms.send").put("args", JSONObject().put("body", "Meet me at 6")))
+            assertTrue(target.got.await(5, TimeUnit.SECONDS))
+            val sent = target.request.toString()
+            assertTrue(sent, sent.contains("\"id\":\"job-1\""))
+            assertFalse(sent, sent.contains("Meet me"))
+        } finally { target.server.close() }
+    }
+
     @Test fun aRedirectIsNeverFollowed() {
         val elsewhere = receiver()
         val target = receiver("302 Found", "Location: http://127.0.0.1:${elsewhere.port}/stolen\r\n")

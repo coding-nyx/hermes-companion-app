@@ -145,9 +145,9 @@ internal class HandsEventEngine(
     fun onClientRevoked(clientId: String) { synchronized(lock) { subscriptions.remove(clientId) } }
 
     /**
-     * Whether a client may read the title and text of notification events. Only the one client the owner chose for
-     * notification sharing may; the runtime sets this from the notification consent. Everyone else, and every webhook,
-     * sees that a notification arrived and nothing about it.
+     * Whether a client may read the content of events that can carry personal or agent-written text (notification
+     * title and text, scheduled-run arguments). Only the one client the owner chose for notification sharing may; the
+     * runtime sets this from the notification consent. Everyone else, and every webhook, sees that the event happened.
      */
     @Volatile internal var mayReadNotificationContent: (clientId: String) -> Boolean = { false }
 
@@ -432,12 +432,19 @@ internal class HandsEventEngine(
     }
 
     companion object {
-        /** Notification events lose their package, title and text for readers the owner did not choose. */
+        /**
+         * Events that can carry someone's text lose it for readers the owner did not choose: a notification keeps only its
+         * time, a scheduled run keeps its id and action name but not the arguments the agent gave it.
+         */
         internal fun forReader(event: JSONObject, mayReadContent: Boolean): JSONObject {
-            if (mayReadContent || event.optString("type") != "notification") return event
+            if (mayReadContent) return event
             val payload = event.optJSONObject("payload") ?: JSONObject()
-            return JSONObject(event.toString()).put("payload", JSONObject()
-                .put("content_mode", "redacted").put("captured_at_ms", payload.optLong("captured_at_ms")))
+            val redacted = when (event.optString("type")) {
+                "notification" -> JSONObject().put("content_mode", "redacted").put("captured_at_ms", payload.optLong("captured_at_ms"))
+                "scheduler" -> JSONObject().put("id", payload.optString("id")).put("action", payload.optString("action")).put("content_mode", "redacted")
+                else -> return event
+            }
+            return JSONObject(event.toString()).put("payload", redacted)
         }
 
         const val PREFS_WEBHOOKS_LEGACY = "hands.webhooks"
