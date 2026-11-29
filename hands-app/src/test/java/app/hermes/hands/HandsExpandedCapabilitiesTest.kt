@@ -101,7 +101,7 @@ class HandsExpandedCapabilitiesTest {
 
     @Test fun eventEngineEmitsPollsStreamsAndManagesWebhooks() {
         val ctx = RuntimeEnvironment.getApplication()
-        val engine = HandsEventEngine(ctx)
+        val engine = HandsEventEngine(ctx, webhookStore = { ctx.getSharedPreferences("test-webhooks", Context.MODE_PRIVATE) })
         val received = CopyOnWriteArrayList<JSONObject>()
         val unsub = engine.addStreamListener { received.add(it) }
         try {

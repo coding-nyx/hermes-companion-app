@@ -1,0 +1,258 @@
+package app.hermes.hands
+
+import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/** Where phone events may go: URL rules, the owner's allowlist, encrypted storage and delivery. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class HandsWebhookTest {
+    private val ctx: Context get() = RuntimeEnvironment.getApplication()
+    private var counter = 0
+
+    private fun prefs(name: String): SharedPreferences = ctx.getSharedPreferences("$name-${counter}", Context.MODE_PRIVATE)
+    private fun engine(store: SharedPreferences = prefs("hooks"), approved: SharedPreferences = prefs("approved")) =
+        HandsEventEngine(ctx, webhookStore = { store }, approvedStore = { approved })
+
+    private fun set(engine: HandsEventEngine, url: String, id: String = "hk", secret: String = "") =
+        engine.execute("device.webhooks.set", "client", JSONObject().put("id", id).put("url", url).put("secret", secret)) {}!!
+
+    private fun codeOf(url: String): String =
+        try { WebhookPolicy.parse(url); "accepted" } catch (e: IllegalStateException) { e.message.orEmpty() }
+
+    // ---- URL rules ----
+
+    @Test fun malformedAndNonHttpAddressesAreRejected() {
+        for (url in listOf("", "   ", "not a url", "ftp://example.com/hook", "file:///sdcard/x", "javascript:alert(1)", "content://x/y",
+            "https://", "https:///path", "//example.com/hook", "example.com/hook", "https://exa mple.com", "https://example.com\nHost: evil",
+            "https://exämple.com/hook", "https://a_b.example.com/hook", "https://example.com:0/hook", "https://example.com:70000/hook",
+            "https://" + "a".repeat(64) + ".example.com/hook", "https://example.com/" + "x".repeat(2100))) {
+            assertEquals(url, WebhookPolicy.INVALID_URL, codeOf(url))
+        }
+    }
+
+    @Test fun addressesWithCredentialsAreRejected() {
+        for (url in listOf("https://user@example.com/hook", "https://user:pass@example.com/hook", "http://admin:x@192.168.1.5/hook"))
+            assertEquals(url, WebhookPolicy.CREDENTIALS, codeOf(url))
+    }
+
+    @Test fun plainHttpToAPublicHostIsRejected() {
+        for (url in listOf("http://example.com/hook", "http://example.com:8080/hook", "HTTP://Example.COM/hook", "http://8.8.8.8/hook",
+            "http://172.32.0.1/hook", "http://172.15.0.1/hook", "http://100.63.255.255/hook", "http://100.128.0.1/hook", "http://192.169.0.1/hook",
+            "http://[2001:4860:4860::8888]/hook", "http://localhost.example.com/hook", "http://ts.net.example.com/hook", "http://notts.net/hook",
+            "http://myhost/hook", "http://[::ffff:8.8.8.8]/hook"))
+            assertEquals(url, WebhookPolicy.REQUIRES_HTTPS, codeOf(url))
+    }
+
+    @Test fun ambiguousNumericHostsAreRejected() {
+        // Decimal, octal, hex and short forms of loopback and private addresses must not slip past as "a name".
+        for (url in listOf("http://2130706433/hook", "http://0x7f.0.0.1/hook", "http://0177.0.0.1/hook", "http://127.1/hook", "http://127.0.0/hook",
+            "http://10.1/hook", "https://2130706433/hook", "http://256.1.1.1/hook", "http://1.2.3.4.5/hook", "http://01.2.3.4/hook"))
+            assertEquals(url, WebhookPolicy.INVALID_URL, codeOf(url))
+    }
+
+    @Test fun linkLocalMulticastAndUnspecifiedAddressesAreRefusedEvenOverHttps() {
+        for (url in listOf("https://169.254.169.254/latest/meta-data", "http://169.254.1.1/hook", "https://0.0.0.0/hook", "https://224.0.0.1/hook",
+            "https://255.255.255.255/hook", "https://[fe80::1]/hook", "https://[ff02::1]/hook", "https://[::]/hook"))
+            assertEquals(url, WebhookPolicy.HOST_NOT_ALLOWED, codeOf(url))
+    }
+
+    @Test fun httpsToAnyHostAndPlainHttpToLocalNetworksAreAccepted() {
+        for (url in listOf("https://example.com/hook", "https://example.com:8443/hook", "https://8.8.8.8/hook", "https://[2001:4860:4860::8888]/hook",
+            "http://127.0.0.1:9120/companion/hands/event", "http://localhost:9120/x", "http://app.localhost/x", "http://[::1]:9120/x",
+            "http://10.0.0.5/hook", "http://172.16.0.1/hook", "http://172.31.255.254/hook", "http://192.168.1.100:8080/hook",
+            "http://[fd12:3456::1]/hook", "http://100.64.0.1/hook", "http://100.127.255.255/hook", "http://100.105.213.54:8765/hook",
+            "http://[fd7a:115c:a1e0::1]/hook", "http://phone.tail1234.ts.net/hook", "http://phone.tail1234.ts.net:8080/hook"))
+            assertEquals(url, "accepted", codeOf(url))
+    }
+
+    @Test fun authorityNamesTheHostAndPortTheOwnerApproves() {
+        assertEquals("example.com:443", WebhookPolicy.parse("https://Example.COM./hook").authority)
+        assertEquals("192.168.1.5:80", WebhookPolicy.parse("http://192.168.1.5/hook").authority)
+        assertEquals("[::1]:9120", WebhookPolicy.parse("http://[::1]:9120/x").authority)
+    }
+
+    @Test fun deliveryRecheckRefusesNamesThatResolveSomewhereElse() {
+        val local = WebhookPolicy.parse("http://phone.tail1234.ts.net/hook")
+        val tailscale = InetAddress.getByName("100.105.213.54")
+        val public = InetAddress.getByName("8.8.8.8")
+        val metadata = InetAddress.getByName("169.254.169.254")
+        assertTrue(WebhookPolicy.resolvedAddressAllowed(local, listOf(tailscale)))
+        assertFalse("http may not reach a public address even by name", WebhookPolicy.resolvedAddressAllowed(local, listOf(public)))
+        assertFalse(WebhookPolicy.resolvedAddressAllowed(local, listOf(tailscale, public)))
+        assertFalse(WebhookPolicy.resolvedAddressAllowed(local, emptyList()))
+        val secure = WebhookPolicy.parse("https://example.com/hook")
+        assertTrue(WebhookPolicy.resolvedAddressAllowed(secure, listOf(public)))
+        assertFalse("never link-local, even over https", WebhookPolicy.resolvedAddressAllowed(secure, listOf(metadata)))
+    }
+
+    // ---- the engine: typed errors, approval, storage, delivery ----
+
+    @Test fun everyRejectedClassIsATypedErrorAndNothingIsStored() {
+        val store = prefs("hooks")
+        val engine = engine(store)
+        for ((url, code) in listOf("ftp://example.com/x" to "invalid_webhook_url", "http://example.com/x" to "webhook_requires_https",
+            "https://u:p@example.com/x" to "webhook_url_credentials", "https://169.254.169.254/x" to "webhook_host_not_allowed",
+            "http://2130706433/x" to "invalid_webhook_url")) {
+            val failure = runCatching { set(engine, url) }.exceptionOrNull()
+            assertTrue(url, failure is IllegalStateException)
+            assertEquals(url, code, failure!!.message)
+        }
+        assertTrue(store.all.isEmpty())
+        assertTrue(engine.destinations.value.isEmpty())
+    }
+
+    @Test fun aNewDestinationWaitsForTheOwnerAndNeverEchoesTheSecret() {
+        val engine = engine()
+        val saved = set(engine, "https://hooks.example.com/in", secret = "s3cr3t")
+        assertEquals("pending_approval", saved.getString("status"))
+        assertEquals("hooks.example.com:443", saved.getString("destination"))
+        assertFalse(saved.has("secret"))
+        assertTrue(saved.getBoolean("has_secret"))
+        assertEquals(listOf(WebhookDestination("hooks.example.com:443", approved = false, webhooks = 1)), engine.destinations.value)
+        val listed = engine.execute("device.webhooks.list", "client", JSONObject()) {}!!.getJSONArray("webhooks").getJSONObject(0)
+        assertEquals("pending_approval", listed.getString("status"))
+        assertFalse(listed.has("secret"))
+        engine.approveDestination("hooks.example.com:443")
+        assertEquals("active", engine.execute("device.webhooks.list", "client", JSONObject()) {}!!.getJSONArray("webhooks").getJSONObject(0).getString("status"))
+        assertEquals("active", set(engine, "https://hooks.example.com/other", id = "second").getString("status"))
+    }
+
+    @Test fun onlyAListedDestinationCanBeApproved() {
+        val engine = engine()
+        assertEquals("unknown_destination", runCatching { engine.approveDestination("evil.example.com:443") }.exceptionOrNull()?.message)
+        assertTrue(engine.destinations.value.isEmpty())
+    }
+
+    @Test fun removingADestinationDropsItsWebhooksAndItsApproval() {
+        val approved = prefs("approved")
+        val engine = engine(approved = approved)
+        set(engine, "https://one.example.com/a", id = "a"); set(engine, "https://one.example.com/b", id = "b"); set(engine, "https://two.example.com/c", id = "c")
+        engine.approveDestination("one.example.com:443")
+        engine.removeDestination("one.example.com:443")
+        assertEquals(listOf("two.example.com:443"), engine.destinations.value.map { it.authority })
+        assertEquals(1, engine.execute("device.webhooks.list", "client", JSONObject()) {}!!.getInt("count"))
+        assertTrue(approved.getStringSet("approved", emptySet()).orEmpty().isEmpty())
+    }
+
+    @Test fun approvalSurvivesARestartOfTheEngine() {
+        val hooks = prefs("hooks"); val approved = prefs("approved")
+        val first = engine(hooks, approved)
+        set(first, "https://hooks.example.com/in"); first.approveDestination("hooks.example.com:443")
+        val second = engine(hooks, approved)
+        assertEquals(listOf(WebhookDestination("hooks.example.com:443", true, 1)), second.destinations.value)
+    }
+
+    @Test fun thereIsALimitOnHowManyWebhooksAgentsCanRegister() {
+        val engine = engine()
+        repeat(16) { set(engine, "https://h$it.example.com/x", id = "id$it") }
+        assertEquals("webhook_limit", runCatching { set(engine, "https://more.example.com/x", id = "one-too-many") }.exceptionOrNull()?.message)
+        set(engine, "https://h0.example.com/changed", id = "id0") // updating an existing one is still fine
+    }
+
+    @Test fun secretsAreNeverWrittenToThePlainLegacyFileAndOldRowsAreMovedAndWiped() {
+        val legacy = ctx.getSharedPreferences(HandsEventEngine.PREFS_WEBHOOKS_LEGACY, Context.MODE_PRIVATE)
+        legacy.edit().putString("old", JSONObject().put("id", "old").put("url", "http://example.com/in").put("secret", "plain-secret")
+            .put("target_type", "generic").put("hook_name", "x").put("events", JSONArray().put("*")).toString()).commit()
+        val store = prefs("encrypted-stand-in")
+        val engine = engine(store)
+        val listed = engine.execute("device.webhooks.list", "client", JSONObject()) {}!!.getJSONArray("webhooks")
+        assertEquals(1, listed.length())
+        // The old address used plain http to a public host: carried over, but it can never be sent to.
+        assertEquals("blocked", listed.getJSONObject(0).getString("status"))
+        assertTrue("migrated into the encrypted store", store.contains("old"))
+        assertTrue("the plain copy is wiped", legacy.all.isEmpty())
+        set(engine, "https://hooks.example.com/in", secret = "fresh-secret")
+        assertTrue(legacy.all.isEmpty())
+    }
+
+    @Test fun theDefaultStoreIsTheEncryptedOne() {
+        // Keystore is not available here, so check the wiring instead of opening it.
+        assertEquals("hands.webhooks.enc", HandsEventEngine.PREFS_WEBHOOKS)
+        assertNotEquals(HandsEventEngine.PREFS_WEBHOOKS_LEGACY, HandsEventEngine.PREFS_WEBHOOKS)
+    }
+
+    private class Receiver(val port: Int, val request: StringBuilder, val got: CountDownLatch, val server: ServerSocket)
+
+    private fun receiver(status: String = "200 OK", extra: String = ""): Receiver {
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val text = StringBuilder(); val got = CountDownLatch(1)
+        Thread {
+            runCatching {
+                server.accept().use { socket ->
+                    val input = socket.getInputStream().bufferedReader()
+                    var contentLength = 0
+                    while (true) {
+                        val line = input.readLine() ?: break
+                        text.append(line).append('\n')
+                        if (line.startsWith("Content-Length:", true)) contentLength = line.substringAfter(':').trim().toInt()
+                        if (line.isEmpty()) break
+                    }
+                    val body = CharArray(contentLength); var read = 0
+                    while (read < contentLength) { val n = input.read(body, read, contentLength - read); if (n < 0) break; read += n }
+                    text.append(String(body, 0, read))
+                    socket.getOutputStream().write("HTTP/1.1 $status\r\nContent-Length: 0\r\n$extra\r\n".toByteArray())
+                }
+                got.countDown()
+            }
+        }.apply { isDaemon = true; start() }
+        return Receiver(server.localPort, text, got, server)
+    }
+
+    @Test fun noEventIsSentUntilTheOwnerAllowsTheDestinationThenItIs() {
+        val target = receiver()
+        try {
+            val engine = engine()
+            set(engine, "http://127.0.0.1:${target.port}/hook", secret = "shh")
+            engine.emit("battery", JSONObject().put("level_pct", 9))
+            assertFalse("pending destination must not receive events", target.got.await(700, TimeUnit.MILLISECONDS))
+            val test = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!
+            assertEquals("destination_not_approved", test.getJSONArray("results").getJSONObject(0).getString("error"))
+            assertFalse(target.got.await(300, TimeUnit.MILLISECONDS))
+
+            engine.approveDestination("127.0.0.1:${target.port}")
+            engine.emit("battery", JSONObject().put("level_pct", 8))
+            assertTrue("approved destination receives the event", target.got.await(5, TimeUnit.SECONDS))
+            val sent = target.request.toString()
+            assertTrue(sent, sent.startsWith("POST /hook HTTP/1.1"))
+            assertTrue(sent, sent.contains("\"level_pct\":8"))
+            assertTrue(sent, sent.contains("X-Hands-Signature: sha256=", ignoreCase = true))
+        } finally { target.server.close() }
+    }
+
+    @Test fun aRedirectIsNeverFollowed() {
+        val elsewhere = receiver()
+        val target = receiver("302 Found", "Location: http://127.0.0.1:${elsewhere.port}/stolen\r\n")
+        try {
+            val engine = engine()
+            set(engine, "http://127.0.0.1:${target.port}/hook", secret = "shh")
+            engine.approveDestination("127.0.0.1:${target.port}")
+            val result = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!.getJSONArray("results").getJSONObject(0)
+            assertEquals(302, result.getInt("status"))
+            assertFalse(result.getBoolean("ok"))
+            assertFalse("the redirect target must never be contacted", elsewhere.got.await(500, TimeUnit.MILLISECONDS))
+        } finally { target.server.close(); elsewhere.server.close() }
+    }
+
+    @Test fun aNameThatNowResolvesToAPublicAddressIsNotContactedOverHttp() {
+        val engine = engine()
+        engine.resolver = { arrayOf(InetAddress.getByName("8.8.8.8")) }
+        set(engine, "http://phone.tail1234.ts.net/hook")
+        engine.approveDestination("phone.tail1234.ts.net:80")
+        val result = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!.getJSONArray("results").getJSONObject(0)
+        assertEquals("webhook_host_not_allowed", result.getString("error"))
+    }
+}

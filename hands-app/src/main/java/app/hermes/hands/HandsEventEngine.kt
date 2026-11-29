@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -11,15 +12,20 @@ import android.os.BatteryManager
 import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+
+/** One host:port that webhooks point at, and whether the owner has allowed it in Hands. */
+data class WebhookDestination(val authority: String, val approved: Boolean, val webhooks: Int)
 
 /**
  * Push event bus + webhook dispatcher + SSE stream producer for proactive phone events
@@ -27,6 +33,10 @@ import javax.crypto.spec.SecretKeySpec
  */
 internal class HandsEventEngine(
     private val context: Context,
+    /** Webhook records carry secrets, so they live in encrypted storage. Tests pass plain preferences. */
+    webhookStore: () -> SharedPreferences = { WebhookStorage.encrypted(context) },
+    /** Destinations the owner has approved in Hands (host:port). Not secret. */
+    approvedStore: () -> SharedPreferences = { context.getSharedPreferences(PREFS_APPROVED, Context.MODE_PRIVATE) },
 ) {
     data class Webhook(
         val id: String,
@@ -42,8 +52,12 @@ internal class HandsEventEngine(
     private val ring = ArrayDeque<JSONObject>(MAX_EVENTS)
     private val subscriptions = linkedMapOf<String, MutableSet<String>>() // clientId -> event types
     private val streamListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>()
+    /** Name resolution, replaceable in tests. */
+    internal var resolver: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) }
     private val webhookExecutor = Executors.newSingleThreadExecutor()
-    private val webhookPrefs = context.getSharedPreferences(PREFS_WEBHOOKS, Context.MODE_PRIVATE)
+    private val webhookPrefs by lazy { webhookStore().also { WebhookStorage.migrateLegacy(context, it) } }
+    private val approvedPrefs by lazy { approvedStore() }
+    private val destinationFlow by lazy { MutableStateFlow(runCatching { loadDestinations() }.getOrDefault(emptyList())) }
     @Volatile private var monitoring = false
     @Volatile private var lastBatteryBucket: Int = -1
     @Volatile private var lastCharging: Boolean? = null
@@ -209,10 +223,46 @@ internal class HandsEventEngine(
         }
     }
 
+    /** What the Hands screen lists: every destination agents asked for, with the owner's decision. */
+    val destinations: StateFlow<List<WebhookDestination>> get() = destinationFlow
+
+    /** Local UI only (never reachable from a command): allow events to go to this destination. */
+    fun approveDestination(authority: String) {
+        synchronized(lock) {
+            require(destinationFlow.value.any { it.authority == authority }) { "unknown_destination" }
+            check(approvedPrefs.edit().putStringSet(KEY_APPROVED, approvedAuthorities() + authority).commit()) { "approval_not_saved" }
+            hooksCache = null
+            publishDestinations()
+        }
+    }
+
+    /** Local UI only: forget this destination, its approval and every webhook that points at it. */
+    fun removeDestination(authority: String) {
+        synchronized(lock) {
+            val editor = webhookPrefs.edit()
+            loadWebhooks().filter { authorityOf(it)?.authority == authority }.forEach { editor.remove(it.id) }
+            check(editor.commit()) { "webhook_not_saved" }
+            check(approvedPrefs.edit().putStringSet(KEY_APPROVED, approvedAuthorities() - authority).commit()) { "approval_not_saved" }
+            hooksCache = null
+            publishDestinations()
+        }
+    }
+
+    private fun approvedAuthorities(): Set<String> = approvedPrefs.getStringSet(KEY_APPROVED, emptySet()).orEmpty().toSet()
+    private fun authorityOf(hook: Webhook): WebhookPolicy.Destination? = runCatching { WebhookPolicy.parse(hook.url) }.getOrNull()
+    private fun isApproved(hook: Webhook): Boolean = authorityOf(hook)?.authority?.let { it in approvedAuthorities() } == true
+
+    private fun loadDestinations(): List<WebhookDestination> {
+        val approved = approvedAuthorities()
+        val counts = loadWebhooks().mapNotNull { authorityOf(it)?.authority }.groupingBy { it }.eachCount()
+        return (counts.keys + approved).toSortedSet().map { WebhookDestination(it, it in approved, counts[it] ?: 0) }
+    }
+    private fun publishDestinations() { destinationFlow.value = loadDestinations() }
+
     private fun setWebhook(args: JSONObject): JSONObject {
-        val url = args.getString("url").trim()
-        require(url.startsWith("http://") || url.startsWith("https://")) { "invalid_webhook_url" }
+        val destination = WebhookPolicy.parse(args.getString("url"))
         val id = args.optString("id").takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        require(id.length <= 100 && id.none { it.code < 32 }) { "invalid_webhook_id" }
         val secret = args.optString("secret")
         val targetType = args.optString("target_type", "generic").lowercase()
         require(targetType in setOf("generic", "hermes", "openclaw")) { "invalid_target_type" }
@@ -223,22 +273,41 @@ internal class HandsEventEngine(
 
         val saved = JSONObject()
             .put("id", id)
-            .put("url", url)
+            .put("url", destination.url)
             .put("secret", secret)
             .put("target_type", targetType)
             .put("hook_name", hookName)
             .put("events", JSONArray(events))
-        webhookPrefs.edit().putString(id, saved.toString()).apply()
-        return JSONObject(saved.toString()).apply { remove("secret"); put("has_secret", secret.isNotEmpty()) }
+        synchronized(lock) {
+            if (!webhookPrefs.contains(id)) check(webhookPrefs.all.size < MAX_WEBHOOKS) { "webhook_limit" }
+            check(webhookPrefs.edit().putString(id, saved.toString()).commit()) { "webhook_not_saved" }
+            hooksCache = null
+            publishDestinations()
+        }
+        val approved = destination.authority in approvedAuthorities()
+        return JSONObject(saved.toString()).apply {
+            remove("secret"); put("has_secret", secret.isNotEmpty())
+            put("destination", destination.authority)
+            put("status", if (approved) "active" else "pending_approval")
+            if (!approved) put("message", "No events are sent until the phone owner allows this destination in Hands (Alerts tab).")
+        }
     }
 
     private fun listWebhooks(): JSONObject {
         val arr = JSONArray()
+        val approved = approvedAuthorities()
         webhookPrefs.all.values.forEach { raw ->
             runCatching { JSONObject(raw as String) }.getOrNull()?.let { obj ->
                 val hasSecret = obj.optString("secret").isNotEmpty()
                 obj.remove("secret")
                 obj.put("has_secret", hasSecret)
+                val destination = runCatching { WebhookPolicy.parse(obj.optString("url")) }.getOrNull()
+                obj.put("destination", destination?.authority ?: JSONObject.NULL)
+                obj.put("status", when {
+                    destination == null -> "blocked"
+                    destination.authority in approved -> "active"
+                    else -> "pending_approval"
+                })
                 arr.put(obj)
             }
         }
@@ -248,7 +317,11 @@ internal class HandsEventEngine(
     private fun deleteWebhook(args: JSONObject): JSONObject {
         val id = args.getString("id")
         val existed = webhookPrefs.contains(id)
-        webhookPrefs.edit().remove(id).apply()
+        synchronized(lock) {
+            check(webhookPrefs.edit().remove(id).commit()) { "webhook_not_saved" }
+            hooksCache = null
+            publishDestinations()
+        }
         return JSONObject().put("deleted", true).put("existed", existed).put("id", id)
     }
 
@@ -263,13 +336,16 @@ internal class HandsEventEngine(
         require(targets.isNotEmpty()) { "webhook_not_found" }
         val outcomes = JSONArray()
         targets.forEach { hook ->
-            val res = postWebhookSync(hook, sample)
-            outcomes.put(res)
+            outcomes.put(if (isApproved(hook)) postWebhookSync(hook, sample)
+            else JSONObject().put("id", hook.id).put("ok", false).put("error", "destination_not_approved"))
         }
         return JSONObject().put("sent", true).put("results", outcomes)
     }
 
-    private fun loadWebhooks(): List<Webhook> {
+    @Volatile private var hooksCache: List<Webhook>? = null
+    private fun loadWebhooks(): List<Webhook> = hooksCache ?: readWebhooks().also { hooksCache = it }
+
+    private fun readWebhooks(): List<Webhook> {
         return webhookPrefs.all.values.mapNotNull { raw ->
             runCatching {
                 val obj = JSONObject(raw as String)
@@ -288,7 +364,8 @@ internal class HandsEventEngine(
     }
 
     private fun dispatchWebhooks(eventType: String, event: JSONObject) {
-        val matching = loadWebhooks().filter { "*" in it.events || eventType in it.events }
+        val matching = runCatching { loadWebhooks().filter { ("*" in it.events || eventType in it.events) && isApproved(it) } }
+            .getOrDefault(emptyList())
         if (matching.isEmpty()) return
         matching.forEach { hook ->
             webhookExecutor.execute { runCatching { postWebhookSync(hook, event) } }
@@ -308,7 +385,15 @@ internal class HandsEventEngine(
             else -> event
         }
         val bodyBytes = bodyJson.toString().toByteArray(Charsets.UTF_8)
-        val conn = (URL(hook.url).openConnection() as HttpURLConnection).apply {
+        // Re-check at the moment of sending: the stored address must still pass, and the name must still resolve somewhere
+        // the policy allows (a name can be re-pointed after the owner approved it).
+        val destination = runCatching { WebhookPolicy.parse(hook.url) }.getOrNull()
+            ?: return JSONObject().put("id", hook.id).put("ok", false).put("error", WebhookPolicy.INVALID_URL)
+        val resolved = runCatching { resolver(destination.host).toList() }.getOrDefault(emptyList())
+        if (!WebhookPolicy.resolvedAddressAllowed(destination, resolved))
+            return JSONObject().put("id", hook.id).put("ok", false).put("error", WebhookPolicy.HOST_NOT_ALLOWED)
+        val conn = (URL(destination.url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             connectTimeout = 5_000
             readTimeout = 8_000
             requestMethod = "POST"
@@ -324,7 +409,7 @@ internal class HandsEventEngine(
             }
         }
         return try {
-            conn.outputStream.use { OutputStreamWriter(it, Charsets.UTF_8).apply { write(bodyJson.toString()); flush() } }
+            conn.outputStream.use { it.write(bodyBytes); it.flush() }
             val code = conn.responseCode
             JSONObject().put("id", hook.id).put("status", code).put("ok", code in 200..299)
         } catch (t: Exception) {
@@ -335,7 +420,11 @@ internal class HandsEventEngine(
     }
 
     companion object {
-        private const val PREFS_WEBHOOKS = "hands.webhooks"
+        const val PREFS_WEBHOOKS_LEGACY = "hands.webhooks"
+        const val PREFS_WEBHOOKS = "hands.webhooks.enc"
+        private const val PREFS_APPROVED = "hands.webhook_hosts"
+        private const val KEY_APPROVED = "approved"
+        private const val MAX_WEBHOOKS = 16
         private const val MAX_EVENTS = 250
         private val KNOWN_TYPES = listOf(
             "notification",

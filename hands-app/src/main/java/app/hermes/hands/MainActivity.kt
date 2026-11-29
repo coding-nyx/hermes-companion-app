@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
             val grants by permissions.state.collectAsStateWithLifecycle()
             val notificationSharing by runtime.notifications.state.collectAsStateWithLifecycle()
             val privacyActive by DevicePrivacy.activeFlow.collectAsStateWithLifecycle()
+            val webhookDestinations by runtime.webhookDestinations.collectAsStateWithLifecycle()
             val destination by requestedTab.collectAsStateWithLifecycle()
             var token by remember { mutableStateOf<Pair<String, String>?>(null) }
             LaunchedEffect(authorization) {
@@ -223,6 +224,9 @@ class MainActivity : ComponentActivity() {
                     privacyActive = privacyActive,
                     onPrivateEntry = runtime.secureEntry::open,
                     initialTab = destination,
+                    webhooks = webhookDestinations,
+                    onAllowWebhook = { destination -> act { runtime.allowWebhookDestination(destination) } },
+                    onRemoveWebhook = { destination -> act { runtime.removeWebhookDestination(destination) } },
                 )
 
                 if (pairing.open || pairing.pending != null) {
@@ -452,6 +456,9 @@ fun HandsScreen(
     onAlwaysOn: (Boolean) -> Unit = {},
     onUnattendedRearm: (Boolean) -> Unit = {},
     onBatteryOptimization: () -> Unit = {},
+    webhooks: List<WebhookDestination> = emptyList(),
+    onAllowWebhook: (String) -> Unit = {},
+    onRemoveWebhook: (String) -> Unit = {},
 ) {
     var tab by remember(initialTab) { mutableIntStateOf(initialTab) }
     val scroll = remember(tab) { ScrollState(0) }
@@ -496,7 +503,8 @@ fun HandsScreen(
                     onPrivateEntry, onAccessibilityToggle, onAlwaysOn, onUnattendedRearm, onBatteryOptimization)
                 1 -> ClientsTab(state, clients, remote, onRemote, onPair, onCopyFingerprint, onCreateToken, onRevokeClient, onRevoke)
                 2 -> AccessTab(permissions, onPermission, onRefreshPermissions, onCopySecureGrant, onAccessibilityToggle)
-                else -> AlertsTab(state, notificationSharing, permissions, onNotificationSharing, onStopSharing, onPermission)
+                else -> AlertsTab(state, notificationSharing, permissions, onNotificationSharing, onStopSharing, onPermission,
+                    webhooks, onAllowWebhook, onRemoveWebhook)
             }
         }
     }
@@ -823,6 +831,7 @@ private fun AccessTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AlertsTab(
     state: HandsState,
@@ -831,6 +840,9 @@ private fun AlertsTab(
     onNotificationSharing: () -> Unit,
     onStopSharing: () -> Unit,
     onPermission: (String) -> Unit,
+    webhooks: List<WebhookDestination> = emptyList(),
+    onAllowWebhook: (String) -> Unit = {},
+    onRemoveWebhook: (String) -> Unit = {},
 ) {
     val access = permissions.firstOrNull { it.id == "notifications" }?.granted == true
     GroupedSection("Notifications") {
@@ -848,6 +860,30 @@ private fun AlertsTab(
             if (!sharing.enabled) ActionButton("Set up sharing", onNotificationSharing, Modifier.testTag("hands.notifications.setup"),
                 ActionKind.SECONDARY, enabled = state.serving)
             else ActionButton("Stop sharing", onStopSharing, Modifier.testTag("hands.notifications.stop"), ActionKind.DANGER)
+        }
+    }
+    // Shown only once an agent has asked to send events somewhere.
+    if (webhooks.isNotEmpty()) GroupedSection("Event destinations") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("An agent asked Hands to send phone events, such as battery, network, screen and notification activity, to these addresses. Nothing is sent until you allow one.",
+                style = CompanionType.Secondary)
+            webhooks.forEachIndexed { index, destination ->
+                if (index > 0) HorizontalDivider(color = CompanionColor.Line)
+                Column(Modifier.fillMaxWidth().testTag("hands.webhook.${destination.authority}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalArrangement = Arrangement.Center) {
+                        Text(destination.authority, style = CompanionType.Mono)
+                        Text(if (destination.approved) "Allowed" else "Waiting for your approval", style = CompanionType.Meta)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!destination.approved) ActionButton("Allow", { onAllowWebhook(destination.authority) },
+                            Modifier.testTag("hands.webhook.allow").semantics { contentDescription = "Allow events to ${destination.authority}" },
+                            ActionKind.SECONDARY)
+                        ActionButton("Remove", { onRemoveWebhook(destination.authority) },
+                            Modifier.testTag("hands.webhook.remove").semantics { contentDescription = "Remove ${destination.authority}" },
+                            ActionKind.SECONDARY)
+                    }
+                }
+            }
         }
     }
     GroupedSection("Android access") {

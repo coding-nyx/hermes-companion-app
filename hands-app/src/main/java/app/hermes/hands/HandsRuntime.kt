@@ -184,6 +184,11 @@ class HandsRuntime(
         _state.value = state.value.copy(protectedPackages = packages.toSet())
     }
 
+    /** Destinations agents asked to send phone events to, and which of them the owner has allowed. */
+    val webhookDestinations: StateFlow<List<WebhookDestination>> get() = eventEngine.destinations
+    fun allowWebhookDestination(authority: String) = eventEngine.approveDestination(authority)
+    fun removeWebhookDestination(authority: String) = eventEngine.removeDestination(authority)
+
     fun revokeClient(id: String) {
         forgetClient(id)
         tokens.revoke(id)

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.hermes.companion.design.CompanionTheme
 import app.hermes.hands.engine.ShizukuStatus
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -48,13 +49,17 @@ class HandsBehaviourTest {
         onStopSharing: () -> Unit = {},
         onShizuku: () -> Unit = {},
         onOpenShizuku: () -> Unit = {},
+        webhooks: List<WebhookDestination> = emptyList(),
+        onAllowWebhook: (String) -> Unit = {},
+        onRemoveWebhook: (String) -> Unit = {},
     ) {
         rule.setContent { CompanionTheme {
             HandsScreen(state, engine, agents, onStart = {}, onStopService = {}, onAllow = {}, onDisarm = {}, onBackend = {},
                 onTarget = {}, onShizuku = onShizuku, onOpenShizuku = onOpenShizuku, onAccessibility = {}, onOverlay = {},
                 onStartScreen = {}, onCreateToken = {}, onRevoke = onRevoke, onProtect = {}, remote = remote, onRemote = onRemote,
                 permissions = permissions, notificationSharing = sharing, onStopSharing = onStopSharing,
-                privacyActive = privacy, initialTab = tab)
+                privacyActive = privacy, initialTab = tab, webhooks = webhooks, onAllowWebhook = onAllowWebhook,
+                onRemoveWebhook = onRemoveWebhook)
         } }
     }
 
@@ -63,6 +68,28 @@ class HandsBehaviourTest {
         rule.onNode(isDialog()).assertExists()
         rule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
+    }
+
+    @Test fun eventDestinationsAreHiddenUntilAnAgentAsksForOne() {
+        screen(tab = 3)
+        rule.onNodeWithText("Event destinations").assertDoesNotExist()
+    }
+
+    @Test fun allowingAndRemovingAnEventDestinationReportsTheExactAddress() {
+        val allowed = mutableListOf<String>(); val removed = mutableListOf<String>()
+        screen(tab = 3, webhooks = listOf(WebhookDestination("hooks.example.com:443", approved = false, webhooks = 1),
+            WebhookDestination("192.168.1.5:80", approved = true, webhooks = 2)),
+            onAllowWebhook = { allowed += it }, onRemoveWebhook = { removed += it })
+        rule.onNodeWithText("Event destinations").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Waiting for your approval").assertIsDisplayed()
+        rule.onNodeWithText("Allowed").assertIsDisplayed()
+        // Only the waiting destination offers Allow.
+        rule.onAllNodesWithTag("hands.webhook.allow").assertCountEquals(1)
+        rule.onNodeWithTag("hands.webhook.allow").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(listOf("hooks.example.com:443"), allowed)
+        rule.onNodeWithContentDescription("Remove 192.168.1.5:80").performScrollTo().performClick()
+        assertEquals(listOf("192.168.1.5:80"), removed)
+        assertEquals(emptyList<String>(), allowed.drop(1))
     }
 
     @Test fun removeAllCancelKeepsEveryAgent() {

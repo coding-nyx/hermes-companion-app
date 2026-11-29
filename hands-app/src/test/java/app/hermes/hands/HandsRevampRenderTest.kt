@@ -38,11 +38,11 @@ class HandsRevampRenderTest {
 
     private fun show(state: HandsState, tab: Int = 0, clients: List<ClientTokens.Client> = emptyList(),
         remote: RemoteAccessState = RemoteAccessState(), sharing: HandsNotificationState = HandsNotificationState(),
-        privacy: Boolean = false, onRevoke: () -> Unit = {}) {
+        privacy: Boolean = false, onRevoke: () -> Unit = {}, webhooks: List<WebhookDestination> = emptyList()) {
         rule.setContent { CompanionTheme {
             HandsScreen(state, ShizukuStatus(installed = true, running = true), clients, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
                 onRevoke, {}, remote = remote, permissions = permissions, notificationSharing = sharing,
-                privacyActive = privacy, initialTab = tab)
+                privacyActive = privacy, initialTab = tab, webhooks = webhooks)
         } }
     }
     private val ready = HandsState(serving = true, batteryUnrestricted = true)
@@ -135,6 +135,16 @@ class HandsRevampRenderTest {
             RemotePairingPanel(PairingState(open = true, code = "12345678", expiresInSeconds = 117), remoteOn, {}, {}, {})
         } }
         rule.onNodeWithText("Addresses").performScrollTo(); capture("pairing-addresses-large20-light")
+    }
+    @Test fun alertsEventDestinationsLight() {
+        show(ready, 3, webhooks = listOf(WebhookDestination("hooks.example.com:443", false, 1), WebhookDestination("192.168.1.5:80", true, 2)))
+        rule.onNodeWithText("Event destinations").performScrollTo().assertIsDisplayed(); capture("alerts-destinations-light")
+    }
+    @Test @Config(qualifiers = "w320dp-h720dp-night-xhdpi") fun alertsEventDestinationsLarge20Dark() {
+        RuntimeEnvironment.setFontScale(2f)
+        show(ready, 3, webhooks = listOf(WebhookDestination("phone.tail1234.ts.net:8080", false, 1), WebhookDestination("192.168.1.5:80", true, 2)))
+        rule.onNodeWithText("Event destinations").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription("Remove 192.168.1.5:80").performScrollTo(); capture("alerts-destinations-large20-dark")
     }
     @Test fun alertsOffLight() {
         show(ready, 3); rule.onNodeWithTag("hands.notifications.setup").assertIsDisplayed().assertIsEnabled(); capture("alerts-off-light")
