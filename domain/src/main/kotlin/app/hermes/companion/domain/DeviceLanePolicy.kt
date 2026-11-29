@@ -173,6 +173,32 @@ object DeviceLanePolicy {
     )
 
     /**
+     * Actions that only take control or reach away from the agent. They stay allowed when Companion and Hands
+     * disagree on protocol version, so a mismatch can never leave someone unable to stop things.
+     * Everything else (arming, renewing, driving, reading) is blocked on a mismatch.
+     */
+    private val REDUCING_ACTIONS: Set<String> = setOf(
+        "device.disarm",
+        "device.agent_screen.stop",
+        "device.accessibility.disable",
+        "device.voice.stop",
+        "device.webhooks.delete",
+        "device.scheduler.cancel",
+        "device.events.unsubscribe",
+        // Turning the stream off (the catalog only allows enabled=false).
+        "device.notifications.stream.set",
+    )
+
+    /** [argument] returns the string form of a command argument, or null if absent. */
+    fun reducesControl(action: String, argument: (String) -> String?): Boolean = when (action) {
+        in REDUCING_ACTIONS -> true
+        "device.display.keep_awake" -> argument("action") == "set" && argument("enabled") == "false"
+        "device.recorder.control" -> argument("action") in setOf("stop", "pause")
+        "device.secure_entry" -> argument("action") == "cancel"
+        else -> false
+    }
+
+    /**
      * L0 actions skip the a11y-bound gate and the protected-package gate. They are
      * short-lived, capability-scoped platform calls. Arming is still enforced for the
      * destructive subset (volume-set, ringer-set, media-control, clipboard-set) by the

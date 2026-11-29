@@ -99,6 +99,9 @@ class HandsClient(
 
     suspend fun refresh(): HandsClientState = lock.withLock { refreshUnlocked(); mutable.value }
 
+    /** Whether this Companion currently holds any Hands control holder (a lease it issued and has not released). */
+    suspend fun holdsControl(): Boolean = lock.withLock { leases.values.any { it.isNotEmpty() } }
+
     suspend fun command(action: String, argumentsJson: String, controllerId: String): HandsReply {
         if (controllerId.isBlank()) return HandsReply(false, errorCode = "invalid_controller")
         val arguments = try { JSONObject(argumentsJson) } catch (_: Exception) {
@@ -176,8 +179,11 @@ class HandsClient(
                         }
                     }
                     if (result.has("lease_id") && result.optString("lease_id") !in leases[controllerId].orEmpty()) result.remove("lease_id")
+                    val linkWasDown = mutable.value.linkError != null
                     updateState(if (controlStopped) JSONObject(result.toString()).put("armed", false) else result,
                         statusMetadata = action in setOf("device.status", "device.agent_screen.status"))
+                    // The link just came back but control is still unread: ask Hands right away rather than waiting for a poll.
+                    if (linkWasDown && mutable.value.control == HandsControl.UNKNOWN) refreshUnlocked()
                     return@withLock reply.copy(resultJson = result.toString())
                 }
                 when (reply.errorCode) {
@@ -295,15 +301,13 @@ class HandsClient(
             ?: (result.opt("lanes") == "l0+l1") else old.screenControlAvailable
         val armedNow = if (result.has("armed")) result.optBoolean("armed") else old.armed
         // Hands answered, so control is known again. A reply that doesn't say keeps what we last read.
-        val control = when {
-            result.has("armed") -> if (armedNow) HandsControl.ON else HandsControl.OFF
-            old.control != HandsControl.UNKNOWN -> old.control
-            else -> if (armedNow) HandsControl.ON else HandsControl.OFF
-        }
+        // Only a reply that states `armed` can decide control. Any other success (an agent click, a notification
+        // command) proves Hands is reachable but says nothing about control, so UNKNOWN stays UNKNOWN until a status reply.
+        val control = if (result.has("armed")) (if (armedNow) HandsControl.ON else HandsControl.OFF) else old.control
         val details = if (statusMetadata) HandsStatusDetails.from(result) else old.details
         val compat = if (statusMetadata) HandsProtocol.evaluate(details.protocolVersion, details.minCompanion, companionVersion) else old.compat
         mutable.value = old.copy(configured = true, reachable = true, error = null, linkError = null,
-            control = control, lastKnownControl = control, details = details, compat = compat,
+            control = control, lastKnownControl = if (control != HandsControl.UNKNOWN) control else old.lastKnownControl, details = details, compat = compat,
             lastStatusAtMs = if (statusMetadata) clock() else old.lastStatusAtMs,
             armed = armedNow,
             backend = result.optString("backend", old.backend), target = result.optString("target", old.target),

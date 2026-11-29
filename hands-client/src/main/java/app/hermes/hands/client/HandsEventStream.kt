@@ -57,26 +57,29 @@ class HandsEventStream(
     private val endpointAllowed: (String) -> Boolean = HandsClient::isHandsEndpoint,
     private val backoffMs: List<Long> = listOf(1_000L, 2_000L, 5_000L, 10_000L, 30_000L),
     private val sleep: suspend (Long) -> Unit = { delay(it) },
+    private val now: () -> Long = System::currentTimeMillis,
+    /** The backoff restarts only after a stream stayed live this long, so a server that drops right after `ready` is not retried every second. */
+    private val stableAfterMs: Long = 30_000L,
 ) {
     private val mutableHealth = MutableStateFlow(StreamHealth.OFF)
     val health: StateFlow<StreamHealth> = mutableHealth
 
     /** Events of the given [types] (all when empty), as Hands emits them. `ready` and heartbeats are not events. */
     fun events(types: Set<String> = emptySet()): Flow<HandsEvent> = channelFlow {
-        var current: Call? = null
+        val current = java.util.concurrent.atomic.AtomicReference<Call?>()
         // The flow ends when the pump gives up (refused token, no such route, connection removed), not only when cancelled.
         launch(Dispatchers.IO) {
-            try { pump(types) { current = it } } finally {
+            try { pump(types) { current.set(it) } } finally {
                 // A refusal stays visible after the flow ends so callers know why they are polling.
                 mutableHealth.update { if (it == StreamHealth.AUTH_FAILED || it == StreamHealth.NOT_OFFERED) it else StreamHealth.OFF }
             }
             close()
         }
-        awaitClose { current?.cancel() }
+        awaitClose { current.get()?.cancel() }
     }
 
     private sealed interface Outcome {
-        data class Ended(val wasLive: Boolean) : Outcome
+        data class Ended(val liveForMs: Long) : Outcome
         data object Failed : Outcome
         data object AuthFailed : Outcome
         data object NotOffered : Outcome
@@ -96,7 +99,7 @@ class HandsEventStream(
             when (outcome) {
                 is Outcome.AuthFailed -> { mutableHealth.value = StreamHealth.AUTH_FAILED; return }
                 is Outcome.NotOffered -> { mutableHealth.value = StreamHealth.NOT_OFFERED; return }
-                is Outcome.Ended -> attempt = if (outcome.wasLive) 0 else attempt + 1
+                is Outcome.Ended -> attempt = if (outcome.liveForMs >= stableAfterMs) 0 else attempt + 1
                 is Outcome.Failed -> attempt++
             }
             mutableHealth.value = StreamHealth.RECONNECTING
@@ -113,7 +116,7 @@ class HandsEventStream(
             .build()
         val call = http.newCall(request)
         setCall(call)
-        var live = false
+        var liveAt = -1L
         try {
             call.execute().use { response ->
                 when {
@@ -130,7 +133,7 @@ class HandsEventStream(
                     val line = try { source.readUtf8LineStrict(MAX_LINE) } catch (_: EOFException) { break }
                     when {
                         line.isEmpty() -> {
-                            if (type == "ready") { live = true; mutableHealth.value = StreamHealth.LIVE }
+                            if (type == "ready") { liveAt = now(); mutableHealth.value = StreamHealth.LIVE }
                             else if (type.isNotEmpty()) send(HandsEvent(seq, type))
                             type = ""; seq = 0L
                         }
@@ -141,11 +144,11 @@ class HandsEventStream(
                     }
                 }
             }
-            return Outcome.Ended(live)
+            return Outcome.Ended(if (liveAt >= 0) now() - liveAt else -1L)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: IOException) {
-            return if (live) Outcome.Ended(true) else Outcome.Failed
+            return if (liveAt >= 0) Outcome.Ended(now() - liveAt) else Outcome.Failed
         } finally {
             setCall(null)
         }

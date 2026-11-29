@@ -145,7 +145,8 @@ object HandsLinkCopy {
         return when (raw) {
             "privacy_active" -> "Hands paused phone control for private entry."
             "disarmed" -> "Phone control is off."
-            "lease_mismatch", "lease_expired" -> "Phone control ran out of time. Turn it on again."
+            "lease_mismatch" -> "Another controller holds phone control. Stop it in Hands, then try again."
+            "lease_expired" -> "Phone control ran out of time. Turn it on again."
             "unauthorized" -> message(HandsLinkError.UNAUTHORIZED)
             "rate_limited" -> "Hands is busy. Try again in a moment."
             "recorder_disabled" -> "Recording isn't available in this version of Hands."

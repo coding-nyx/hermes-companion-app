@@ -68,6 +68,27 @@ class HandsEventStreamTest {
         assertEquals(listOf(1_000L), sleeps.take(1))
     }
 
+    @Test fun `a server that drops right after ready keeps backing off`() = within {
+        repeat(4) { server.enqueue(sse(ready)) }
+        server.enqueue(sse(ready + frame(9, "network")))
+        // The clock never advances, so no stream is ever live for the 30 s needed to reset the backoff.
+        val s = HandsEventStream(store!!, endpointAllowed = { it == endpoint }, sleep = { sleeps += it }, now = { 0L })
+        assertEquals(9L, s.events().take(1).toList().single().seq)
+        assertEquals(listOf(1_000L, 2_000L, 5_000L, 10_000L), sleeps.take(4))
+    }
+
+    @Test fun `a stream that stayed live resets the backoff`() = within {
+        var clock = 0L
+        server.enqueue(sse(ready))
+        server.enqueue(sse(ready))
+        server.enqueue(sse(ready + frame(5, "network")))
+        // Each connection reads `ready` at the clock's current time and ends 31 s later.
+        val s = HandsEventStream(store!!, endpointAllowed = { it == endpoint }, sleep = { sleeps += it },
+            now = { clock.also { clock += 31_000 } })
+        assertEquals(5L, s.events().take(1).toList().single().seq)
+        assertEquals(listOf(1_000L, 1_000L), sleeps.take(2))
+    }
+
     @Test fun `server errors back off further each time and recover`() = within {
         server.enqueue(MockResponse().setResponseCode(503))
         server.enqueue(MockResponse().setResponseCode(503))

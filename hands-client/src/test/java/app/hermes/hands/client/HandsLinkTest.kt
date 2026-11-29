@@ -41,6 +41,11 @@ class HandsLinkTest {
         assertNull(HandsLinkCopy.message(null as HandsLinkError?))
     }
 
+    @Test fun `lease problems say who holds control, not that time ran out`() {
+        assertEquals("Another controller holds phone control. Stop it in Hands, then try again.", HandsLinkCopy.message("lease_mismatch"))
+        assertEquals("Phone control ran out of time. Turn it on again.", HandsLinkCopy.message("lease_expired"))
+    }
+
     @Test fun `one-off notices are plain too`() {
         val notices = listOf(HandsLinkCopy.CONNECT_FAILED, HandsLinkCopy.CONNECT_BLOCKED_BY_ACTIVE_CONTROL,
             HandsLinkCopy.DISCONNECT_BLOCKED, HandsLinkCopy.STOP_BLOCKED, HandsLinkCopy.NOT_INSTALLED, HandsLinkCopy.HOST_REJECTED_DEVICE)

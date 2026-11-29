@@ -191,6 +191,59 @@ class HandsClientLinkTest {
         assertEquals(setOf("device.status", "device.snapshot"), s.capabilities)
     }
 
+    private fun okResult(json: String = "{}") = MockResponse().setBody("""{"ok":true,"result":$json}""")
+
+    @Test fun `a success that does not state armed never turns unknown into off`() = runTest {
+        val c = client()
+        // Never asked yet: an agent command succeeds without saying anything about control.
+        server.enqueue(okResult("""{"nodes":[]}"""))
+        val s = c.command("device.snapshot", "{}", "owner").let { c.state.value }
+        assertEquals(HandsControl.UNKNOWN, s.control)
+        assertTrue(s.reachable)
+        assertNull(s.lastKnownControl)
+        assertEquals(1, server.requestCount)
+        // Only a status reply decides.
+        server.enqueue(status(true))
+        assertEquals(HandsControl.ON, c.refresh().control)
+    }
+
+    @Test fun `after the link recovers a non-status success reads status straight away`() = runTest {
+        val c = client()
+        server.enqueue(status(true)); c.refresh()
+        server.enqueue(MockResponse().setResponseCode(500)); c.refresh()
+        assertEquals(HandsControl.UNKNOWN, c.state.value.control)
+        assertEquals(HandsControl.ON, c.state.value.lastKnownControl)
+        server.enqueue(okResult("""{"nodes":[]}"""))
+        server.enqueue(status(false))
+        c.command("device.snapshot", "{}", "owner")
+        assertEquals(HandsControl.OFF, c.state.value.control)
+        assertEquals(HandsControl.OFF, c.state.value.lastKnownControl)
+        assertNull(c.state.value.linkError)
+        assertEquals("status, failed status, command, status read right after it", 4, server.requestCount)
+    }
+
+    @Test fun `if the status read right after recovery fails the state stays unknown and keeps the last seen control`() = runTest {
+        val c = client()
+        server.enqueue(status(true)); c.refresh()
+        server.enqueue(MockResponse().setResponseCode(500)); c.refresh()
+        server.enqueue(okResult("{}"))
+        server.enqueue(MockResponse().setResponseCode(500))
+        c.command("device.snapshot", "{}", "owner")
+        assertEquals(HandsControl.UNKNOWN, c.state.value.control)
+        assertEquals(HandsControl.ON, c.state.value.lastKnownControl)
+    }
+
+    @Test fun `holdsControl follows the leases this client issued`() = runTest {
+        val c = client()
+        assertFalse(c.holdsControl())
+        server.enqueue(okResult("""{"armed":true,"lease_id":"lease-a"}"""))
+        c.command("device.arm", "{}", "host/profile")
+        assertTrue(c.holdsControl())
+        server.enqueue(okResult("""{"armed":false}"""))
+        c.command("device.disarm", """{"lease_id":"lease-a"}""", "host/profile")
+        assertFalse(c.holdsControl())
+    }
+
     private class Store(private var connection: HandsConnection?) : HandsConnectionStore {
         override fun load() = connection
         override fun save(connection: HandsConnection) { this.connection = connection }
