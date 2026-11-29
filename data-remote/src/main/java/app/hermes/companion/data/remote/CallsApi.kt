@@ -34,7 +34,7 @@ data class KnownAgent(val profile: String, val agent: String, val attempts: Int)
 data class KnownSchedule(val id: String, val profile: String, val attempts: Int)
 
 /** Incoming-call routes of the host relay (docs/protocol/calls.md). Every call is device-authenticated by [DashboardClient]. */
-class CallsApi(private val client: DashboardClient) {
+class CallsApi(private val client: DashboardClient, private val clock: () -> Long = System::currentTimeMillis) {
     private val json = Json { ignoreUnknownKeys = true }
 
     /** The invitation as the host confirms it, or null when the host does not know it for this phone. */
@@ -43,7 +43,9 @@ class CallsApi(private val client: DashboardClient) {
             if (e.code == "http_404" || e.code == "http_403") return null
             throw e
         }
-        return parseInvitation(origin, json.parseToJsonElement(body).jsonObject["invitation"] as? JsonObject)
+        val root = json.parseToJsonElement(body).jsonObject
+        val parsed = parseInvitation(origin, root["invitation"] as? JsonObject) ?: return null
+        return translateClock(parsed, root.long("now"), clock())
     }
 
     suspend fun report(origin: String, id: String, state: String, reason: String = "", endedAtMs: Long? = null, durationS: Int? = null): CallReport {
@@ -123,6 +125,16 @@ class CallsApi(private val client: DashboardClient) {
     }
 
     companion object {
+        /**
+         * The host's deadlines are on its clock. Shift them by the difference between the clocks when it told us its time,
+         * and never let a ring outlast [CallInvitation.ringSeconds] from now, so a skewed clock cannot stretch it.
+         */
+        fun translateClock(invitation: CallInvitation, hostNowMs: Long, phoneNowMs: Long): CallInvitation {
+            val skew = if (hostNowMs > 0) hostNowMs - phoneNowMs else 0L
+            val expires = minOf(invitation.expiresAtMs - skew, phoneNowMs + invitation.ringSeconds * 1000L)
+            return invitation.copy(createdAtMs = invitation.createdAtMs - skew, expiresAtMs = expires)
+        }
+
         /** Validates and bounds everything the host sent. Display text is cleaned: it is untrusted. */
         fun parseInvitation(origin: String, obj: JsonObject?): CallInvitation? {
             obj ?: return null

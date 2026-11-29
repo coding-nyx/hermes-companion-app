@@ -41,7 +41,8 @@ class VoiceCallService : Service() {
                 }
                 app.stopService(Intent(app, WakeWordService::class.java))
                 app.conversationState?.update { it.copy(awakeOnVoice = false) }
-                voice.start()
+                // An answered incoming call starts the same session, then speaks the first turn; anything else is the plain start.
+                app.incomingCalls.consumeAnswer()?.let { invitation -> app.incomingCalls.opening(invitation).let { voice.startAnswering(it.text, it.context) } } ?: voice.start()
                 ownedCall = voice.callId
                 if (!watching) {
                     watching = true

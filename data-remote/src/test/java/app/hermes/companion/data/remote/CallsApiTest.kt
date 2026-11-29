@@ -50,6 +50,20 @@ class CallsApiTest {
         assertEquals(46000, inv.expiresAtMs)
     }
 
+    @Test fun hostDeadlinesAreShiftedIntoThePhoneClockAndNeverStretchARing() = withApi { _, host, origin ->
+        val api = CallsApi(DashboardClient().apply { bindOrigin(origin); companionAuth = "dev_me:secret" }, clock = { 5_000_000L })
+        // The host's clock is 20 minutes ahead; the invitation was created 3 s before "now" and rings for 45 s.
+        val hostNow = 5_000_000L + 20 * 60_000
+        host.enqueue(MockResponse().setBody(invitation().replace("\"created_at\":1000,\"expires_at\":46000",
+            "\"created_at\":${hostNow - 3_000},\"expires_at\":${hostNow + 42_000}").replace("\"ok\":true,", "\"ok\":true,\"now\":$hostNow,")))
+        val inv = api.fetch(origin, id)!!
+        assertEquals(5_000_000L - 3_000, inv.createdAtMs)
+        assertEquals(5_000_000L + 42_000, inv.expiresAtMs)
+        // A host that claims a far-off deadline cannot make the phone ring past the ring window.
+        val stretched = CallsApi.translateClock(inv.copy(expiresAtMs = 5_000_000L + 600_000), 0L, 5_000_000L)
+        assertEquals(5_000_000L + 45_000, stretched.expiresAtMs)
+    }
+
     @Test fun anUnknownInvitationIsNullNotAnError() = withApi { api, host, origin ->
         host.enqueue(MockResponse().setResponseCode(404).setBody("""{"ok":false,"error":"not_found"}"""))
         assertNull(api.fetch(origin, id))

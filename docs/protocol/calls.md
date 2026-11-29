@@ -56,7 +56,7 @@ returns `409 state_conflict {state}`. `answered` also accepts `ended_at_ms` and 
 |---|---|
 | `POST /companion/calls/invite` | `{profile, agent?, session_id, reason, context?, urgency?, expires_in?(15–45, default 45), idempotency_key?, device?, trigger, schedule_id?}` → `201 {ok, invitation}` or `200 {ok, duplicate:true, invitation}` or `4xx {ok:false, error, message, retry_after_s?}` |
 | `GET /companion/calls/status/{id}` | agent view `{id, state, outcome_reason?, created_at, expires_at}` (no consent detail) |
-| `GET /companion/calls/{id}` | full invitation (phone, own only) |
+| `GET /companion/calls/{id}` | `{ok, invitation, now}` (phone, own only). `now` is the host clock in epoch ms: the phone shifts `created_at`/`expires_at` by `now - its own clock` and never rings longer than `ring_seconds` from receipt, so clock skew cannot stretch a ring |
 | `POST /companion/calls/{id}/state` | see States → `{ok, state, duplicate?}` |
 | `GET /companion/calls/history` | `{invitations:[…50 newest], blocked:[…20 newest]}` for the calling device |
 | `GET /companion/calls/policy` | stored policy + `known_agents`, `known_schedules`, `paused`, `host_enabled`, `limits` |

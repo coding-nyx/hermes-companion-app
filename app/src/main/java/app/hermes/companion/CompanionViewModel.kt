@@ -344,6 +344,33 @@ class CompanionViewModel(
         prepareStudioAudio { toggleVoiceStream() }
     }
 
+    /**
+     * The user answered an incoming call: open the conversation it names (never another one), then start the same voice
+     * session as a tap on Voice, with the invitation's reason as the opening context. Caller owns RECORD_AUDIO.
+     */
+    fun answerCall(invitation: app.hermes.companion.domain.CallInvitation) {
+        viewModelScope.launch {
+            val session = invitation.sessionId.takeIf { it.isNotBlank() }?.let { SessionRef(it, invitation.profile, "", 0) }
+            val target = StudioVoiceTarget(owner = "", origin = OriginPolicy.canonicalize(invitation.origin), profile = invitation.profile,
+                session = session, newThread = session == null)
+            try {
+                val ready = prepareStudioVoiceContext(target, { _state.value }, { true },
+                    connect = { origin -> connect(origin, reuseAuthenticatedSession = true); connectJob?.join() },
+                    selectProfile = ::selectProfile, openSession = ::openSession,
+                    closeConversation = { if (_state.value.inRoom) rooms.closeRoom() },
+                    newThread = chat::newThread)
+                if (!ready) { noteError("That call's conversation isn't available on this phone."); return@launch }
+                _state.update { it.copy(tab = MainTab.THREADS, chatMinimized = false) }
+                if (voiceStream.isActive) return@launch
+                runtime.incomingCalls.armAnswer(invitation)
+                toggleVoiceStream()
+                // Studio shows the conversation the call belongs to, as a tap on Voice there would.
+                returnToStudioVoiceConversation()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { noteError(e.message ?: "The call couldn't start") }
+        }
+    }
+
     fun beginStudioDictation() {
         if (_state.value.isListeningVoice) { cancelDictation(); return }
         if (studioAudioJob?.isActive == true) return

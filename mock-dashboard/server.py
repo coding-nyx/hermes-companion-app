@@ -673,7 +673,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "error": "unsupported", "message": "the mock has no push provider"}, 400)
             if head.startswith("inv_"):
                 if len(parts) == 1 and method == "GET":
-                    return self._json({"ok": True, "invitation": CALLS.get_for_device(head, device_id)})
+                    return self._json({"ok": True, "invitation": CALLS.get_for_device(head, device_id), "now": int(CALLS.now() * 1000)})
                 if len(parts) == 2 and parts[1] == "state" and method == "POST":
                     return self._json(CALLS.report_state(head, device_id, body))
             return self._json({"ok": False, "error": "not_found"}, 404)

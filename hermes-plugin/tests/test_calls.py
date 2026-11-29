@@ -598,6 +598,7 @@ class RelayCallsTests(RelayCallsBase):
         # The phone fetches and reports.
         status, got = self.call("GET", f"/companion/calls/{inv['id']}", device="a")
         self.assertEqual((status, got["invitation"]["reason"]), (200, "Deploy is blocked"))
+        self.assertEqual(got["now"], int(self.clock.t * 1000))
         self.assertEqual(self.call("POST", f"/companion/calls/{inv['id']}/state", {"state": "ringing"}, device="a")[0], 200)
         status, body = self.call("POST", f"/companion/calls/{inv['id']}/state", {"state": "answered"}, device="a")
         self.assertEqual((status, body["state"]), (200, "answered"))

@@ -1553,7 +1553,9 @@ class CompanionHandler(BaseHTTPRequestHandler):
             return self._json(self._calls_push(device_id, self._read_json()))
         if head.startswith("inv_") and head not in CALLS_RESERVED:
             if len(parts) == 1 and method == "GET":
-                return self._json({"ok": True, "invitation": calls.get_for_device(head, device_id)})
+                inv = calls.get_for_device(head, device_id)
+                # `now` lets the phone translate the host's deadlines into its own clock: the ring must not depend on clock skew.
+                return self._json({"ok": True, "invitation": inv, "now": int(calls.now() * 1000)})
             if len(parts) == 2 and parts[1] == "state" and method == "POST":
                 result = calls.report_state(head, device_id, self._read_json())
                 return self._json(result)

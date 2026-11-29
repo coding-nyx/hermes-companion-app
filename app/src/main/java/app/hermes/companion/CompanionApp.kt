@@ -59,6 +59,25 @@ class CompanionApp : Application() {
         private set
     lateinit var deviceNode: DeviceNodeCoordinator
         private set
+    /** What the user allowed for incoming calls (off by default) and the history behind the limits. Phone only. */
+    val callsStore by lazy { app.hermes.companion.calls.CallsStore(this) }
+    /** Hermes calls you: receives a notice, checks the phone's own consent and limits, rings. */
+    val incomingCalls: app.hermes.companion.calls.IncomingCalls by lazy {
+        val notifier = app.hermes.companion.calls.AndroidCallNotifier(this)
+        app.hermes.companion.calls.IncomingCalls(
+            store = callsStore, scope = appScope, notifier = notifier,
+            api = { origin ->
+                deviceCreds.load(origin)?.let { cred ->
+                    // The lane may not be open yet (a push woke the app): the credential must still reach the host.
+                    clientFor(origin).also { it.companionAuth = "${cred.deviceId}:${cred.credential}" }.let { app.hermes.companion.data.remote.CallsApi(it) }
+                }
+            },
+            deviceId = { origin -> deviceCreds.load(origin)?.deviceId },
+            inCall = { voiceController?.isActive == true },
+            dndActive = { app.hermes.companion.calls.IncomingCalls.dndActive(this) },
+            endCall = { voiceController?.stopStream() },
+        )
+    }
 
     // The guard is a backstop: an unexpected failure in background work is logged, not fatal. See AppCoroutineGuard.
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + AppCoroutineGuard)

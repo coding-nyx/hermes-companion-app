@@ -1,5 +1,6 @@
 package app.hermes.companion
 
+import app.hermes.companion.calls.IncomingCallActivity
 import app.hermes.companion.backend.BackendWorkspaceScreen
 import android.Manifest
 import android.app.KeyguardManager
@@ -197,6 +198,14 @@ class MainActivity : FragmentActivity() {
                         // Consume so a config change does not replay the request.
                         intent.data = null
                     }
+                }
+
+                // An incoming call was answered on its own screen: take the user into that call's conversation and start voice.
+                LaunchedEffect(reconnect, intent.action) {
+                    if (intent.action != IncomingCallActivity.ACTION_ANSWER_CALL || !trusted(intent, app)) return@LaunchedEffect
+                    val id = intent.getStringExtra(IncomingCallActivity.EXTRA_ID).orEmpty()
+                    intent.action = null
+                    app.incomingCalls.answeredCall()?.takeIf { it.id == id }?.let { vm.answerCall(it) }
                 }
 
                 // Share-to-Companion: hold shared text until a conversation is open, then put it in
