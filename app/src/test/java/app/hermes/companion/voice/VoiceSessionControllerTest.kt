@@ -222,6 +222,35 @@ class VoiceSessionControllerTest {
         }
     }
 
+    @Test fun theEchoFilterUsesTheRouteFromWhenTheUtteranceBeganNotWhenItWasTranscribed() = runBlocking {
+        Fixture(transcript = "once upon a time there was a dragon").use { f ->
+            f.start()
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = speaker)
+            f.submitTurn("Tell me a story")
+            f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
+            f.mic.onset() // Began on the loudspeaker, over Hermes' voice.
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            f.mic.finish(byteArrayOf(1))
+            withTimeout(10000) { while (f.state.value.voiceStreamState == VoiceStreamState.TRANSCRIBING) delay(10) }
+            delay(100)
+            assertEquals("still echo: it began on the speaker", 1, f.chat.sent.size)
+        }
+    }
+
+    @Test fun anUtteranceThatBeganOnAHeadsetIsNeverTreatedAsEcho() = runBlocking {
+        Fixture(transcript = "once upon a time there was a dragon").use { f ->
+            f.start()
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            f.submitTurn("Tell me a story")
+            f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
+            f.mic.onset()
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = speaker)
+            f.mic.finish(byteArrayOf(1))
+            withTimeout(10000) { while (f.chat.sent.size < 2) delay(10) }
+            assertEquals(2, f.chat.sent.size)
+        }
+    }
+
     @Test fun theLoudspeakerKeepsTheEchoGuards() = runBlocking {
         Fixture().use { f ->
             f.start()
@@ -735,13 +764,15 @@ class VoiceSessionControllerTest {
         override fun routeChanged() { routeChanges++ }
         @Volatile var starts = 0
         var utterance: (ByteArray) -> Unit = {}
+        /** Ends the utterance that [onset] began, without a second onset. */
+        var finish: (ByteArray) -> Unit = {}
         var onset: () -> Unit = {}
         var noise: () -> Unit = {}
         var error: (String) -> Unit = {}
         var stoppedInput: Job? = null
         override fun start(scope: CoroutineScope, onReady: (Boolean) -> Unit, onSpeech: () -> Unit, onUtterance: (ByteArray) -> Unit,
             onError: (String) -> Unit, onNoise: () -> Unit, onLevel: (Float) -> Unit) {
-            utterance = { onSpeech(); onUtterance(it) }; onset = onSpeech; noise = onNoise; error = onError
+            utterance = { onSpeech(); onUtterance(it) }; finish = onUtterance; onset = onSpeech; noise = onNoise; error = onError
             onReady(!muted); starts++
         }
         override fun stop(): Job? = stoppedInput

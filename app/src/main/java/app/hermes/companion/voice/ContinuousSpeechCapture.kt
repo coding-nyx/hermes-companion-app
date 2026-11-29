@@ -40,6 +40,8 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
     @Volatile override var echoRisk: Boolean = true
     @Volatile override var inputDevice: () -> AudioDeviceInfo? = { null }
     @Volatile private var rebuild = false
+    /** The microphone the recorder was built for; a route change that keeps it needs no new recorder. */
+    @Volatile private var builtFor: Int? = null
     private var job: Job? = null
 
     override fun routeChanged() { rebuild = true }
@@ -62,7 +64,7 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum * 2, 32000))
                 if (next.state != AudioRecord.STATE_INITIALIZED) { next.release(); error("Microphone unavailable") }
                 // Follow the call's route (a headset's own microphone). A device that refuses leaves Android's choice.
-                runCatching { inputDevice()?.let { next.setPreferredDevice(it) } }
+                builtFor = runCatching { inputDevice()?.also { next.setPreferredDevice(it) } }.getOrNull()?.id
                 try {
                     if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(next.audioSessionId)?.also { it.enabled = true }
                     if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(next.audioSessionId)?.also { it.enabled = true }
@@ -100,12 +102,17 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
                         detector.reset(); delay(50); continue
                     }
                     if (rebuild) {
-                        // The route changed: a recorder opened for the old device keeps hearing it.
                         rebuild = false
-                        close(); detector.reset(); detector.forgetRoom()
-                        audio = reopen(); audio!!.startRecording(); recording = true
-                        if (inUtterance) { inUtterance = false; post { onNoise() } }
-                        continue
+                        // Speaker to earpiece keeps the same microphone: nothing to rebuild.
+                        if (runCatching { inputDevice()?.id }.getOrNull() != builtFor) {
+                            // The route changed to another microphone: a recorder opened for the old one keeps hearing it.
+                            close(); detector.reset(); detector.forgetRoom()
+                            // Nothing restarted the audio server, so there is no reason to wait before opening again.
+                            audio = try { open() } catch (e: CancellationException) { throw e } catch (e: Exception) { reopen() }
+                            audio!!.startRecording(); recording = true
+                            if (inUtterance) { inUtterance = false; post { onNoise() } }
+                            continue
+                        }
                     }
                     if (!recording) { mic.startRecording(); recording = true; post { onReady(true) } }
                     val n = mic.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)

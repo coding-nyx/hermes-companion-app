@@ -32,7 +32,7 @@ class VoiceSessionController(
 ) {
     private val scope = app.appScope
     private data class Request(val text: String, val turn: String, val context: String, val inputEpoch: Long)
-    private class Utterance(val inputEpoch: Long, val wav: ByteArray, val overAudio: Boolean)
+    private class Utterance(val inputEpoch: Long, val wav: ByteArray, val overAudio: Boolean, val echoRisk: Boolean)
     private var requests: Channel<Request>? = null
     private var generation = 0L
     private var callJob: Job? = null
@@ -58,6 +58,8 @@ class VoiceSessionController(
     /** Hermes speech is reaching the speaker right now. */
     private var audible = false
     private var utteranceOverAudio = false
+    /** Whether Hermes could reach the microphone when this utterance began; the route may change before it is transcribed. */
+    private var utteranceEchoRisk = true
     private var feedFinished = false
     private var hearing = false
     /** Hermes' voice can reach the microphone (loudspeaker or earpiece); false on a headset, where the echo guards stand down. */
@@ -268,7 +270,7 @@ class VoiceSessionController(
                         when {
                             text == null -> { output?.duck(false); update { it.copy(voiceTurnNotice = opened.failureNotice) } }
                             text.isBlank() -> output?.duck(false)
-                            utterance.overAudio && echoRisk && isEcho(text) -> {
+                            utterance.overAudio && utterance.echoRisk && isEcho(text) -> {
                                 android.util.Log.i("VoiceCall", "Ignored speaker echo transcript")
                                 output?.duck(false)
                             }
@@ -296,13 +298,14 @@ class VoiceSessionController(
             { if (generation == epoch) {
                 hearing = true
                 utteranceOverAudio = audible
+                utteranceEchoRisk = echoRisk
                 if (audible) output?.duck(true)
                 update { it.copy(voiceHearing = true, voiceTurnNotice = "") }
             } },
             { wav -> if (generation == epoch) {
                 hearing = false
                 update { it.copy(voiceHearing = false) }
-                utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio))
+                utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio, utteranceEchoRisk))
             } else wav.fill(0) },
             { error -> if (generation == epoch) fail(error) },
             onNoise = { if (generation == epoch) { hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } } },
