@@ -92,7 +92,7 @@ fun ConsoleScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Md),
+                .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Md),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -126,7 +126,7 @@ fun ConsoleScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
+                .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm),
             horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
         ) {
             for (preset in presets) {
@@ -235,7 +235,7 @@ fun ConsoleScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(CompanionColor.Void)
-                .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
+                .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(

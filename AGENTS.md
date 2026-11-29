@@ -19,6 +19,16 @@
 - Navigation is a full-width bottom bar: Bots, Chats, a filled ink **Voice** action in the centre (a product decision), Device and More. Every item keeps the same height and aligned icon/label slots; the selected destination gets an accent-wash pill plus a heavier label, and unread or armed state is a ringed badge with a state description. Large text (1.5x and up) splits the bar into two rows. The bar is hidden inside every chat (ordinary chats, bots, native groups and Companion rooms); chat surfaces keep Android's bottom safe area when it is hidden.
 - The inactive chat composer is one line inside the floating composer (56 dp tall, 48 dp input target). Show editing tools only while the composer is active; grow with text and preserve the complete multiline draft when it collapses.
 
+## Layout rules
+
+- **System bars.** Every activity draws edge to edge. A full screen takes `safeDrawing` (or `statusBars` at the top and `navigationBars` at the bottom, plus `displayCutout` where content reaches the sides); a modal sheet takes `navigationBars` (and `imePadding` when it has a field); a `Dialog` window that sets `decorFitsSystemWindows = false` takes `safeDrawingPadding` itself. Never hard-code a status-bar or gesture-bar height.
+- **Keyboard.** Screens with a field use `imePadding`, applied once, below the bar padding, so the composer and primary action stay above the keyboard. The chat shell owns the keyboard inside a chat; the page behind it must not add a second inset.
+- **One owner per edge.** A surface owns its page margin or its parent does, never both. Use `CompanionSpace.pageInset(width)` (20 dp, 24 dp from 600 dp wide) for a screen's side margin: headers, strips, sections, rows and sheet content all use it, so edges line up down the page. Inside a card or grouped surface use `Lg` (16) for content padding.
+- **Scale.** Spacing comes from `CompanionSpace`: Hairline 1, Xs 4, Sm 8, Md 12, Lg 16, Tight 20, Xl 24, Xxl 32, Xxxl 40, Touch 48, Page 20. Rows are at least 72 dp (compact list rows 64 dp when they carry one line), sections are 24 dp apart, a label sits 8 dp above its content, buttons and chips are 8 dp apart. The only literal outside the scale is 2.dp for stacking a title on its subtitle. Chat bubble and turn metrics, icon-aligned dividers (36/52 dp) and the Desk app are recorded in `layout-offscale-baseline.txt`.
+- **Enforcement.** `LayoutScaleTest` counts off-scale literals inside `padding(`, `spacedBy(` and `Spacer(` per file and fails when a count grows past `app/src/test/resources/layout-offscale-baseline.txt`. Fix the new literal; when you remove old ones, lower the baseline with the numbers from `app/build/reports/layout/offscale-current.txt`.
+- **Safe-area tests.** `app/src/testDebug/.../insets` renders the classic shell under gesture, three-button, notch and keyboard insets and fails when a tappable control sits under a bar, the keyboard or another control; pictures with the unsafe bands shaded land in `build/reports/insets`. Add new screens and sheets to `ClassicShellInsetSafetyTest` (or to the Hands copy) when you create them.
+- Touch targets stay at least 48 dp; spacing fixes never shrink one.
+
 ## hermes-companion skill ships with the plugin
 
 - Canonical skill path: `hermes-plugin/skills/hermes-companion/SKILL.md`

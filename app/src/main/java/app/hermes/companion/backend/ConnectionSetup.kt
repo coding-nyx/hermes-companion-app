@@ -30,7 +30,7 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
             .testTag("backend.setup.header")) {
             Row(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onExit)
                 .semantics { contentDescription = "Back to connections" },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                 RobotMark(size = 26.dp, awake = false)
                 Text("Companion", style = CompanionType.TitleSmall)
             }
@@ -126,7 +126,7 @@ fun SavedConnectionRows(state: BackendWorkspaceState,coordinator: BackendCoordin
     var forget by remember { mutableStateOf<AgentConnection?>(null) }
     state.connections.forEach { connection ->
         GroupSurface(padded=false) {
-            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable { onChangeConnection { coordinator.openConnection(connection) } }.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable { onChangeConnection { coordinator.openConnection(connection) } }.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(CompanionSpace.Sm)) {
                 RuntimeMark(connection.runtime,Modifier.size(24.dp))
                 Column(Modifier.weight(1f)) {
                     Text(connection.name,style=CompanionType.RowTitle)

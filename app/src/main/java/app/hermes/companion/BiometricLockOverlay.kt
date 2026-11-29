@@ -44,7 +44,7 @@ fun BiometricLockOverlay(onUnlock: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                 RobotMark(size = 32.dp)
                 Text("Companion", style = CompanionType.TitleSmall)
             }

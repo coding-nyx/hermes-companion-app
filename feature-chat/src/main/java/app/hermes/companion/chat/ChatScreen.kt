@@ -439,7 +439,7 @@ fun ChatScreen(
             Text(
                 text = error,
                 style = CompanionType.Caption.copy(color = CompanionColor.Danger),
-                modifier = Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
+                modifier = Modifier.padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm),
             )
         }
         if (approval != null) {
@@ -454,7 +454,7 @@ fun ChatScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
+                    .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xs)
                     .testTag("chat.attach.pending"),
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
             ) {
@@ -469,7 +469,7 @@ fun ChatScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
+                    .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xs)
                     .horizontalScroll(rememberScrollState())
                     .testTag("chat.attach.menu"),
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
@@ -489,7 +489,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = CompanionSpace.Lg)
+                    .padding(horizontal = CompanionSpace.Page)
                     .testTag("chat.mentions"),
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
                 verticalAlignment = Alignment.CenterVertically,
@@ -527,7 +527,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
+                    .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xs)
                     .testTag("chat.slash.bar"),
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
                 verticalAlignment = Alignment.CenterVertically,
@@ -843,7 +843,7 @@ private fun AssistantRow(
                     Spacer(Modifier.width(4.dp))
                     SignalCursor(
                         modifier = Modifier
-                            .padding(bottom = 3.dp)
+                            .padding(bottom = CompanionSpace.Xs)
                             .testTag("chat.cursor"),
                     )
                 } else if (message.streaming) {
@@ -942,7 +942,7 @@ private fun ApprovalStrip(prompt: ApprovalPrompt, onApproval: (String) -> Unit, 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
+            .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xs)
             .clip(stripShape)
             .background(CompanionColor.VoidElevated)
             .border(CompanionSpace.Hairline, CompanionColor.Line, stripShape)

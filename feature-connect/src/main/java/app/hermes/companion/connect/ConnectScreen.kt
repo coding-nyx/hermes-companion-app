@@ -120,7 +120,7 @@ fun ConnectScreen(
                 .padding(horizontal = CompanionSpace.Page).padding(top = if (largeText) 12.dp else 24.dp, bottom = if (largeText) 8.dp else 12.dp)
                 .testTag("connect.header")) {
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                     RobotMark(size = 26.dp, awake = false)
                     Text("Companion", style = CompanionType.TitleSmall)
                 }
