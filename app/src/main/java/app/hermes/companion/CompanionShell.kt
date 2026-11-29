@@ -915,7 +915,7 @@ private fun ProfilePicker(state: CompanionState, onSelect: (String) -> Unit, onO
             .fillMaxWidth()
 
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm)
+            .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm)
             .testTag("header.profile.picker"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
@@ -960,7 +960,7 @@ private fun DeepLinkStrip(req: DeepLinkRequest, onConfirm: () -> Unit, onDismiss
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
+            .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xs)
             .clip(stripShape)
             .border(CompanionSpace.Hairline, CompanionColor.Warn.copy(alpha = 0.5f), stripShape)
 
@@ -1002,7 +1002,7 @@ private fun PairLinkStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
+            .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xs)
             .clip(stripShape)
             .border(CompanionSpace.Hairline, CompanionColor.Warn.copy(alpha = 0.5f), stripShape)
 
@@ -1061,7 +1061,7 @@ private fun Header(
     val avatarId = state.openRoom?.id ?: state.openSession?.profileId?.ifBlank { null } ?: state.activeProfileId ?: title
     val chatAvatar: @Composable () -> Unit = {
         app.hermes.companion.design.IdentityAvatar(avatarId, if (state.inRoom) title else state.chatAgentName.ifBlank { title },
-            Modifier.padding(end = 10.dp), size = 28.dp, group = state.inRoom)
+            Modifier.padding(end = CompanionSpace.Md), size = 28.dp, group = state.inRoom)
     }
     if (compact && inChat) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {

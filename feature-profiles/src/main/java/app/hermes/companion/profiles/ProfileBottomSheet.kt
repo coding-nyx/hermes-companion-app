@@ -84,7 +84,7 @@ fun ProfileBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
+                    .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm),
                 verticalArrangement = Arrangement.spacedBy(CompanionSpace.Xs),
             ) {
                 app.hermes.companion.design.SheetHeading("Profiles", onDismiss,

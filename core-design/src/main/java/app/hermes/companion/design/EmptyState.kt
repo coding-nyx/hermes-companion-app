@@ -46,7 +46,7 @@ fun EmptyState(
             Spacer(Modifier.height(16.dp))
             Text(title, style = CompanionType.TitleSmall, textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(CompanionSpace.Sm))
             Text(body, style = CompanionType.Secondary, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 280.dp))
             if (action != null && onAction != null) {
                 Spacer(Modifier.height(20.dp))

@@ -162,7 +162,7 @@ fun StatusChip(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
             .semantics(mergeDescendants = true) { contentDescription = "Status: $text" }
             .testTag("status.chip"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
     ) {
         Box(Modifier.size(8.dp).background(dot, CircleShape)
             .then(if (tone == StatusTone.IDLE) Modifier.border(1.dp, palette.textTertiary, CircleShape) else Modifier))

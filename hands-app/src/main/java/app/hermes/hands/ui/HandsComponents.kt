@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import app.hermes.companion.design.ActionButton
 import app.hermes.companion.design.ActionKind
 import app.hermes.companion.design.CompanionColor
+import app.hermes.companion.design.CompanionSpace
 import app.hermes.companion.design.CompanionType
 import app.hermes.companion.design.LocalCompanionTokens
 import app.hermes.companion.design.MaterialSymbol
@@ -147,7 +148,7 @@ fun ModalSurface(modifier: Modifier = Modifier, content: @Composable ColumnScope
             .background(CompanionColor.VoidElevated)
             .border(1.dp, CompanionColor.Line, shape)
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
         content = content,
     )
 }
