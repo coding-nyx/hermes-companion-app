@@ -15,11 +15,22 @@ owns the optional Shizuku UserService. Existing Android toolboxes and design
 components are shared libraries, not copied into another source tree.
 
 Companion's Device tab connects through Hands' local approval Activity and keeps
-the returned credential encrypted with Android Keystore. Companion is exclusively
+the returned credential encrypted with Android Keystore. Hands issues one client per
+calling package, so connecting again replaces the earlier credential, and Companion's
+Disconnect asks Hands to delete its own credential (`device.client.revoke_self`) after
+confirming control is off, so no valid token is left behind. The approval screen marks
+the real Companion as verified (package plus the same signing key as Hands) and warns on
+an app that only borrows the name. Companion is exclusively
 a client: every phone command uses Hands, and unavailable/unsupported actions
 never execute in the old Companion process. Android grants do not migrate between
 application packages. Existing users must approve Hands and its permissions;
 Companion's historical grants cannot authorize it.
+
+Hands also pushes events: `GET /v1/events` (token-only, notification text only to the one
+client the owner chose) and owner-approved webhooks that may use https, or plain http only on a
+local network. `device.open_uri` and `device.intent.launch` never reach protected apps, Hands,
+Settings or the package installer. See the [HTTP API](hands-http-api.md#event-stream) for the
+exact rules, and the `protocol_version`, `min_companion` and `app_version` status fields.
 
 Hands exposes screen and agent-display control, device/audio/media/clipboard
 APIs, SMS and call-log/contacts/calendar/location/usage APIs, shared-storage files
@@ -125,8 +136,8 @@ best effort and at least once; it is not a durable exactly-once service.
 - **Accessibility:** the phone's main screen, using Android Accessibility.
 - **Shizuku:** Android shell privileges through an explicitly authorized
   UserService. No arbitrary shell command tool is exposed to agents.
-- **Hybrid:** Accessibility on the main screen when available; otherwise Shizuku.
-  The separate agent screen always uses Shizuku. A failed mutation is never
+- **Automatic** (wire value `hybrid`): Accessibility on the main screen when available; otherwise
+  Shizuku. The separate agent screen always uses Shizuku. A failed mutation is never
   automatically repeated through another backend.
 
 The independent screen requires Android 14 or newer and a running, authorized

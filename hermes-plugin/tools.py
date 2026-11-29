@@ -1899,7 +1899,7 @@ def armed_hint(paired: bool, armed: bool) -> str | None:
             "Use Hands Access for local permission approval and Hands Alerts for one recipient client's notification scope. "
             "Permission-opening tools stop control and return local_approval_required; after the operator completes the Android grant, arm again. "
             "Accessibility ON can use Hands WRITE_SECURE_SETTINGS when already granted; otherwise it opens local approval. "
-            "Normal ARM may recover Hands Accessibility only for primary Accessibility, or Hybrid with Shizuku unavailable, "
+            "Normal ARM may recover Hands Accessibility only for primary Accessibility, or Automatic (`hybrid`) with Shizuku unavailable, "
             "when no OFF is saved; never for direct-only, agent-display or Shizuku-backed ARM. "
             "Separate agent-screen tools use Hands: inspect "
             "mobile_agent_screen_status, require target=agent and the Hands service running, "

@@ -46,6 +46,20 @@ credentials, Android permissions, service availability, screen selection and sto
    commit it. Pairing grants no control session. Credentials are independently
    revocable in the phone's Clients tab.
 
+A credential can also end itself: send `device.client.revoke_self` (no arguments; it works
+while control is paused for private entry or pairing, and needs no lease). Hands deletes that
+client's credential, stops anything it held, and drops its event subscriptions. The next request with
+that token is refused with `unauthorized`. Hermes Companion calls this when you tap Disconnect.
+It is not listed in `capabilities`.
+
+On-phone approval (the `ConnectActivity` used by Companion, which returns the token to the calling
+app) issues **one client per calling package**: approving the same package again replaces its earlier
+credential in the same commit, so a repeated Connect never leaves extra valid tokens behind. Pairing
+over the network has no calling package, so each approval there adds a client (at most 32 in all;
+remove one before adding another). The approval screen shows the app's label and package. It adds a
+"Verified" line only when the package is the Hermes Companion app and is signed with the same key as
+Hands; an app that uses the Hermes name without that proof gets a warning instead.
+
 There is no discovery endpoint that silently trusts a certificate. Obtain the
 fingerprint from the phone through a trusted channel. Network access is off after
 process restart. Only the explicit TLS listener accepts `/v1/pair`; the local
@@ -60,10 +74,11 @@ All status and command requests include:
 Authorization: Bearer <token>
 ```
 
-`GET /v1/status` returns `{ok:true,result:{...}}`, including `armed`,
+`GET /v1/status` returns `{ok:true,result:{...}}`, including `protocol_version`,
+`min_companion`, `app_version`, `armed`,
 `consent_approved`, `backend`, `target`, `capabilities`, `permissions`,
 `screen_control_available`, Shizuku status and agent
-display status. The retained `service:"hermes-hands"` wire identifier is a
+display status (see [Versions and compatibility](#versions-and-compatibility)). The retained `service:"hermes-hands"` wire identifier is a
 compatibility identifier; the product is Hands.
 
 Commands use `POST /v1/commands`, `Content-Type: application/json` and a finite
@@ -233,14 +248,40 @@ consumer and need no Hermes profile or gateway.
 ## Event stream
 
 `GET /v1/events` (optional `?types=a,b`) is a server-sent event stream over the same loopback
-listener and Bearer token as every other request. It answers `Content-Type: text/event-stream`,
-sends `event: ready` once the stream is open, a `: heartbeat` comment about every 20 seconds, and
-frames of the form `id: <seq>`, `event: <type>`, `data: <json>`. Events come from a ring of 250, and
-Hands does not replay events missed while a client was disconnected, so poll once after each (re)connect.
+listener (and, when network access is on, the same TLS listener) as every other request.
 
-Types: `notification`, `battery`, `network`, `screen`, `scheduler`, `webhook_test`, and `arm_state`.
-`arm_state` is accepted as a type but **not emitted by any current Hands**; clients must keep reading
-`/v1/status` to learn whether control is on.
+**Access.** A valid Bearer token is required and is all that is required: no lease, no armed session.
+Control state is not a precondition for hearing that the battery is low. There is no unauthenticated
+access; a missing, malformed or revoked token gets `401`. The token is re-checked about every two
+seconds while the stream is open, so revoking a client (or its `device.client.revoke_self`) ends its
+stream within a few seconds.
+
+**Framing.** It answers `Content-Type: text/event-stream`, sends `event: ready` once the stream is open,
+a `: heartbeat` comment about every 20 seconds, and frames of the form `id: <seq>`, `event: <type>`,
+`data: <json>`. Events come from a ring of 250, and Hands does not replay events missed while a client
+was disconnected, so poll once after each (re)connect. `device.events.poll` (a command, so it needs an
+armed holder like other commands) reads the same ring with the same rules.
+
+**What it carries.** Each frame's data is `{seq, type, timestamp_ms, payload}`.
+
+| type | payload |
+| --- | --- |
+| `battery` | `level_pct`, `charging`, `reason` (`power_state` or `low_battery`) |
+| `network` | `connected`, `transports` (`wifi`, `cellular`, `vpn`, joined with `+`) |
+| `screen` | `state`: `screen_on`, `screen_off` or `unlocked` |
+| `scheduler` | `id`, `action`, `args` of a scheduled run, as the agent supplied them |
+| `notification` | see below |
+| `webhook_test` | `message` |
+| `arm_state` | accepted as a type but **not emitted by any current Hands**; keep reading `/v1/status` |
+
+**Notification events are the one type that can hold personal text.** Their payload (`delivery_id`,
+`package`, `title`, `text`, `category`, `content_mode`, `captured_at_ms`) is already limited by the owner's
+notification-sharing choices (selected apps, content level, protected apps, private entry). On top of that,
+**only the client the owner chose as the recipient for notification sharing** (Hands, Alerts tab) receives
+the package, title and text. Every other client, in the stream and in `device.events.poll`, gets only
+`{"content_mode":"redacted","captured_at_ms":...}`: enough to learn that something arrived and to run its
+own consented poll, nothing about what. With sharing off or paused no one is chosen, so everyone gets the
+redacted form. Webhooks always get the redacted form too (see below).
 
 An older Hands without the route answers an ordinary JSON error, not a stream, and a refused token
 gets 401/403. A client treats the first as "poll instead" and the second as "stop and re-pair".
@@ -255,6 +296,40 @@ Hands update changes it even though no shipped Hands sends a version of its own)
 minutes, then 30, then every 60. The backoff after a drop restarts only once a stream has stayed live for 30 seconds,
 so a server that drops right after `ready` is not reconnected every second.
 
+## Webhooks
+
+An armed agent can ask Hands to POST phone events to a URL: `device.webhooks.set` (`url`, optional `id`,
+`secret`, `events`, `target_type` of `generic`, `hermes` or `openclaw`, `hook_name`), `device.webhooks.list`,
+`device.webhooks.delete` (`id`) and `device.webhooks.test` (optional `id`, `message`). At most 16 webhooks
+exist; updating one by `id` is always allowed.
+
+**Where a webhook may point.**
+
+- Only `http` and `https`. No user name or password in the address, no whitespace or non-ASCII, at most
+  2048 characters. Numeric hosts must be a plain dotted IPv4 address: decimal, octal, hex and short
+  forms (`2130706433`, `0x7f.0.0.1`, `127.1`) are refused rather than guessed at.
+- Public hosts need `https`. Plain `http` is allowed only to loopback (`127.0.0.0/8`, `::1`,
+  `localhost`), a private LAN (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`) or Tailscale
+  (`100.64.0.0/10`, `*.ts.net`).
+- Link-local (`169.254.0.0/16`, `fe80::/10`), multicast, unspecified and reserved addresses are refused for
+  both schemes.
+- **The owner approves each new destination.** A webhook for a `host:port` the owner has not allowed is
+  stored as `pending_approval` and receives nothing, not even `device.webhooks.test`. The owner allows or
+  removes it on the phone (Hands, Alerts tab, "Event destinations"). Approval is local only: no command
+  can approve or add a destination. Removing a destination deletes its webhooks and its approval.
+- Redirects are never followed. Right before each delivery the name is resolved again; an `http` target
+  that now resolves to a public address, or any target that resolves to a blocked address, is not
+  contacted (`webhook_host_not_allowed`).
+
+Refusals are typed errors: `invalid_webhook_url`, `webhook_url_credentials`, `webhook_requires_https`,
+`webhook_host_not_allowed`, `webhook_limit`, `invalid_target_type`. `set` answers
+`status: "active"` or `"pending_approval"` (with a `destination` such as `hooks.example.com:443`);
+A test of a pending destination answers `destination_not_approved` for that webhook. `list` also reports `"blocked"` for a stored address that no longer passes these rules. Secrets are never
+returned (`has_secret` only), are stored in Android-Keystore-backed encrypted preferences (older plain
+copies are migrated and wiped on first start), and sign each delivery with `X-Hands-Signature: sha256=...`
+(HMAC of the body) plus `Authorization: Bearer <secret>`. Webhook bodies carry notification events in the
+redacted form only.
+
 ## Versions and compatibility
 
 `GET /v1/status` reports `protocol_version` (currently `1`). This Companion supports protocol versions
@@ -262,14 +337,28 @@ so a server that drops right after `ready` is not reconnected every second.
 say "Update Hands". In either case Companion stops forwarding phone-control commands (the host gets
 `hands_version_mismatch` with that sentence) instead of letting them fail in confusing ways.
 
-A Hands may also report `min_companion` (the lowest Companion version code it works with) and
-`app_version`. Companion honours them when present; no shipped Hands sends them yet, so today only
-`protocol_version` decides. A Hands that reports neither is never blocked.
+Hands also reports `min_companion` (the lowest Companion version code it works with; currently `1`, so
+no Companion is turned away) and `app_version` (its version name, left out if Android cannot say).
+Companion honours them: a Companion older than `min_companion` says "Update Companion" before the
+protocol itself breaks. A Hands that reports neither is never blocked.
 
 `/v1/status` also carries, and Companion reads, `always_on`, `allow_unattended_rearm`,
 `battery_unrestricted`, `expires_in_seconds` (lease time left), `effective_target`, `client` and the
 `permissions` map. Unknown fields are ignored. Companion re-registers its device lane with the host when
 the `capabilities` Hands reports change (for example after a Hands update).
+
+## Launching apps and links
+
+`device.open_uri`, `device.intent.launch` and `device.packages.manage` refuse, with the typed error
+`protected_package`, anything that reaches: an app on the owner's protected list, Hands itself, Settings
+(`com.android.settings`, `com.samsung.android.settings`), the package installers (`com.android.packageinstaller`,
+`com.google.android.packageinstaller`, `com.samsung.android.packageinstaller`) or the permission screens
+(`com.android.permissioncontroller`, `com.google.android.permissioncontroller`). The check does not depend on
+naming a package: it also refuses the `android.settings.*` actions, `ACTION_DELETE`, install, uninstall and
+permission-management actions, `package:` links, APK installs, `intent:` and `android-app:` links that
+carry one of these, and any implicit intent that Android resolves to one of these apps. It runs
+before anything starts, including on the separate agent screen. This guard is fixed; the owner's protected
+list (Control tab) is checked in addition.
 
 ## Observations and stopping
 

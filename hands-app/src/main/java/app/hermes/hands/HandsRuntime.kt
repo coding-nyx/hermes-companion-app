@@ -403,7 +403,7 @@ class HandsRuntime(
     /** Local preview uses the same approved session; it never acquires a remote controller lease. */
     fun openPreview(): Int {
         check(state.value.serving && (state.value.target == "agent" || state.value.target == "auto")) { "Start the service and select the agent screen first." }
-        check(state.value.backend != "accessibility") { "Select Shizuku or Hybrid for the separate agent screen." }
+        check(state.value.backend != "accessibility") { "Choose Automatic control or Shizuku to use the separate agent screen." }
         val epoch = lease.currentEpoch()
         if (privilegedSession == 0L) privilegedSession = shizuku.beginSession()
         check(state.value.serving && lease.currentEpoch() == epoch) { "disarmed" }
