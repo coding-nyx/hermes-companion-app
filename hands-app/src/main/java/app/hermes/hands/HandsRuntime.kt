@@ -194,8 +194,8 @@ class HandsRuntime(
     fun removeWebhookDestination(authority: String) = eventEngine.removeDestination(authority)
 
     fun revokeClient(id: String) {
-        forgetClient(id)
-        tokens.revoke(id)
+        // The credential goes first: even if stopping what the client held fails, the token no longer works.
+        try { tokens.revoke(id) } finally { forgetClient(id) }
     }
 
     /** Ends everything a client held (control, notification scope, event subscriptions). The token itself is removed separately. */
@@ -249,13 +249,21 @@ class HandsRuntime(
             preferences.edit().putStringSet("protected", combined).apply()
             _state.value = state.value.copy(protectedPackages = combined)
         }
-        val issued = tokens.issueFor(label, callerPackage)
-        // Re-approving an app replaces its old access; drop whatever the old clients still held.
-        issued.replaced.forEach { forgetClient(it.id) }
+        // The old credential stays valid until the new one is confirmed: a cancelled approval undoes only the new one.
+        val issued = tokens.issueFor(label, callerPackage, replaceExisting = false)
         if (_localAuthorization.value != approvalId) {
             tokens.revoke(issued.client.id)
             throw IllegalStateException("approval_cancelled")
         }
+        // Re-approving an app replaces its old access. Remove the old tokens first, then what they held. If removing
+        // them fails, the new credential is withdrawn too, so the outcome is all or nothing.
+        try {
+            if (issued.replaced.isNotEmpty()) tokens.revokeAll(issued.replaced.map { it.id })
+        } catch (failure: Exception) {
+            runCatching { tokens.revoke(issued.client.id) }
+            throw failure
+        }
+        issued.replaced.forEach { runCatching { forgetClient(it.id) } }
         return issued.client to issued.token
     }
 

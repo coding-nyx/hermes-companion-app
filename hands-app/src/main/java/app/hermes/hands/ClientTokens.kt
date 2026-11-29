@@ -26,11 +26,17 @@ class ClientTokens(context: Context) {
 
     fun issue(label: String): Pair<Client, String> = issueFor(label, null).let { it.client to it.token }
 
+    /** Removes the given clients (used after a replacement has been confirmed). */
+    fun revokeAll(clientIds: Collection<String>) = registry.revoke(clientIds)
+
     /**
      * Issues a credential. When [callerPackage] is known, every earlier client issued to the same package is removed in
-     * the same commit, so re-approving an app replaces its access instead of piling up another valid token.
+     * the same commit, so re-approving an app replaces its access instead of piling up another valid token. With
+     * [replaceExisting] false the earlier clients are only reported in [Issued.replaced] and stay valid until the caller
+     * removes them, so a cancelled approval can still undo the new credential without losing the old one.
      */
-    fun issueFor(label: String, callerPackage: String?): Issued = registry.issueFor(label, callerPackage)
+    fun issueFor(label: String, callerPackage: String?, replaceExisting: Boolean = true): Issued =
+        registry.issueFor(label, callerPackage, replaceExisting)
     fun authenticate(token: String): Client? = registry.authenticate(token)
     fun clients(): List<Client> = registry.clients()
     fun revokeAll() = registry.revokeAll()
@@ -42,13 +48,13 @@ internal class ClientRegistry(private val prefs: SharedPreferences) {
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> = _revision
 
-    @Synchronized fun issueFor(label: String, callerPackage: String?): ClientTokens.Issued {
+    @Synchronized fun issueFor(label: String, callerPackage: String?, replaceExisting: Boolean = true): ClientTokens.Issued {
         val replaced = mutableListOf<ClientTokens.Client>()
         val editor = prefs.edit()
         if (callerPackage != null) prefs.all.forEach { (key, value) ->
             val row = runCatching { JSONObject(value as String) }.getOrNull() ?: return@forEach
             if (row.optString("package") == callerPackage) {
-                editor.remove(key)
+                if (replaceExisting) editor.remove(key)
                 replaced += ClientTokens.Client(row.getString("id"), row.optString("label"))
             }
         }
@@ -74,10 +80,11 @@ internal class ClientRegistry(private val prefs: SharedPreferences) {
         runCatching { JSONObject(raw as String).let { ClientTokens.Client(it.getString("id"), it.getString("label")) } }.getOrNull()
     }
     @Synchronized fun revokeAll() { check(prefs.edit().clear().commit()); _revision.value++ }
-    @Synchronized fun revoke(clientId: String) {
+    @Synchronized fun revoke(clientId: String) = revoke(listOf(clientId))
+    @Synchronized fun revoke(clientIds: Collection<String>) {
         val editor = prefs.edit()
         prefs.all.forEach { (key, value) ->
-            if (runCatching { JSONObject(value as String).optString("id") == clientId }.getOrDefault(false)) editor.remove(key)
+            if (runCatching { JSONObject(value as String).optString("id") in clientIds }.getOrDefault(false)) editor.remove(key)
         }
         check(editor.commit()) { "Could not revoke the client credential." }
         _revision.value++

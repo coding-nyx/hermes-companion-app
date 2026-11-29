@@ -22,10 +22,25 @@ class ClientRegistryTest {
     class RecordingTokens {
         @Implementation fun __constructor__(context: Context) = Unit
         @Implementation fun clients(): List<ClientTokens.Client> = live.map { ClientTokens.Client(it, "Companion") }
-        @Implementation fun revoke(clientId: String) { live.remove(clientId); revoked += clientId }
+        @Implementation fun revoke(clientId: String) { onRevoke?.invoke(clientId); live.remove(clientId); revoked += clientId }
+        @Implementation fun revokeAll(clientIds: Collection<String>) {
+            if (failOldRevoke) throw IllegalStateException("could not revoke")
+            clientIds.forEach { live.remove(it); revoked += it }
+        }
+        @Implementation fun issueFor(label: String, callerPackage: String?, replaceExisting: Boolean): ClientTokens.Issued {
+            val old = live.filter { it.startsWith("old-") }.map { ClientTokens.Client(it, label) }
+            val client = ClientTokens.Client("new-${live.size}", label)
+            live += client.id
+            onIssue?.invoke()
+            return ClientTokens.Issued(client, "token-${client.id}", if (callerPackage == null) emptyList() else old)
+        }
         companion object {
             val live = mutableListOf<String>()
             val revoked = mutableListOf<String>()
+            var onIssue: (() -> Unit)? = null
+            var onRevoke: ((String) -> Unit)? = null
+            var failOldRevoke = false
+            fun reset() { live.clear(); revoked.clear(); onIssue = null; onRevoke = null; failOldRevoke = false }
         }
     }
 
@@ -72,7 +87,7 @@ class ClientRegistryTest {
     }
 
     @Test fun revokeSelfCommandRemovesOnlyTheCallersCredentialEvenDuringPrivateEntry() {
-        RecordingTokens.live.clear(); RecordingTokens.revoked.clear()
+        RecordingTokens.reset()
         RecordingTokens.live += listOf("companion", "laptop")
         val ctx = RuntimeEnvironment.getApplication()
         val runtime = HandsRuntime(ctx, ShizukuController(ctx))
@@ -86,5 +101,87 @@ class ClientRegistryTest {
         val again = runtime.command(ClientTokens.Client("companion", "Companion"),
             JSONObject().put("action", HandsRuntime.REVOKE_SELF).put("controller_id", "companion-local-ui"))
         assertEquals("unauthorized", again.getJSONObject("error").getString("code"))
+    }
+
+    @Test fun keepingTheOldClientsUntilTheCallerConfirmsLeavesThemValid() {
+        val registry = registry()
+        val first = registry.issueFor("Companion", "app.hermes.companion")
+        val second = registry.issueFor("Companion", "app.hermes.companion", replaceExisting = false)
+        assertEquals(listOf(first.client), second.replaced)
+        assertNotNull("the old token still works until it is removed", registry.authenticate(first.token))
+        assertEquals(2, registry.clients().size)
+        registry.revoke(second.replaced.map { it.id })
+        assertNull(registry.authenticate(first.token))
+        assertNotNull(registry.authenticate(second.token))
+    }
+
+    /** An approval and the credential for it, with the runtime's own checks (a worker thread, unlocked phone). */
+    private fun approve(runtime: HandsRuntime): String {
+        val ctx = RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.os.PowerManager::class.java)).turnScreenOn(true)
+        org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(false)
+        app.hermes.companion.device.DevicePrivacy.initialize(ctx)
+        app.hermes.companion.device.DevicePrivacy.releaseLocally(ctx)
+        var id: String? = null
+        var failure: Throwable? = null
+        Thread { try { id = runtime.beginLocalAuthorization() } catch (t: Throwable) { failure = t } }.also { it.start(); it.join() }
+        return id ?: throw AssertionError("begin failed", failure)
+    }
+
+    @Test fun aCancelledReapprovalLeavesTheOldCredentialAndRemovesOnlyTheNewOne() {
+        RecordingTokens.reset(); RecordingTokens.live += "old-1"
+        val ctx = RuntimeEnvironment.getApplication()
+        val runtime = HandsRuntime(ctx, ShizukuController(ctx))
+        val id = approve(runtime)
+        RecordingTokens.onIssue = { runtime.endLocalAuthorization(id) } // the person backs out while the credential is being made
+        val failure = runCatching { runtime.issueLocalClient("Companion", id, callerPackage = "app.hermes.companion") }.exceptionOrNull()
+        assertEquals("approval_cancelled", failure?.message)
+        assertEquals("the old credential survives", listOf("old-1"), RecordingTokens.live)
+        assertEquals(listOf("new-1"), RecordingTokens.revoked)
+    }
+
+    @Test fun aConfirmedReapprovalReplacesTheOldCredential() {
+        RecordingTokens.reset(); RecordingTokens.live += "old-1"
+        val ctx = RuntimeEnvironment.getApplication()
+        val runtime = HandsRuntime(ctx, ShizukuController(ctx))
+        val id = approve(runtime)
+        val (client, token) = runtime.issueLocalClient("Companion", id, callerPackage = "app.hermes.companion")
+        assertEquals(listOf(client.id), RecordingTokens.live)
+        assertEquals("token-${client.id}", token)
+        assertEquals(listOf("old-1"), RecordingTokens.revoked)
+    }
+
+    @Test fun ifTheOldCredentialCannotBeRemovedTheNewOneIsWithdrawnToo() {
+        RecordingTokens.reset(); RecordingTokens.live += "old-1"; RecordingTokens.failOldRevoke = true
+        val ctx = RuntimeEnvironment.getApplication()
+        val runtime = HandsRuntime(ctx, ShizukuController(ctx))
+        val id = approve(runtime)
+        assertTrue(runCatching { runtime.issueLocalClient("Companion", id, callerPackage = "app.hermes.companion") }.isFailure)
+        assertEquals(listOf("old-1"), RecordingTokens.live)
+    }
+
+    @Test fun revokingAClientRemovesItsTokenBeforeStoppingWhatItHeldAndEvenIfThatFails() {
+        RecordingTokens.reset(); RecordingTokens.live += listOf("c1")
+        val ctx = RuntimeEnvironment.getApplication()
+        val runtime = HandsRuntime(ctx, ShizukuController(ctx))
+        runtime.eventEngine.execute("device.events.subscribe", "c1", JSONObject()) {}
+        fun subscribed() = runtime.eventEngine.execute("device.events.list", "c1", JSONObject()) {}!!.getJSONArray("subscribed").length()
+        assertEquals(1, subscribed())
+        var subscribedWhenTokenWasRemoved = -1
+        RecordingTokens.onRevoke = { subscribedWhenTokenWasRemoved = subscribed() }
+        runtime.revokeClient("c1")
+        assertEquals("the token is removed first, while the subscription still exists", 1, subscribedWhenTokenWasRemoved)
+        assertEquals("then what it held is stopped", 0, subscribed())
+        assertTrue(RecordingTokens.live.isEmpty())
+    }
+
+    @Test fun ifRemovingTheTokenFailsWhatTheClientHeldIsStillStopped() {
+        RecordingTokens.reset(); RecordingTokens.live += "c1"
+        val ctx = RuntimeEnvironment.getApplication()
+        val runtime = HandsRuntime(ctx, ShizukuController(ctx))
+        runtime.eventEngine.execute("device.events.subscribe", "c1", JSONObject()) {}
+        RecordingTokens.onRevoke = { throw IllegalStateException("could not revoke") }
+        assertTrue(runCatching { runtime.revokeClient("c1") }.isFailure)
+        assertEquals(0, runtime.eventEngine.execute("device.events.list", "c1", JSONObject()) {}!!.getJSONArray("subscribed").length())
     }
 }
