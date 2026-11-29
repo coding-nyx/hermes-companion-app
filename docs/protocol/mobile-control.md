@@ -496,6 +496,7 @@ While `ARMED` the phone **must** show: persistent notification `HERMES HAS HANDS
 | `invalid_webhook_url`, `webhook_url_credentials`, `webhook_requires_https`, `webhook_host_not_allowed`, `webhook_limit` | `device.webhooks.set` refused the address (see [Hands HTTP API](hands-http-api.md#webhooks)) |
 | `webhook_dns_timeout`, `webhook_dns_failed` | A webhook delivery could not resolve its host in time, or at all |
 | `apk_unreadable` | `device.apps.install` could not read the package name inside the APK, so it did not install it |
+| `guard_unavailable`, `guard_required` | An install or silent uninstall through Shizuku was refused because the service did not report that it enforces the protected-app list, or no list was sent |
 | `destination_not_approved` | A webhook test or delivery to a destination the phone owner has not allowed |
 | `stale_ref` | Click/type without a fresh snapshot |
 | `no_match` | `text=` did not uniquely match a node |

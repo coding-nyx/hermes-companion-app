@@ -8,6 +8,12 @@ package app.hermes.hands.engine
  * a rule ending in `.*` is a prefix.
  */
 object PackageDenyRules {
+    /**
+     * Reported by the service in `status()`. Hands refuses to send an install or silent uninstall to a service that does
+     * not report it (an older service would ignore the deny list and act on the command).
+     */
+    const val GUARD_VERSION = 1
+
     fun matches(pkg: String, rules: Collection<String>): Boolean {
         val p = pkg.trim().lowercase()
         if (p.isEmpty()) return false

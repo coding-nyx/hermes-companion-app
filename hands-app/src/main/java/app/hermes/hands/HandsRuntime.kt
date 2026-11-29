@@ -494,9 +494,62 @@ class HandsRuntime(
     private fun packageDenyRules(): List<String> = LaunchGuard.denyRules(state.value.protectedPackages, context.packageName)
     private fun requirePackageAllowed(pkg: String) = LaunchGuard.requireAllowed(pkg, state.value.protectedPackages, context.packageName)
 
+    /** Reads the package name inside an APK; replaceable in tests (Robolectric cannot parse a real APK). */
+    internal var archivePackageName: (String) -> String? = { path ->
+        runCatching { context.packageManager.getPackageArchiveInfo(path, 0)?.packageName }.getOrNull()
+    }
+
     /** The package name inside an APK Hands can read, or null. */
-    private fun apkPackage(path: String): String? =
-        runCatching { context.packageManager.getPackageArchiveInfo(path, 0)?.packageName }.getOrNull()?.takeIf { it.isNotBlank() }
+    private fun apkPackage(path: String): String? = archivePackageName(path)?.takeIf { it.isNotBlank() }
+
+    /**
+     * A private copy of an APK that only Hands can write, so the file cannot be swapped between the package-name check
+     * and the install. Older copies are removed first. Null when the source cannot be read.
+     */
+    private fun stageApk(path: String): java.io.File? = runCatching {
+        val source = java.io.File(path)
+        require(source.isFile && source.canRead())
+        val dir = java.io.File(context.cacheDir, "hands-install").also { it.mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        java.io.File(dir, "${java.util.UUID.randomUUID()}.apk").also { source.copyTo(it, overwrite = false) }
+    }.getOrNull()
+
+    /**
+     * The one rule for opening, installing and uninstalling apps (see [LaunchGuard]): refuses with `protected_package`
+     * (or `apk_unreadable`, `guard_unavailable`) and returns the arguments to act on. For an install through the
+     * installer screen, the APK is copied to a private file, its package name is checked on the copy, and the copy is
+     * what gets installed. When a Shizuku service does the work, the service is asked to prove it enforces the deny list
+     * first (an older one would ignore it), the deny list is attached (replacing anything the agent sent), and the
+     * service reads the APK itself as the shell user, so a name Hands can read is only a first check here.
+     */
+    internal fun guardPackageAction(action: String, args: JSONObject, shizukuBound: Boolean, serviceEnforcesGuard: () -> Boolean): JSONObject {
+        when (action) {
+            "device.open_app" -> requirePackageAllowed(args.optString("package"))
+            "device.apps.uninstall" -> {
+                requirePackageAllowed(args.optString("package"))
+                if (args.optBoolean("silent", false) && shizukuBound) {
+                    check(serviceEnforcesGuard()) { "guard_unavailable" }
+                    return JSONObject(args.toString()).put("deny_packages", JSONArray(packageDenyRules()))
+                }
+            }
+            "device.apps.install" -> {
+                args.optString("package").takeIf { it.isNotBlank() }?.let(::requirePackageAllowed)
+                val path = args.optString("path")
+                if (shizukuBound) {
+                    check(serviceEnforcesGuard()) { "guard_unavailable" }
+                    if (path.isNotBlank()) apkPackage(path)?.let(::requirePackageAllowed)
+                    return JSONObject(args.toString()).put("deny_packages", JSONArray(packageDenyRules()))
+                }
+                if (path.isNotBlank()) {
+                    val staged = stageApk(path) ?: throw IllegalStateException("apk_unreadable")
+                    try { requirePackageAllowed(apkPackage(staged.absolutePath) ?: throw IllegalStateException("apk_unreadable")) }
+                    catch (failure: Exception) { staged.delete(); throw failure }
+                    return JSONObject(args.toString()).put("path", staged.absolutePath)
+                }
+            }
+        }
+        return args
+    }
 
     /** This Hands build's version name, for `/v1/status`; null when Android cannot say. */
     private val appVersion: String? by lazy {
@@ -803,29 +856,14 @@ class HandsRuntime(
                     shizuku.execute("device.shell.exec", args, 0)
                 }
                 action == "device.apps.install" -> {
-                    // Whatever the agent sends, the deny list is Hands' own: protected apps, Hands, Settings, installers.
-                    val checked = JSONObject(args.toString()).put("deny_packages", JSONArray(packageDenyRules()))
-                    if (shizuku.status.value.bound) {
-                        // The service reads the APK as the shell user and checks its package name against the list.
-                        args.optString("package").takeIf { it.isNotBlank() }?.let(::requirePackageAllowed)
-                        shizuku.execute("device.apps.install", checked, 0)
-                    } else {
-                        args.optString("package").takeIf { it.isNotBlank() }?.let(::requirePackageAllowed)
-                        if (args.optString("path").isNotBlank()) {
-                            requirePackageAllowed(apkPackage(args.optString("path")) ?: throw IllegalStateException("apk_unreadable"))
-                        }
-                        checkNotNull(deviceTools.execute(action, args) { executionPermit() })
-                    }
+                    val checked = guardPackageAction(action, args, shizuku.status.value.bound) { shizuku.packageGuardCapable() }
+                    if (shizuku.status.value.bound) shizuku.execute("device.apps.install", checked, 0)
+                    else checkNotNull(deviceTools.execute(action, checked) { executionPermit() })
                 }
                 action == "device.apps.uninstall" -> {
-                    val silent = args.optBoolean("silent", false)
-                    // Both the silent (Shizuku) and the installer-screen paths: the check runs before either.
-                    requirePackageAllowed(args.optString("package"))
-                    if (silent && shizuku.status.value.bound) {
-                        shizuku.execute("device.apps.uninstall", JSONObject(args.toString()).put("deny_packages", JSONArray(packageDenyRules())), 0)
-                    } else {
-                        checkNotNull(deviceTools.execute(action, args) { executionPermit() })
-                    }
+                    val checked = guardPackageAction(action, args, shizuku.status.value.bound) { shizuku.packageGuardCapable() }
+                    if (checked.optBoolean("silent", false) && shizuku.status.value.bound) shizuku.execute("device.apps.uninstall", checked, 0)
+                    else checkNotNull(deviceTools.execute(action, checked) { executionPermit() })
                 }
                 action == "device.secure_entry" -> ok(secureEntry.command(owner, args) { executionPermit(allowPrivate = true) })
                 action in HandsNotifications.ACTIONS -> checkNotNull(notifications.command(client.id, action, args) { executionPermit() })
@@ -968,7 +1006,7 @@ class HandsRuntime(
         val protected = st.protectedPackages + context.packageName
         check(!DeviceLanePolicy.isProtected(targetPkg, protected)) { "protected_package" }
         // Opening an app by name is a launch like any other: never Settings, an installer or a permission screen.
-        if (action == "device.open_app") LaunchGuard.requireAllowed(targetPkg, st.protectedPackages, context.packageName)
+        if (action == "device.open_app") guardPackageAction(action, args, false) { true }
         if (privileged) {
             if (!shizuku.status.value.bound && shizuku.status.value.running && shizuku.status.value.permissionGranted) {
                 runCatching { shizuku.connect(waitMs = 1000) }

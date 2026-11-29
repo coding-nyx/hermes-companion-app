@@ -393,7 +393,7 @@ checked in addition.
 | `device.packages.manage` | The `package` argument |
 | `device.open_app` | The `package` argument |
 | `device.apps.uninstall` | The `package` argument, on both the installer-screen and the silent (Shizuku) path |
-| `device.apps.install` | A store `package` by name; an APK by the package name inside it. Hands reads the name when it can; the Shizuku installer reads it again as the shell user (this covers `url` downloads) and refuses to install over a listed package. An APK whose name cannot be read is refused (`apk_unreadable`) |
+| `device.apps.install` | A store `package` by name; an APK by the package name inside it. Through the installer screen Hands copies the APK to a private file, reads the name from the copy and installs the copy, so the file cannot change between the check and the install; a name that cannot be read is refused (`apk_unreadable`). Through Shizuku, Hands first asks the service to prove it enforces the list (`guard_unavailable` if it does not), checks the name when it can read the file, and sends the list; the service then copies the APK (or its `url` download) to its own file, reads the name as the shell user, refuses a listed package (`protected_package`, `apk_unreadable`) and refuses outright when no list arrives (`guard_required`) |
 
 For `open_uri` and `intent.launch` the check does not depend on naming a package. It also refuses the
 `android.settings.*` actions, device-admin, role/default-app, permission-grant and permission-review actions,
