@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import app.hermes.companion.data.remote.HostCallView
 import app.hermes.companion.domain.CallPolicy
+import app.hermes.companion.domain.CallInvitation
 import app.hermes.companion.domain.CallRecord
+import app.hermes.companion.domain.CallState
 import app.hermes.companion.domain.CallTrigger
 import app.hermes.companion.domain.HostCallConsent
 import app.hermes.companion.domain.IncomingCallLimits
@@ -136,10 +138,54 @@ class CallsStore(private val prefs: SharedPreferences) {
         stored.isNotEmpty() && !given.isNullOrEmpty() && java.security.MessageDigest.isEqual(stored.toByteArray(), given.toByteArray())
     }
 
-    /** The call is over (answered, declined, missed, cancelled): its buttons stop working. */
+    /** The call is over (answered, declined, missed, cancelled): its buttons stop working and its saved snapshot goes. */
     fun revokeNonce(invitationId: String) = synchronized(lock) {
         val all = nonces()
         if (all.has(invitationId)) { all.remove(invitationId); prefs.edit().putString(NONCES, all.toString()).apply() }
+        val rings = rings()
+        if (rings.has(invitationId)) { rings.remove(invitationId); prefs.edit().putString(RINGS, rings.toString()).apply() }
+    }
+
+    // ---- what was ringing, kept so a cold Decline, miss or Answer after a restart is still counted ----------------------
+
+    /** Remembers the ringing invitation (its own fields only) until the call is over. */
+    fun rememberRing(invitation: CallInvitation) = synchronized(lock) {
+        val rings = rings().also { it.put(invitation.id, invitationJson(invitation)) }
+        while (rings.length() > NONCES_KEPT) rings.remove(rings.keys().next())
+        prefs.edit().putString(RINGS, rings.toString()).apply()
+    }
+
+    fun ringSnapshot(id: String): CallInvitation? = synchronized(lock) { rings().optJSONObject(id)?.let(::invitationFrom) }
+
+    /** Rings that never reached an outcome (the process died while they rang). */
+    fun unfinishedRings(): List<CallInvitation> = synchronized(lock) {
+        val rings = rings(); rings.keys().asSequence().mapNotNull { rings.optJSONObject(it)?.let(::invitationFrom) }.toList()
+    }
+
+    /** The call that was answered and may still be running; cleared when it ends. */
+    fun setAnswered(invitation: CallInvitation?, startedAtMs: Long = 0L) = synchronized(lock) {
+        if (invitation == null) prefs.edit().remove(ANSWERED).apply()
+        else prefs.edit().putString(ANSWERED, invitationJson(invitation).put("started_at", startedAtMs).toString()).apply()
+    }
+
+    fun answeredSnapshot(): Pair<CallInvitation, Long>? = synchronized(lock) {
+        prefs.getString(ANSWERED, null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { row -> invitationFrom(row)?.let { it to row.optLong("started_at") } }
+    }
+
+    private fun rings(): JSONObject = prefs.getString(RINGS, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+
+    private fun invitationJson(i: CallInvitation) = JSONObject().put("id", i.id).put("origin", i.origin).put("device_id", i.deviceId).put("profile", i.profile)
+        .put("agent", i.agent).put("session_id", i.sessionId).put("reason", i.reason).put("context", i.context).put("urgent", i.urgent)
+        .put("trigger", i.trigger.wire).put("schedule_id", i.scheduleId).put("created_at", i.createdAtMs).put("expires_at", i.expiresAtMs)
+        .put("ring_seconds", i.ringSeconds).put("max_call_seconds", i.maxCallSeconds)
+
+    private fun invitationFrom(row: JSONObject): CallInvitation? {
+        val trigger = CallTrigger.parse(row.optString("trigger")) ?: return null
+        val id = row.optString("id").takeIf { it.startsWith("inv_") } ?: return null
+        return CallInvitation(id, row.optString("origin"), row.optString("device_id"), row.optString("profile"), row.optString("agent"),
+            row.optString("session_id"), row.optString("reason"), row.optString("context"), row.optBoolean("urgent"), trigger,
+            row.optString("schedule_id"), CallState.PENDING, row.optLong("created_at"), row.optLong("expires_at"),
+            row.optInt("ring_seconds", IncomingCallLimits.RING_SECONDS), row.optInt("max_call_seconds", IncomingCallLimits.MAX_CALL_SECONDS))
     }
 
     private fun nonces(): JSONObject = prefs.getString(NONCES, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
@@ -165,6 +211,8 @@ class CallsStore(private val prefs: SharedPreferences) {
         const val PUSH_ENDPOINT = "push_endpoint"
         const val HANDLED = "handled"
         const val NONCES = "nonces"
+        const val RINGS = "rings"
+        const val ANSWERED = "answered"
         const val NONCES_KEPT = 8
     }
 }

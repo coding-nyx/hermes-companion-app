@@ -350,6 +350,8 @@ class CompanionViewModel(
      */
     fun answerCall(invitation: app.hermes.companion.domain.CallInvitation) {
         viewModelScope.launch {
+            // The call may take a while (host, speech model): say so instead of showing nothing.
+            _state.update { it.copy(voiceTurnNotice = "Connecting to your call…") }
             val session = invitation.sessionId.takeIf { it.isNotBlank() }?.let { SessionRef(it, invitation.profile, "", 0) }
             val target = StudioVoiceTarget(owner = "", origin = OriginPolicy.canonicalize(invitation.origin), profile = invitation.profile,
                 session = session, newThread = session == null)
@@ -369,6 +371,8 @@ class CompanionViewModel(
                     returnToStudioVoiceConversation()
                 },
                 showReason = { noteError(it) })
+            // A failed start must not leave the notice behind; a started call replaces it when it starts.
+            if (!voiceStream.isActive) _state.update { if (it.voiceTurnNotice == "Connecting to your call…") it.copy(voiceTurnNotice = "") else it }
         }
     }
 

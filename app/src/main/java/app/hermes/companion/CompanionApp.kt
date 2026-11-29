@@ -16,7 +16,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
-class CompanionApp : Application() {
+class CompanionApp : Application(), app.hermes.companion.calls.CallsRuntimeProvider {
+    override val callsRuntime: app.hermes.companion.calls.CallsRuntime by lazy {
+        object : app.hermes.companion.calls.CallsRuntime {
+            override val store get() = callsStore
+            override val calls get() = incomingCalls
+            override val launchNonce get() = this@CompanionApp.launchNonce
+        }
+    }
     internal var conversationState: MutableStateFlow<CompanionState>? = null
     internal var conversationChat: ChatSessionManager? = null
     internal var voiceController: app.hermes.companion.voice.VoiceSessionController? = null
@@ -86,6 +93,7 @@ class CompanionApp : Application() {
             inCall = { voiceController?.isActive == true },
             dndActive = { app.hermes.companion.calls.IncomingCalls.dndActive(this) },
             endCall = { voiceController?.stopStream() },
+            connecting = { conversationState?.value?.voiceCallPhase == app.hermes.companion.model.NativeCallPhase.CONNECTING },
         )
     }
 
@@ -130,6 +138,8 @@ class CompanionApp : Application() {
                 }
             }, android.content.IntentFilter(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
         }
+        // Calls: after a kill, free the host of a call that was answered and never ended, and count rings that ran out unseen.
+        appScope.launch { runCatching { incomingCalls.recoverAfterRestart() } }
         // Calls: bring the push registration back after a restart. Does nothing until the user sets a ntfy server.
         runCatching { if (callsStore.pushServer.isNotBlank()) callPush.refresh() }
         if (sticky.stayConnected || sticky.notifStreamEnabled) {

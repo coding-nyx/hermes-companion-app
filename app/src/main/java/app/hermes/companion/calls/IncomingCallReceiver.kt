@@ -9,11 +9,11 @@ import kotlinx.coroutines.launch
 /** The notification's Decline button. Not exported; only this app's own PendingIntent, with the invitation's nonce, reaches it. */
 class IncomingCallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val app = context.applicationContext as CompanionApp
         if (intent.action != DECLINE) return
+        val runtime = (context.applicationContext as android.app.Application).callsRuntime()
         val pending = goAsync()
-        app.appScope.launch {
-            try { IncomingCallIntents.decline(intent, app.callsStore, app.incomingCalls) } finally { pending.finish() }
+        (context.applicationContext as? CompanionApp)?.appScope.let { it ?: kotlinx.coroutines.GlobalScope }.launch {
+            try { IncomingCallIntents.decline(intent, runtime.store, runtime.calls) } finally { pending.finish() }
         }
     }
 
