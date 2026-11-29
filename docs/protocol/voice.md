@@ -207,19 +207,37 @@ through `setPreferredInputDevice`).
   with one, then a hearing aid, then wired headphones without a microphone, then the loudspeaker. The earpiece is
   never chosen automatically (this is an assistant, not a phone call). Bluetooth headphones that Android does not
   offer as a communication device (A2DP only) are listed for a manual pick as "<name>, phone mic"; the platform's
-  default output plays and the phone's microphone listens.
+  default output plays and the phone's microphone listens. The echo guards stay on for this route until it is
+  verified on a device, and on API 33+ the route is read back (`getAudioDevicesForAttributes`): if voice playback
+  actually went to the earpiece or speaker, the route is not called Headphones and the call falls back.
+- **Threading**: the router does all its work on the main thread. The realtime peer acquires and releases audio on
+  its own worker, so the router hops to main for every call (bounded wait; a caller that gave up is not served
+  late) and coalesces device callbacks into one evaluation.
+- **A failed first switch never strands the call**: a route the platform refuses, or accepts but never completes
+  (2 s, 4 s for Bluetooth), is skipped and the next candidate in the automatic order is applied, ending at the
+  speaker; the request that stalled is overridden, not left to land later. Only if every route fails is Android
+  handed the call back.
 - **Manual pick** holds for the rest of the call. Choosing "Choose automatically" returns to the rules. A pick that
   disappears returns to the rules.
-- **Headset arrives**: the call moves to it and says "Now using <device>." **Headset leaves**: the call moves to the
-  speaker and says "Headset disconnected. Now on the speaker." Neither ends the call.
-- **A switch Android refuses or never completes** (2 s, 4 s for Bluetooth) reverts to the previous route, reports
-  "That didn't connect. Audio stays on <route>." and is not retried until the device list changes.
-- **Nearby devices**: Android lists Bluetooth devices only to apps holding `BLUETOOTH_CONNECT`. It is asked for at
-  first need, from the route picker, with a plain explanation; declining leaves wired, speaker and phone routes
-  working and the picker keeps explaining why a connected headset is not listed.
-- **Capture** (`ContinuousSpeechCapture`): the recorder is built with `setPreferredDevice` for the route's
-  microphone and rebuilt, with the learned room floor discarded, when the route changes. The echo guards
-  (`echoRisk`) apply only on the loudspeaker and earpiece.
+- **Headset arrives**: the call moves to it at once and says "Now using <device>." **Headset leaves**: the call waits
+  1.2 s in case the link flaps; a device that returns in that window changes nothing (no notice, no recorder
+  rebuild), otherwise the call is put on the speaker and says "Headset disconnected. Now on the speaker." Neither
+  ends the call. The notice is announced once, never for a switch that failed.
+- **A failed switch** shows "That didn't connect. Audio stays on <route>." on the call screen and the dock (and
+  "Connecting to <device>…" while pending), for a few seconds, and is not retried until the device list changes.
+  The picker stays open while a switch is in progress.
+- **Nearby devices**: Android may hide Bluetooth devices from apps without `BLUETOOTH_CONNECT`, so the picker offers
+  "Allow nearby devices" whenever it is not granted, with a plain explanation. After a permanent refusal it offers
+  "Open settings" instead, and the list refreshes when the app resumes. Declining leaves wired, speaker and phone
+  routes working.
+- **Read-aloud is not a call**: it takes media focus only (`ReadAloudAudioSession`), never `MODE_IN_COMMUNICATION`
+  or the router, and plays with media attributes, so a Bluetooth headset plays over A2DP and otherwise the speaker.
+- **Capture** (`ContinuousSpeechCapture`): a headset or Bluetooth microphone is preferred only when such a route is
+  selected; the speaker, earpiece, headphones and mic-less wired routes keep the platform's default microphone and
+  its echo cancellation. The recorder is rebuilt, with the learned room floor discarded, only when the microphone
+  actually changes (speaker to earpiece keeps it), without the audio-server restart wait. The echo guards
+  (`echoRisk`) apply on the loudspeaker, earpiece and A2DP-only headphones, and the transcript filter uses the
+  route from when the utterance began. The system-recogniser engine restarts listening on a route change.
 - **UI**: the call screen's Speaker control became a route control (symbol and one word for the current route) that
   opens the picker (Phone, Speaker, each headset; selected, connecting, unavailable and explained states); the
   in-chat dock has the same control as a sheet.
