@@ -329,16 +329,21 @@ class VoiceSessionControllerTest {
         }
     }
 
-    @Test fun mutingWhileAFragmentIsHeldDropsIt() = runBlocking {
-        Fixture(holdMs = 300).use { f ->
+    @Test fun mutingWhileAFragmentIsHeldDropsItForGood() = runBlocking {
+        val model = FakeTranscriber("Um, so", "What time is it?")
+        virtualFixture(model).use { f ->
             f.start()
-            f.queued += "Um, so"
-            f.mic.utterance(byteArrayOf(7))
-            withTimeout(10000) { while (f.queued.isNotEmpty()) delay(10) }
-            delay(50)
+            f.mic.utterance(byteArrayOf(1))
+            assertTrue("held", f.chat.sent.isEmpty())
             f.voice.setMicrophoneMuted(true)
-            delay(600)
+            f.advance(20_000)
             assertTrue("a muted caller's held words are not sent", f.chat.sent.isEmpty())
+            f.voice.setMicrophoneMuted(false)
+            f.advance(20_000)
+            assertTrue("and unmuting does not send them either", f.chat.sent.isEmpty())
+            f.mic.utterance(byteArrayOf(1))
+            assertEquals("the next thing said is its own turn, not joined to the dropped fragment",
+                listOf("What time is it?"), f.chat.texts)
         }
     }
 
