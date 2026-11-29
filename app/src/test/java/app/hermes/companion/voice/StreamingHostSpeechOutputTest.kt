@@ -71,6 +71,24 @@ class StreamingHostSpeechOutputTest {
         } finally { f.close() }
     }
 
+    @Test fun aFailingPrefetchForTheNextChunkNeverCutsOffTheOneThatIsPlaying() = runTest {
+        val f = Fixture(this)
+        try {
+            f.fallback.hold = true
+            f.transport.failOnCall = 2 // the second chunk cannot be synthesized
+            val long = (1..260).joinToString(" ") { "word$it" } + "." // over 1,000 characters: two chunks
+            f.output.feedToken(long); f.output.finishFeed(); runCurrent()
+            f.emit(SpeechStreamEvent.Fallback)
+            runCurrent()
+            assertEquals("the first chunk is playing", 1, f.fallback.plays)
+            assertEquals("and the failed prefetch did not stop it", 0, f.fallback.stops)
+            assertTrue(f.errors.isEmpty())
+            f.fallback.finishPlaying(); runCurrent()
+            assertEquals("the failure surfaces once the first chunk is done", 1, f.errors.size)
+            assertEquals(VOICE_CUT_OUT, f.errors.single())
+        } finally { f.close() }
+    }
+
     @Test fun aFallbackProbeThatFailsHandsTheReplyBackBeforeAnyAudioWithoutWaitingForTheRest() = runTest {
         val f = Fixture(this)
         try {
@@ -239,10 +257,14 @@ class StreamingHostSpeechOutputTest {
         var opens = 0
         val synthesized = mutableListOf<String>()
         var failSynthesis = false
+        /** Fails the Nth synthesis (1-based) and none before it. */
+        var failOnCall = 0
+        private var calls = 0
         override suspend fun openSpeechStream(): NativeSpeechStream { opens++; return stream }
         override suspend fun transcribe(wav: ByteArray): String = error("No capture")
         override suspend fun synthesize(text: String): SynthesizedSpeech {
             synthesized += text
+            if (failOnCall != 0 && ++calls == failOnCall) throw DashboardException("http_500", "private provider detail")
             if (failSynthesis) throw DashboardException("http_403", "private provider detail")
             return SynthesizedSpeech(byteArrayOf(1, 2), "audio/wav", "same-host-provider")
         }
@@ -262,9 +284,15 @@ class StreamingHostSpeechOutputTest {
     }
     private class Player : SpeechPlayer {
         var plays = 0
+        var stops = 0
+        /** When set, a play stays open until [finishPlaying]. */
+        var hold = false
+        private var done: (() -> Unit)? = null
         override fun play(audio: SynthesizedSpeech, onStart: () -> Unit, onDone: () -> Unit, onError: () -> Unit) {
-            plays++; onStart(); onDone()
+            plays++; onStart()
+            if (hold) done = onDone else onDone()
         }
-        override fun stop() = Unit
+        fun finishPlaying() { done?.invoke(); done = null }
+        override fun stop() { stops++ }
     }
 }

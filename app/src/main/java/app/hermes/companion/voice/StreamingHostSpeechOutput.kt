@@ -197,9 +197,10 @@ class StreamingHostSpeechOutput(
     /**
      * The stream said it cannot speak, so the same text goes through one-shot synthesis a sentence at a time. The first
      * sentence doubles as the probe: if the host cannot synthesize it the reply moves to the phone voice at once instead
-     * of waiting for the whole answer. The next sentence is synthesized while the current one plays.
+     * of waiting for the whole answer. The next sentence is synthesized while the current one plays; a prefetch that fails is only reported once the
+     * sentence being played has finished (a supervisor scope keeps the failure from cancelling playback).
      */
-    private suspend fun playFallback(epoch: Long, commitAudio: () -> Unit) = coroutineScope {
+    private suspend fun playFallback(epoch: Long, commitAudio: () -> Unit) = supervisorScope {
         text.rewind()
         val queue = ArrayDeque<String>()
         var started = false
@@ -221,7 +222,7 @@ class StreamingHostSpeechOutput(
             inflight = async { withTimeout(60_000) { transport.synthesize(chunk) } }
         }
         try {
-            if (!fill(wait = true)) return@coroutineScope
+            if (!fill(wait = true)) return@supervisorScope
             synthesizeNext()
             while (true) {
                 val audio = try { inflight!!.await() } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -231,7 +232,7 @@ class StreamingHostSpeechOutput(
                 fill(wait = false)
                 synthesizeNext()
                 try {
-                    if (generation.get() != epoch) return@coroutineScope
+                    if (generation.get() != epoch) return@supervisorScope
                     commitAudio()
                     withTimeout(180_000) { suspendCancellableCoroutine<Unit> { continuation ->
                         fallbackPlayer.play(audio, {
