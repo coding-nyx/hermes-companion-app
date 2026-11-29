@@ -145,6 +145,7 @@ class BackendStudioFixtureRenderTest {
         assertTrue(rule.onAllNodesWithText("Mic muted", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         rule.onNodeWithTag("voice.stage.speaker").performClick()
         rule.onNodeWithTag("voice.route.row.$SAMPLE_PHONE").performClick()
+        rule.mainClock.advanceTimeBy(600); rule.waitForIdle()
         rule.onNodeWithTag("voice.stage.speaker").assertContentDescriptionContains("Audio plays on Phone", substring = true)
         capture("voice-muted-${theme(dark)}-fs${(scale * 100).toInt()}")
         rule.onNodeWithTag("voice.controls.stop").performClick()

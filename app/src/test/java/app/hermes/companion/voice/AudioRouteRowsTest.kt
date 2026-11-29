@@ -72,4 +72,13 @@ class AudioRouteRowsTest {
         assertEquals("headphones", routeSymbol(RouteKind.WIRED)); assertEquals("headphones", routeSymbol(RouteKind.HEADPHONES))
         assertEquals("volume_up", routeSymbol(null))
     }
+
+    @Test fun statusSaysWhatIsHappeningInOrderOfImportance() {
+        val failed = RouteState(active = speaker, pending = buds, problem = app.hermes.companion.voice.route.RouteProblem.SWITCH_FAILED)
+        assertEquals("That didn't connect. Audio stays on Speaker.", routeStatusText(failed))
+        assertEquals("Connecting to Galaxy Buds2…", routeStatusText(RouteState(active = speaker, pending = buds)))
+        val both = RouteState(active = buds, notice = RouteNotice.HEADSET_CONNECTED, problem = app.hermes.companion.voice.route.RouteProblem.SWITCH_FAILED)
+        assertEquals("a headset notice wins", "Now using Galaxy Buds2.", routeStatusText(both))
+        assertNull(routeStatusText(RouteState(active = speaker)))
+    }
 }

@@ -60,6 +60,8 @@ class MainActivity : FragmentActivity() {
     /** Shared RequestPermission launcher — Activity-scoped to avoid Compose requestCode overflow. */
     private var pendingPermissionAction: (() -> Unit)? = null
     private var pendingPermissionDeny: (() -> Unit)? = null
+    /** Android will no longer show the nearby-devices prompt, so the picker sends the user to Settings instead. */
+    private var nearbyBlocked by mutableStateOf(false)
     private lateinit var permissionLauncher: ActivityResultLauncher<String>
     private lateinit var handsConnectLauncher: ActivityResultLauncher<Intent>
 
@@ -321,12 +323,16 @@ class MainActivity : FragmentActivity() {
                     onAllowBluetooth = {
                         if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
                             vm.refreshVoiceRoutes()
+                        } else if (nearbyBlocked) {
+                            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
                         } else {
-                            pendingPermissionAction = { vm.refreshVoiceRoutes() }
-                            pendingPermissionDeny = { vm.noteError("Bluetooth headsets stay unlisted until you allow nearby devices in Settings.") }
+                            pendingPermissionAction = { nearbyBlocked = false; vm.refreshVoiceRoutes() }
+                            // After a refusal Android stops showing the prompt once it no longer offers a rationale.
+                            pendingPermissionDeny = { nearbyBlocked = !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT) }
                             permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                         }
                     },
+                    nearbyBlocked = nearbyBlocked,
                 )
                 val withStudioMicrophonePermission: (() -> Unit) -> Unit = { action ->
                     val target = runCatching { studioVoiceTarget(vm.backendWorkspace.state.value) }
@@ -630,6 +636,12 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         reconnectNonce.value++
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from Settings after allowing nearby devices: list the Bluetooth headsets without another tap.
+        (application as CompanionApp).voiceController?.refreshRoutes()
     }
 
     private fun trusted(intent: Intent?, app: CompanionApp): Boolean =

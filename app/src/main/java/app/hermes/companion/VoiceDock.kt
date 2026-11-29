@@ -122,7 +122,7 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
     routes: AudioRouteActions = AudioRouteActions.None) {
     var choosingRoute by remember { mutableStateOf(false) }
     RouteNoticeEffect(state.voiceRoutes, routes)
-    val routeNote = routeNoticeText(state.voiceRoutes)
+    val routeNote = routeStatusText(state.voiceRoutes)
     val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.medium)
     val notice = voiceDockNotice(state)
     val stageColor = when {
@@ -135,7 +135,8 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
         Row(Modifier.weight(1f).heightIn(min = if (compact) 48.dp else 64.dp)
             .clickable(role = Role.Button, onClick = onOpen).testTag("voice.stage.open")
             .semantics(mergeDescendants = true) {
-                contentDescription = "Open voice controls for ${state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "this conversation" }}, ${voiceStageLabel(state)}"
+                contentDescription = "Open voice controls for ${state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "this conversation" }}, ${voiceStageLabel(state)}" +
+                    (routeNote?.let { ". $it" } ?: "")
                 liveRegion = LiveRegionMode.Polite
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             VoiceOrb(voiceOrbStage(state), 28.dp)
@@ -332,7 +333,7 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                     }
                     val hint = when {
                         state.voicePauseReason.isNotBlank() -> state.voicePauseReason
-                        routeNoticeText(state.voiceRoutes) != null -> routeNoticeText(state.voiceRoutes)
+                        routeStatusText(state.voiceRoutes) != null -> routeStatusText(state.voiceRoutes)
                         state.voiceTurnNotice.isNotBlank() && !state.voiceHearing -> state.voiceTurnNotice
                         muted -> "Listening resumes when you unmute."
                         state.approval != null -> "Open the chat to review the request."

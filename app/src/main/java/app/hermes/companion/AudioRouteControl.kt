@@ -14,6 +14,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -41,6 +45,8 @@ class AudioRouteActions(
     val onClearNotice: () -> Unit = {},
     /** Ask for the nearby-devices permission, then re-read devices. */
     val onAllowBluetooth: () -> Unit = {},
+    /** Android won't ask again (the permission was refused for good): the button opens the app's settings instead. */
+    val nearbyBlocked: Boolean = false,
 ) {
     companion object { val None = AudioRouteActions() }
 }
@@ -83,11 +89,21 @@ internal fun routeNoticeText(routes: RouteState): String? = when (routes.notice)
     null -> null
 }
 
-/** Shows the headset notice for a few seconds, then lets it go. */
+internal fun routeProblemText(routes: RouteState): String? = when (routes.problem) {
+    RouteProblem.SWITCH_FAILED -> "That didn't connect. Audio stays on ${routes.active?.label ?: "this phone"}."
+    null -> null
+}
+
+internal fun routePendingText(routes: RouteState): String? = routes.pending?.let { "Connecting to ${it.label}…" }
+
+/** What to say about audio right now: a headset that came or went, a switch that failed, or one in progress. */
+internal fun routeStatusText(routes: RouteState): String? = routeNoticeText(routes) ?: routeProblemText(routes) ?: routePendingText(routes)
+
+/** Shows a headset notice or a failed switch for a few seconds, then lets it go. */
 @Composable
 internal fun RouteNoticeEffect(routes: RouteState, actions: AudioRouteActions) {
-    LaunchedEffect(routes.notice) {
-        if (routes.notice != null) { delay(6_000); actions.onClearNotice() }
+    LaunchedEffect(routes.notice, routes.problem) {
+        if (routes.notice != null || routes.problem != null) { delay(6_000); actions.onClearNotice() }
     }
 }
 
@@ -143,29 +159,44 @@ private fun RouteRowItem(row: RouteRow, onPick: () -> Unit) {
     }
 }
 
-/** The route picker's content. Hosted by a bottom sheet on chat screens and an overlay on the voice screen. */
+/**
+ * The route picker's content. Hosted by a bottom sheet on chat screens and an overlay on the voice screen.
+ * After a pick it stays open while the switch is in progress and closes once the route is in use (or the
+ * switch failed, which it shows), so the caller sees the outcome.
+ */
 @Composable
 internal fun AudioRoutePanel(routes: RouteState, actions: AudioRouteActions, onDone: () -> Unit, modifier: Modifier = Modifier) {
+    var picked by remember { mutableStateOf<Int?>(null) }
+    var choosing by remember { mutableStateOf(false) }
+    var settled by remember { mutableStateOf(false) }
+    if (choosing) {
+        // Give the router a moment to report "connecting" before deciding the pick has already finished.
+        LaunchedEffect(Unit) { delay(250); settled = true }
+        LaunchedEffect(Unit) { delay(8_000); onDone() }
+        LaunchedEffect(settled, routes.pending, routes.active, routes.problem) {
+            if (settled && routes.pending == null && (routes.problem != null || picked == null || routes.active?.id == picked)) onDone()
+        }
+    }
+    fun choose(id: Int?) { picked = id; choosing = true; actions.onSelect(id) }
     Column(modifier.fillMaxWidth().testTag("voice.route.panel"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SheetHeading("Call audio", onDone, closeModifier = Modifier.testTag("voice.route.close"))
         Text("Hermes plays through the one you pick and listens with its microphone.", style = CompanionType.Secondary)
-        if (routes.problem == RouteProblem.SWITCH_FAILED) {
-            StatusStrip("That didn't connect. Audio stays on ${routes.active?.label ?: "this phone"}.", tone = CompanionColor.Warn,
+        routeProblemText(routes)?.let { problem ->
+            StatusStrip(problem, tone = CompanionColor.Warn,
                 modifier = Modifier.testTag("voice.route.problem").semantics { liveRegion = LiveRegionMode.Polite })
         }
         Column(Modifier.fillMaxWidth()) {
-            routeRows(routes).forEach { row ->
-                RouteRowItem(row) { row.id?.let { actions.onSelect(it); onDone() } }
-            }
+            routeRows(routes).forEach { row -> RouteRowItem(row) { row.id?.let(::choose) } }
         }
         if (routes.needsBluetoothPermission) {
-            Text("A Bluetooth headset is connected but can't be listed. Allow nearby devices so Hermes can use it.",
+            Text(if (actions.nearbyBlocked) "Nearby devices is turned off for Companion. Turn it on in Settings to use a Bluetooth headset."
+                else "Allow nearby devices so Hermes can use a Bluetooth headset.",
                 style = CompanionType.Secondary, modifier = Modifier.padding(top = 4.dp))
-            ActionButton("Allow nearby devices", actions.onAllowBluetooth, kind = ActionKind.PRIMARY,
-                modifier = Modifier.fillMaxWidth().testTag("voice.route.allow"))
+            ActionButton(if (actions.nearbyBlocked) "Open settings" else "Allow nearby devices", actions.onAllowBluetooth,
+                kind = ActionKind.PRIMARY, modifier = Modifier.fillMaxWidth().testTag("voice.route.allow"))
         }
         if (routes.automatic) Text("Automatic: a connected headset, otherwise the speaker.", style = CompanionType.Meta)
-        else ActionButton("Choose automatically", { actions.onSelect(null); onDone() }, kind = ActionKind.TERTIARY,
+        else ActionButton("Choose automatically", { choose(null) }, kind = ActionKind.TERTIARY,
             modifier = Modifier.fillMaxWidth().testTag("voice.route.auto"))
     }
 }

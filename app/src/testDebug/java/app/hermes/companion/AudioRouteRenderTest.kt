@@ -57,7 +57,12 @@ class AudioRouteRenderTest {
         voiceTranscript = listOf(VoiceCaption("user", "Check the Companion prototype."),
             VoiceCaption("assistant", "Ready to review: a compact bot roster, correct speaker names and explicit connection setup.")))
 
-    private class Calls { val picked = mutableListOf<Int?>(); var allow = 0; var cleared = 0 }
+    private class Calls {
+        val picked = mutableListOf<Int?>(); var allow = 0; var cleared = 0
+        /** What the router does in answer to a pick; by default nothing, so the picker stays as it was. */
+        var react: (Int?) -> Unit = {}
+        var blocked = false
+    }
 
     // Compose allows one setContent per test, so the look changes through state.
     private var dark by mutableStateOf(false)
@@ -69,8 +74,8 @@ class AudioRouteRenderTest {
         rule.activity.actionBar?.hide()
         rule.setContent { CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
             CompositionLocalProvider(LocalDensity provides Density(2f, scale)) {
-                VoiceControlsSheet(call(current), {}, {}, AudioRouteActions({ calls.picked += it }, { calls.cleared++ }, { calls.allow++ }),
-                    {}, {})
+                VoiceControlsSheet(call(current), {}, {}, AudioRouteActions({ calls.picked += it; calls.react(it) }, { calls.cleared++ }, { calls.allow++ },
+                    calls.blocked), {}, {})
             }
         } }
     }
@@ -136,11 +141,75 @@ class AudioRouteRenderTest {
 
     @Test fun pickingARowReportsItAndClosesThePicker() {
         val calls = Calls()
+        calls.react = { current = RouteState(available = listOf(phone, speaker, buds), active = buds) }
         mount(RouteState(available = listOf(phone, speaker, buds), active = speaker), false, 1f, calls)
         rule.onNodeWithTag("voice.stage.speaker").performClick()
         rule.onNodeWithTag("voice.route.row.3").performClick()
         assertEquals(listOf<Int?>(3), calls.picked)
+        rule.mainClock.advanceTimeBy(600); rule.waitForIdle()
         rule.onNodeWithTag("voice.route.panel").assertDoesNotExist()
+        rule.onNodeWithTag("voice.stage.speaker").assertContentDescriptionContains("Galaxy Buds2 Pro", substring = true)
+    }
+
+    @Test fun thePickerStaysOpenWhileTheSwitchIsInProgressAndClosesOnceItIsInUse() {
+        val calls = Calls()
+        val all = listOf(phone, speaker, buds)
+        calls.react = { current = RouteState(available = all, active = speaker, pending = buds) }
+        mount(RouteState(available = all, active = speaker), false, 1f, calls)
+        rule.onNodeWithTag("voice.stage.speaker").performClick()
+        rule.onNodeWithTag("voice.route.row.3").performClick()
+        rule.mainClock.advanceTimeBy(2_000); rule.waitForIdle()
+        rule.onNodeWithTag("voice.route.panel").assertIsDisplayed()
+        rule.onNodeWithTag("voice.route.row.3").assertContentDescriptionContains("Connecting", substring = true)
+        capture("picker-connecting-stays-open")
+        rule.runOnIdle { current = RouteState(available = all, active = buds) }
+        rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
+        rule.onNodeWithTag("voice.route.panel").assertDoesNotExist()
+    }
+
+    @Test fun aSwitchThatNeverFinishesClosesThePickerAfterAWhileRatherThanHangingOpen() {
+        val calls = Calls()
+        val all = listOf(phone, speaker, buds)
+        calls.react = { current = RouteState(available = all, active = speaker, pending = buds) }
+        mount(RouteState(available = all, active = speaker), false, 1f, calls)
+        rule.onNodeWithTag("voice.stage.speaker").performClick()
+        rule.onNodeWithTag("voice.route.row.3").performClick()
+        rule.mainClock.advanceTimeBy(9_000); rule.waitForIdle()
+        rule.onNodeWithTag("voice.route.panel").assertDoesNotExist()
+    }
+
+    @Test fun aFailedSwitchStaysVisibleOnTheCallScreenAfterThePickerClosesThenClears() {
+        val calls = Calls()
+        val all = listOf(phone, speaker, buds)
+        calls.react = { current = RouteState(available = all, active = speaker, problem = RouteProblem.SWITCH_FAILED) }
+        mount(RouteState(available = all, active = speaker), false, 1f, calls)
+        rule.onNodeWithTag("voice.stage.speaker").performClick()
+        rule.onNodeWithTag("voice.route.row.3").performClick()
+        rule.mainClock.advanceTimeBy(1_000); rule.waitForIdle()
+        rule.onNodeWithTag("voice.route.panel").assertDoesNotExist()
+        rule.onNodeWithText("That didn't connect. Audio stays on Speaker.").assertIsDisplayed()
+        capture("problem-on-call-screen")
+        rule.mainClock.advanceTimeBy(6_500); rule.waitForIdle()
+        assertEquals("the line clears itself after a few seconds", 1, calls.cleared)
+    }
+
+    @Test fun aSwitchInProgressIsSaidOnTheCallScreenAndTheDock() {
+        val state = RouteState(available = listOf(phone, speaker, buds), active = speaker, pending = buds)
+        mount(state, false, 1f)
+        rule.onNodeWithText("Connecting to Galaxy Buds2 Pro…").assertIsDisplayed()
+        rule.runOnIdle { current = state.copy(pending = null, problem = RouteProblem.SWITCH_FAILED) }
+        rule.onNodeWithText("That didn't connect. Audio stays on Speaker.").assertIsDisplayed()
+    }
+
+    @Test fun permanentlyRefusedNearbyDevicesOffersSettingsNotAnotherPrompt() {
+        val calls = Calls(); calls.blocked = true
+        mount(base.copy(needsBluetoothPermission = true), false, 1f, calls)
+        rule.onNodeWithTag("voice.stage.speaker").performClick()
+        rule.onNodeWithText("Open settings").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithText("Nearby devices is turned off for Companion. Turn it on in Settings to use a Bluetooth headset.").assertIsDisplayed()
+        capture("permission-blocked")
+        rule.onNodeWithTag("voice.route.allow").performClick()
+        assertEquals(1, calls.allow)
     }
 
     @Test fun automaticAndAllowAndCloseWork() {
@@ -152,6 +221,7 @@ class AudioRouteRenderTest {
         rule.onNodeWithTag("voice.route.panel").assertIsDisplayed()
         rule.onNodeWithTag("voice.route.auto").performClick()
         assertEquals(listOf<Int?>(null), calls.picked)
+        rule.mainClock.advanceTimeBy(600); rule.waitForIdle()
         rule.onNodeWithTag("voice.route.panel").assertDoesNotExist()
         rule.onNodeWithTag("voice.stage.speaker").performClick()
         rule.onNodeWithTag("voice.route.close").performClick()
@@ -166,6 +236,24 @@ class AudioRouteRenderTest {
         rule.onNodeWithTag("voice.route.row.phone").performClick()
         assertTrue(calls.picked.isEmpty())
         rule.onNodeWithTag("voice.route.panel").assertIsDisplayed()
+    }
+
+    @Test fun theDockSaysConnectingAndFailureToo() {
+        val calls = Calls()
+        current = RouteState(available = listOf(phone, speaker, buds), active = speaker, pending = buds)
+        rule.activity.actionBar?.hide()
+        rule.setContent { CompanionTheme(mode = AppearanceMode.LIGHT) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                VoiceDock(call(current), {}, {}, {}, routes = AudioRouteActions({ calls.picked += it }, { calls.cleared++ }, {}))
+            }
+        } }
+        rule.onNodeWithText("Connecting to Galaxy Buds2 Pro…", substring = true).assertIsDisplayed()
+        capture("dock-connecting")
+        rule.runOnIdle { current = RouteState(available = listOf(phone, speaker, buds), active = speaker, problem = RouteProblem.SWITCH_FAILED) }
+        rule.onNodeWithText("That didn't connect. Audio stays on Speaker.", substring = true).assertIsDisplayed()
+        capture("dock-failed")
+        rule.mainClock.advanceTimeBy(6_500); rule.waitForIdle()
+        assertEquals(1, calls.cleared)
     }
 
     @Test fun aHeadsetNoticeIsShownOnTheCallScreenThenCleared() {
@@ -201,6 +289,8 @@ class AudioRouteRenderTest {
             capture("dock-picker-$tag")
             rule.onNodeWithTag("voice.route.row.2").performClick()
             assertEquals(2, calls.picked.last())
+            // The dock's route stays as it was here, so the sheet closes by its own time limit.
+            rule.mainClock.advanceTimeBy(9_000); rule.waitForIdle()
             rule.onNodeWithTag("voice.route.panel").assertDoesNotExist()
         }
     }

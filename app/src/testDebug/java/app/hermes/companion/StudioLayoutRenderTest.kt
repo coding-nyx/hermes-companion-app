@@ -57,6 +57,8 @@ class StudioLayoutRenderTest {
         rule.onNodeWithTag("voice.stage.speaker").assertHeightIsAtLeast(48.dp).performClick()
         rule.onNodeWithTag("voice.route.panel").assertIsDisplayed()
         rule.onNodeWithTag("voice.route.row.${app.hermes.companion.backend.SAMPLE_BUDS}").assertHeightIsAtLeast(48.dp).performClick()
+        // This fixture's route never changes, so the picker closes by its own time limit.
+        rule.mainClock.advanceTimeBy(9_000); rule.waitForIdle()
         rule.onNodeWithTag("voice.route.panel").assertDoesNotExist()
         rule.onNodeWithTag("voice.controls.stop").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals(listOf(1, 1, 1), listOf(mute, speaker, end))
