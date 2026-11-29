@@ -142,7 +142,7 @@ class HandsExpandedCapabilitiesTest {
             status = { ok(JSONObject()) },
             command = { _, _ -> ok(JSONObject()) },
             port = 0,
-            streamEvents = { listener -> engine.addStreamListener(listener) },
+            streamEvents = { reader, listener -> engine.addClientStreamListener(reader.id, listener) },
         ).use { server ->
             server.start()
             val readyLatch = CountDownLatch(1)

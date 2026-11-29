@@ -233,6 +233,22 @@ class HandsWebhookTest {
         } finally { target.server.close() }
     }
 
+    @Test fun aWebhookNeverGetsNotificationTextEvenWhenAClientMayReadIt() {
+        val target = receiver()
+        try {
+            val engine = engine()
+            engine.mayReadNotificationContent = { true }
+            set(engine, "http://127.0.0.1:${target.port}/hook")
+            engine.approveDestination("127.0.0.1:${target.port}")
+            engine.emit("notification", JSONObject().put("package", "app.synthetic.mail").put("title", "Alex")
+                .put("text", "Your code is 123456").put("content_mode", "full").put("captured_at_ms", 5L))
+            assertTrue(target.got.await(5, TimeUnit.SECONDS))
+            val sent = target.request.toString()
+            assertTrue(sent, sent.contains("\"content_mode\":\"redacted\""))
+            assertFalse(sent, sent.contains("123456") || sent.contains("Alex") || sent.contains("synthetic"))
+        } finally { target.server.close() }
+    }
+
     @Test fun aRedirectIsNeverFollowed() {
         val elsewhere = receiver()
         val target = receiver("302 Found", "Location: http://127.0.0.1:${elsewhere.port}/stolen\r\n")

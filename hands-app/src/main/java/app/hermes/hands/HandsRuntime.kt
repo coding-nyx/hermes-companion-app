@@ -83,8 +83,12 @@ class HandsRuntime(
         remotePairing::openWindow, ::requirePairingReady,
         { _localAuthorization.value != null || remotePairing.state.value.let { it.open || it.pending != null } })
     val secureEntry by lazy { HandsSecureEntryController(context, this) }
-    internal val eventEngine by lazy { HandsEventEngine(context) }
-    val notifications by lazy {
+    internal val eventEngine: HandsEventEngine by lazy {
+        HandsEventEngine(context).also { engine ->
+            engine.mayReadNotificationContent = { id -> notifications.state.value.let { it.enabled && it.clientId == id } }
+        }
+    }
+    val notifications: HandsNotifications by lazy {
         HandsNotifications(context, { state.value.protectedPackages },
             { DevicePrivacy.active || pairingBoundary.isProtected }).also { n ->
             n.onAcceptedEvent = { payload -> eventEngine.emit("notification", payload) }
@@ -279,7 +283,7 @@ class HandsRuntime(
                 port = 8766,
                 remoteIdentity = identity,
                 pair = remotePairing::request,
-                streamEvents = { listener -> eventEngine.addStreamListener(listener) },
+                streamEvents = { reader, listener -> eventEngine.addClientStreamListener(reader.id, listener) },
             )
             next.start()
             remoteServer = next
@@ -414,7 +418,7 @@ class HandsRuntime(
             tokens::authenticate,
             { status() },
             ::command,
-            streamEvents = { listener -> eventEngine.addStreamListener(listener) },
+            streamEvents = { reader, listener -> eventEngine.addClientStreamListener(reader.id, listener) },
         )
         next.start()
         server = next

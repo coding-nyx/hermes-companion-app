@@ -144,10 +144,21 @@ internal class HandsEventEngine(
 
     fun onClientRevoked(clientId: String) { synchronized(lock) { subscriptions.remove(clientId) } }
 
+    /**
+     * Whether a client may read the title and text of notification events. Only the one client the owner chose for
+     * notification sharing may; the runtime sets this from the notification consent. Everyone else, and every webhook,
+     * sees that a notification arrived and nothing about it.
+     */
+    @Volatile internal var mayReadNotificationContent: (clientId: String) -> Boolean = { false }
+
     fun addStreamListener(listener: (JSONObject) -> Unit): () -> Unit {
         streamListeners.add(listener)
         return { streamListeners.remove(listener) }
     }
+
+    /** The stream as [clientId] is allowed to see it (see [mayReadNotificationContent]). */
+    fun addClientStreamListener(clientId: String, listener: (JSONObject) -> Unit): () -> Unit =
+        addStreamListener { ev -> listener(forReader(ev, mayReadNotificationContent(clientId))) }
 
     fun emit(type: String, payload: JSONObject) {
         val event = JSONObject()
@@ -160,7 +171,7 @@ internal class HandsEventEngine(
             ring.addLast(event)
         }
         streamListeners.forEach { listener -> runCatching { listener(event) } }
-        dispatchWebhooks(type, event)
+        dispatchWebhooks(type, forReader(event, mayReadContent = false))
     }
 
     fun poll(afterSeq: Long = 0L, limit: Int = 50, types: Set<String> = emptySet()): List<JSONObject> {
@@ -209,7 +220,8 @@ internal class HandsEventEngine(
                 val limit = args.optInt("limit", 50)
                 val filterRaw = args.optJSONArray("types")
                 val types = if (filterRaw == null) emptySet() else (0 until filterRaw.length()).map { filterRaw.getString(it) }.toSet()
-                val items = poll(after, limit, types)
+                val mayRead = mayReadNotificationContent(clientId)
+                val items = poll(after, limit, types).map { forReader(it, mayRead) }
                 JSONObject()
                     .put("events", JSONArray(items))
                     .put("count", items.size)
@@ -420,6 +432,14 @@ internal class HandsEventEngine(
     }
 
     companion object {
+        /** Notification events lose their package, title and text for readers the owner did not choose. */
+        internal fun forReader(event: JSONObject, mayReadContent: Boolean): JSONObject {
+            if (mayReadContent || event.optString("type") != "notification") return event
+            val payload = event.optJSONObject("payload") ?: JSONObject()
+            return JSONObject(event.toString()).put("payload", JSONObject()
+                .put("content_mode", "redacted").put("captured_at_ms", payload.optLong("captured_at_ms")))
+        }
+
         const val PREFS_WEBHOOKS_LEGACY = "hands.webhooks"
         const val PREFS_WEBHOOKS = "hands.webhooks.enc"
         private const val PREFS_APPROVED = "hands.webhook_hosts"
