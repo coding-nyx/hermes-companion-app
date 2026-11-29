@@ -35,6 +35,10 @@ interface SpeechCapture {
     fun cancel()
 }
 
+/** Plain words for a host voice that failed after audio began; the technical reason goes to the log, never the screen. */
+internal const val VOICE_CUT_OUT = "The voice cut out"
+internal const val VOICE_FAILED = "The voice didn't work"
+
 interface SpeechPlayer {
     fun play(audio: SynthesizedSpeech, onStart: () -> Unit, onDone: () -> Unit, onError: () -> Unit)
     fun stop()
@@ -145,13 +149,13 @@ class HostSpeechOutput(
             } catch (e: CancellationException) {
                 if (e is TimeoutCancellationException && generation.get() == epoch) {
                     job = null; player.stop()
-                    if (audioCommitted) callbacks.onError("Speech playback timed out")
+                    if (audioCommitted) callbacks.onError(VOICE_CUT_OUT)
                     else callbacks.onHostUnavailable(hostSpeechProblem(e))
                 } else throw e
             } catch (e: Exception) {
                 if (generation.get() == epoch) {
                     job = null; player.stop()
-                    if (audioCommitted) callbacks.onError("Speech playback failed")
+                    if (audioCommitted) callbacks.onError(VOICE_CUT_OUT)
                     else callbacks.onHostUnavailable(hostSpeechProblem(e))
                 }
             }
@@ -173,15 +177,18 @@ class HostSpeechOutput(
     }
     override fun shutdown() { closed = true; stop() }
 
-    internal fun chunks(value: String): List<String> {
-        val result = mutableListOf<String>()
-        var remaining = value.trim()
-        while (remaining.isNotEmpty()) {
-            val end = if (remaining.length <= 1_000) remaining.length else
-                remaining.lastIndexOf(' ', 1_000).takeIf { it > 0 } ?: 1_000
-            result += remaining.substring(0, end)
-            remaining = remaining.substring(end).trimStart()
-        }
-        return result
+    internal fun chunks(value: String): List<String> = speechChunks(value)
+}
+
+/** Word-boundary pieces no longer than the provider's text limit. */
+internal fun speechChunks(value: String): List<String> {
+    val result = mutableListOf<String>()
+    var remaining = value.trim()
+    while (remaining.isNotEmpty()) {
+        val end = if (remaining.length <= 1_000) remaining.length else
+            remaining.lastIndexOf(' ', 1_000).takeIf { it > 0 } ?: 1_000
+        result += remaining.substring(0, end)
+        remaining = remaining.substring(end).trimStart()
     }
+    return result
 }

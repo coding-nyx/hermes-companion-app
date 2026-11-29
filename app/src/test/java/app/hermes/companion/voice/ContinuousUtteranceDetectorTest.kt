@@ -34,6 +34,24 @@ class ContinuousUtteranceDetectorTest {
         assertNotNull(detector.feed(ShortArray(320)).pcm)
     }
 
+    @Test fun aShortFragmentWaitsLongerThanALongSentenceBeforeItEnds() {
+        fun silenceFramesUntilEnd(speechFrames: Int): Int {
+            val detector = ContinuousUtteranceDetector(900)
+            repeat(100) { detector.feed(noise(60)) }
+            repeat(speechFrames) { i -> detector.feed(if (i % 5 == 4) noise(80) else tone(6000)) } // speech always dips
+            var frames = 0
+            while (frames < 200) { frames++; if (detector.feed(ShortArray(320)).pcm != null) break }
+            return frames
+        }
+        val fragment = silenceFramesUntilEnd(speechFrames = 40) // 0.64 s of voiced speech
+        val sentence = silenceFramesUntilEnd(speechFrames = 150) // 3 s
+        val monologue = silenceFramesUntilEnd(speechFrames = 300) // 6 s
+        // The last speech frame can itself be a dip, so allow one frame (20 ms) either way.
+        assertTrue("fragment waits 1,200 ms, was ${fragment * 20}", fragment in 59..61)
+        assertTrue("a sentence waits the setting, 900 ms, was ${sentence * 20}", sentence in 44..46)
+        assertTrue("a long monologue waits 700 ms, was ${monologue * 20}", monologue in 34..36)
+    }
+
     @Test fun syllableDipsDoNotPreventOnset() {
         val detector = ContinuousUtteranceDetector()
         repeat(100) { detector.feed(noise(60)) }
@@ -86,7 +104,8 @@ class ContinuousUtteranceDetectorTest {
         assertTrue(started)
         var discarded = false
         var pcm: ByteArray? = null
-        repeat(40) { val f = detector.feed(noise(50)); if (f.discarded) discarded = true; f.pcm?.let { pcm = it } }
+        // Under 0.6 s of speech keeps the plain setting: 600 ms.
+        repeat(35) { val f = detector.feed(noise(50)); if (f.discarded) discarded = true; f.pcm?.let { pcm = it } }
         assertTrue(discarded)
         assertNull(pcm)
     }

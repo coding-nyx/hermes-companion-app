@@ -26,8 +26,12 @@ internal class StreamingSpeechText {
         return Batch(clean(raw.substring(sent, end)), end)
     }
     fun commit(batch: Batch) { sent = batch.end }
+    /** Another voice takes over the whole reply, so text already handed to the failed one is spoken again from the start. */
+    fun rewind() { sent = 0 }
     fun allText(): String = clean(raw.toString())
     fun clear() { raw.clear(); sent = 0 }
+
+    private fun wordCount(from: Int, to: Int) = raw.substring(from, to).trim().split(Regex("\\s+")).count { it.isNotEmpty() }
 
     private fun stableEnd(): Int {
         var i = sent
@@ -52,7 +56,10 @@ internal class StreamingSpeechText {
                     }
                     if (brackets == 0 && parentheses == 0 &&
                         (raw[i] == '\n' || raw[i] in "!?" ||
-                            (raw[i] == '.' && i + 1 < raw.length && raw[i + 1].isWhitespace()))) boundary = i + 1
+                            (raw[i] == '.' && i + 1 < raw.length && raw[i + 1].isWhitespace()) ||
+                            // Nothing has been spoken yet: a long first sentence starts at its first full clause.
+                            (sent == 0 && boundary == 0 && raw[i] in ",;" && i + 1 < raw.length && raw[i + 1].isWhitespace() &&
+                                wordCount(sent, i) >= FIRST_CLAUSE_WORDS))) boundary = i + 1
                 }
             }
             i++
@@ -62,4 +69,5 @@ internal class StreamingSpeechText {
 
     private fun clean(value: String) = VoiceTextFilter.cleanForSpeech(
         value.replace(Regex("<think>[\\s\\S]*?(?:</think>|$)"), ""))
+    private companion object { const val FIRST_CLAUSE_WORDS = 6 }
 }

@@ -214,6 +214,234 @@ class VoiceSessionControllerTest {
         }
     }
 
+    @Test fun aCutOffThoughtWaitsForItsContinuationAndGoesOutAsOneTurn() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.queued += "Um, I was going to ask about"
+            f.mic.utterance(byteArrayOf(7))
+            withTimeout(10000) { while (f.queued.isNotEmpty()) delay(10) }
+            delay(200)
+            assertTrue("the fragment is held, not sent", f.chat.sent.isEmpty())
+            f.queued += "tomorrow's weather."
+            f.mic.utterance(byteArrayOf(7))
+            withTimeout(10000) { while (f.chat.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("Um, I was going to ask about, tomorrow's weather."), f.chat.texts)
+            delay(200)
+            assertEquals("the merge is sent once", 1, f.chat.sent.size)
+        }
+    }
+
+    /** Phone-listening fixture on the test dispatcher's virtual clock: nothing here sleeps in real time. */
+    private fun virtualFixture(model: FakeTranscriber, cue: ThinkingCue? = null, source: TranscriptionSource = TranscriptionSource.PHONE) =
+        Fixture(source = source, transcriber = model, virtualTime = true, cue = cue)
+
+    @Test fun aContinuationSpokenForTwoSecondsAfterTheFragmentStillMerges() = runBlocking {
+        val model = FakeTranscriber("Um, I was going to ask about", "tomorrow's weather.")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the fragment is transcribed") { model.calls.get() == 1 }; f.settle()
+            assertTrue("held, not sent", f.chat.sent.isEmpty())
+            f.advance(1_000)
+            f.mic.onset() // the caller resumes before the 1.5 s hold is up...
+            f.advance(2_000) // ...and keeps talking well past it
+            f.settle()
+            assertTrue("still waiting for them to finish", f.chat.sent.isEmpty())
+            f.mic.finish(byteArrayOf(1))
+            f.until("the merged turn is sent") { f.chat.sent.isNotEmpty() }
+            assertEquals(listOf("Um, I was going to ask about, tomorrow's weather."), f.chat.texts)
+            f.advance(10_000); f.settle()
+            assertEquals("sent once", 1, f.chat.sent.size)
+        }
+    }
+
+    @Test fun aSlowTranscriptionOfTheContinuationExtendsTheHold() = runBlocking {
+        val model = FakeTranscriber("So, I was thinking about", "the budget for next quarter.")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the fragment is transcribed") { model.calls.get() == 1 }; f.settle()
+            assertTrue(f.chat.sent.isEmpty())
+            f.advance(1_400)
+            val gate = CompletableDeferred<Unit>().also { model.gate = it }
+            f.mic.utterance(byteArrayOf(1)) // the continuation is being transcribed when the hold would end
+            f.until("the continuation is being decoded") { model.decoding.get() == 1 }
+            f.advance(1_200); f.settle()
+            assertTrue("a transcription in progress keeps the fragment waiting", f.chat.sent.isEmpty())
+            gate.complete(Unit)
+            f.until("the merged turn is sent") { f.chat.sent.isNotEmpty() }
+            assertEquals(listOf("So, I was thinking about, the budget for next quarter."), f.chat.texts)
+        }
+    }
+
+    @Test fun theHoldIsStillBoundedWhenTheCallerNeverFinishes() = runBlocking {
+        val model = FakeTranscriber("Um, so")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the fragment is transcribed") { model.calls.get() == 1 }
+            f.mic.onset() // an onset that never becomes an utterance
+            f.advance(3_900); f.settle()
+            assertTrue(f.chat.sent.isEmpty())
+            f.advance(1_000)
+            f.until("the fragment is sent at the cap") { f.chat.sent.isNotEmpty() }
+            assertEquals(listOf("Um, so"), f.chat.texts)
+        }
+    }
+
+    @Test fun aStopCommandSaidRightAfterAHeldFragmentIsStillTheCommandAndNotPartOfAMergedSentence() = runBlocking {
+        val model = FakeTranscriber("Tell me a story", "Um, so", "Stop talking.")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the story request is sent") { f.chat.sent.size == 1 }
+            f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
+            f.mic.utterance(byteArrayOf(1)) // "Um, so": held, and barge-in stops the story
+            f.until("the fragment is transcribed") { model.calls.get() == 2 }
+            f.advance(300)
+            f.mic.utterance(byteArrayOf(1)) // "Stop talking."
+            f.until("the command is transcribed") { model.calls.get() == 3 }
+            f.advance(10_000); f.settle()
+            assertEquals("the command is not sent to Hermes as a merged turn", listOf("Tell me a story"), f.chat.texts)
+            assertTrue("playback stopped", f.outputs.single().stops >= 1)
+        }
+    }
+
+    @Test fun aShortYesOrNoWithAHesitationIsSentAtOnce() = runBlocking {
+        val model = FakeTranscriber("Um, no")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the answer is sent without a hold") { f.chat.sent.isNotEmpty() }
+            assertEquals(listOf("Um, no"), f.chat.texts)
+        }
+    }
+
+    @Test fun aFragmentThatNeverContinuesIsSentAfterTheHold() = runBlocking {
+        Fixture(holdMs = 300).use { f ->
+            f.start()
+            f.queued += "So, I was thinking about"
+            f.mic.utterance(byteArrayOf(7))
+            withTimeout(10000) { while (f.queued.isNotEmpty()) delay(10) }
+            delay(100)
+            assertTrue(f.chat.sent.isEmpty())
+            withTimeout(10000) { while (f.chat.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("So, I was thinking about"), f.chat.texts)
+        }
+    }
+
+    @Test fun aFinishedSentenceIsNeverHeld() = runBlocking {
+        Fixture(holdMs = 5_000).use { f ->
+            f.start()
+            f.queued += "What time is it?"
+            f.mic.utterance(byteArrayOf(7))
+            withTimeout(2_000) { while (f.chat.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("What time is it?"), f.chat.texts)
+        }
+    }
+
+    @Test fun mutingWhileAFragmentIsHeldDropsItForGood() = runBlocking {
+        val model = FakeTranscriber("Um, so", "What time is it?")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the fragment is transcribed") { model.calls.get() == 1 }; f.settle()
+            assertTrue("held", f.chat.sent.isEmpty())
+            f.voice.setMicrophoneMuted(true)
+            f.advance(20_000); f.settle()
+            assertTrue("a muted caller's held words are not sent", f.chat.sent.isEmpty())
+            f.voice.setMicrophoneMuted(false)
+            f.advance(20_000); f.settle()
+            assertTrue("and unmuting does not send them either", f.chat.sent.isEmpty())
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the next utterance is sent") { f.chat.sent.isNotEmpty() }
+            assertEquals("the next thing said is its own turn, not joined to the dropped fragment",
+                listOf("What time is it?"), f.chat.texts)
+        }
+    }
+
+    private class Cue : ThinkingCue {
+        val plays = java.util.concurrent.atomic.AtomicInteger()
+        override fun play() { plays.incrementAndGet() }
+    }
+
+    @Test fun aSoftCuePlaysOnceWhenHermesStaysSilentAfterARequest() = runBlocking {
+        val cue = Cue()
+        virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the request is sent") { f.chat.sent.size == 1 }; f.settle()
+            f.advance(1_199)
+            assertEquals("not before 1.2 s", 0, cue.plays.get())
+            f.advance(2)
+            assertEquals(1, cue.plays.get())
+            f.advance(20_000)
+            assertEquals("one cue per request, not a repeating beep", 1, cue.plays.get())
+        }
+    }
+
+    @Test fun noCuePlaysOnceHermesHasStartedSpeaking() = runBlocking {
+        val cue = Cue()
+        virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the request is sent") { f.chat.sent.size == 1 }; f.settle()
+            f.advance(500)
+            f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
+            f.advance(5_000)
+            assertEquals(0, cue.plays.get())
+        }
+    }
+
+    @Test fun textArrivingBeforeAudioStartsStillSilencesTheCue() = runBlocking {
+        val cue = Cue()
+        virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the request is sent") { f.chat.sent.size == 1 }
+            f.voice.onAssistantDelta("Hmm") // text, with no sentence to speak yet
+            f.advance(5_000)
+            assertEquals("Hermes is already answering: no cue over its own voice", 0, cue.plays.get())
+        }
+    }
+
+    @Test fun noCuePlaysAfterTheCallerStopsThePlaybackOrEndsTheCall() = runBlocking {
+        val cue = Cue()
+        virtualFixture(FakeTranscriber("Tell me a story", "And another"), cue).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the first request is sent") { f.chat.sent.size == 1 }
+            f.voice.stopPlayback()
+            f.advance(5_000); f.settle()
+            assertEquals(0, cue.plays.get())
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the second request is sent") { f.chat.sent.size == 2 }
+            f.voice.stopStream()
+            f.advance(5_000)
+            assertEquals(0, cue.plays.get())
+        }
+    }
+
+    @Test fun aMutedCallerStillGetsTheCueBecauseItIsNotSpeech() = runBlocking {
+        val cue = Cue()
+        virtualFixture(FakeTranscriber("Tell me a story"), cue).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.until("the request is sent") { f.chat.sent.size == 1 }; f.settle()
+            f.voice.setMicrophoneMuted(true)
+            f.advance(1_300); f.settle()
+            assertEquals(1, cue.plays.get())
+        }
+    }
+
+    @Test fun theCueIsOnlyForTheHostVoicePath() {
+        val output = Any()
+        assertTrue(thinkingCueApplies(output, null, null))
+        assertFalse("Android speech speaks for itself", thinkingCueApplies(null, null, output))
+        assertFalse("realtime has its own audio", thinkingCueApplies(output, output, null))
+        assertFalse("no reply output yet", thinkingCueApplies(null, null, null))
+    }
+
     @Test fun theAssistantsOwnWordsPickedUpBySpeakerEchoAreIgnored() = runBlocking {
         Fixture(transcript = "once upon a time there was a dragon").use { f ->
             f.start()
@@ -741,7 +969,8 @@ class VoiceSessionControllerTest {
     private class Fixture(transcriptionDelay: Long = 0, settingsDelay: Long = 0, transcript: String = "hello",
         transcriptionStatus: Int = 200, source: TranscriptionSource = TranscriptionSource.HOST,
         transcriber: UtteranceTranscriber? = null, speechAvailable: Boolean? = null, openError: Throwable? = null,
-        realtimeHost: Boolean = false) : AutoCloseable {
+        realtimeHost: Boolean = false, holdMs: Long = 1_500, cue: ThinkingCue? = null, cueAfterMs: Long = 1_200,
+        virtualTime: Boolean = false) : AutoCloseable {
         val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
         /** A host whose voice chat mode is realtime: the chained path is not what it advertises. */
         private val realtimeField = if (realtimeHost) """{"key":"voice.voice_chat_mode","value":"gpt-live","type":"string"}""" else ""
@@ -781,9 +1010,27 @@ class VoiceSessionControllerTest {
                 if (chosen == TranscriptionSource.HOST) HostTranscriber(host) else transcriber
             }
             voice = VoiceSessionController(app, state, chat, audioFactory = { audio }, captureFactory = { mic },
-                speechOutputFactory = { _, _, cb, _ -> Output(cb).also(outputs::add) }, transcribers = provider)
+                speechOutputFactory = { _, _, cb, _ -> Output(cb).also(outputs::add) }, transcribers = provider, holdMs = holdMs,
+                holdDelay = if (virtualTime) { ms -> delay(ms) } else { ms -> withContext(Dispatchers.Default) { delay(ms) } },
+                thinkingCue = cue, cueAfterMs = cueAfterMs)
         }
         suspend fun start() { voice.start(); withTimeout(10000) { state.first { it.voiceMicrophoneReady } } }
+        /** Moves the virtual clock the controller's timers run on, then lets everything that became due run. */
+        fun advance(ms: Long) { main.scheduler.advanceTimeBy(ms); main.scheduler.runCurrent() }
+        /**
+         * Runs whatever is due, without moving the virtual clock, until [done] holds. It never sleeps; the wall clock only
+         * bounds a hang so a stuck test fails instead of blocking.
+         */
+        fun until(what: String, done: () -> Boolean) {
+            val end = System.nanoTime() + 10_000_000_000L
+            while (!done()) {
+                main.scheduler.runCurrent()
+                check(System.nanoTime() < end) { "Timed out waiting for: $what" }
+                Thread.onSpinWait()
+            }
+        }
+        /** Lets every pending dispatch run first, so an empty result means nothing happened rather than not yet. */
+        fun settle() { repeat(200) { main.scheduler.runCurrent(); Thread.yield() } }
         /** A spoken request reaching Hermes, without going through transcription. */
         suspend fun submitTurn(text: String) {
             val before = chat.sent.size

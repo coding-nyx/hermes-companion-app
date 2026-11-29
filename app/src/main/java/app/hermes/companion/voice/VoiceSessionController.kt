@@ -29,10 +29,26 @@ class VoiceSessionController(
     private val speechOutputFactory: ((CoroutineScope, StreamingSpeechTransport, SpeechCallbacks, Boolean) -> SpeechOutput)? = null,
     /** How this call turns the caller's speech into text. Resolved when a call starts, never per turn. */
     private val transcribers: TranscriberProvider = TranscriberProvider { source, host -> app.speechModels.open(source, host) },
+    /** How long a transcript that reads as unfinished waits for its continuation. */
+    private val holdMs: Long = 1_500L,
+    /** Waits out a hold; tests swap in a clock that is not the test dispatcher's virtual one. */
+    private val holdDelay: suspend (Long) -> Unit = { delay(it) },
+    /** Played once when Hermes has stayed silent for [cueAfterMs] after a request. Null turns the cue off. */
+    private val thinkingCue: ThinkingCue? = AndroidThinkingCue(),
+    private val cueAfterMs: Long = 1_200L,
 ) {
     private val scope = app.appScope
     private data class Request(val text: String, val turn: String, val context: String, val inputEpoch: Long)
-    private class Utterance(val inputEpoch: Long, val wav: ByteArray, val overAudio: Boolean, val echoRisk: Boolean)
+    private class Utterance(val inputEpoch: Long, val wav: ByteArray, val overAudio: Boolean, val echoRisk: Boolean, val endpointMs: Int = 0)
+    /** A transcript that reads as unfinished, waiting briefly for what comes next. */
+    private var held: String? = null
+    private var holdJob: Job? = null
+    private var cueJob: Job? = null
+    /** The phone's own voice for this call, created the first time a reply needs it and reused for the rest of the call. */
+    private var sharedPhoneVoice: SharedSpeechOutput? = null
+    /** Utterances waiting for, or in, transcription: a held fragment keeps waiting while the caller is mid-thought. */
+    private var queuedUtterances = 0
+    private var transcribing = false
     private var requests: Channel<Request>? = null
     private var generation = 0L
     private var callJob: Job? = null
@@ -238,7 +254,7 @@ class VoiceSessionController(
         }
         val callbacks = SpeechCallbacks(
             { if (generation == epoch && !suppressed) {
-                timings.audio(); setAudible(true)
+                cancelThinkingCue(); timings.audio(); setAudible(true)
                 if (hearing) { utteranceOverAudio = true; output?.duck(true) }
                 update { if (it.voiceStreamState == VoiceStreamState.TRANSCRIBING) it else it.copy(voiceStreamState = VoiceStreamState.SPEAKING) }
             } },
@@ -250,33 +266,34 @@ class VoiceSessionController(
         output = speechOutputFactory?.invoke(call, transport, callbacks, settings.streaming) ?: HostReplySpeechOutput(
             call,
             host = { events ->
-                if (settings.streaming) StreamingHostSpeechOutput(call, transport, AndroidPcmSpeechPlayer(call), AndroidSpeechPlayer(), events)
+                if (settings.streaming) StreamingHostSpeechOutput(call, transport, AndroidPcmSpeechPlayer(call, onReport = { timings.playback(it) }), AndroidSpeechPlayer(), events)
                 else HostSpeechOutput(call, transport, AndroidSpeechPlayer(), events)
             },
-            offline = { events ->
-                TextToSpeechEngine(app, events.onStart, events.onCompleted, events.onError,
-                    audioAttributes = VoiceAudioSession.attributes, offlineOnly = true)
-            },
+            offline = { events -> phoneVoice().lend(events) },
             callbacks = callbacks.copy(onError = { problem ->
                 if (generation == epoch) {
                     android.util.Log.w("VoiceCall", "Reply playback failed: $problem")
-                    turnFailed("$problem. The reply is in the chat.")
+                    turnFailed("$problem. It's in the chat.")
                 }
             }),
             onOfflineStart = { text ->
                 recentSpeech.clear(); remember(text)
                 update { it.copy(voiceTurnNotice = OFFLINE_REPLY_NOTICE) }
             },
+            onOfflineText = { text -> remember(text) },
+            onHostProblem = { problem -> android.util.Log.w("VoiceCall", "Host voice unavailable, using phone voice: $problem") },
         )
         // Slow transcription drops the oldest waiting utterance rather than ending the call.
-        val utterances = Channel<Utterance>(2, BufferOverflow.DROP_OLDEST, onUndeliveredElement = { it.wav.fill(0); if (!hearing) output?.duck(false) })
+        val utterances = Channel<Utterance>(2, BufferOverflow.DROP_OLDEST, onUndeliveredElement = { queuedUtterances = (queuedUtterances - 1).coerceAtLeast(0); it.wav.fill(0); if (!hearing) output?.duck(false) })
         call.launch {
             try {
                 for (utterance in utterances) {
+                    queuedUtterances = (queuedUtterances - 1).coerceAtLeast(0)
                     val wav = utterance.wav
                     if (utterance.inputEpoch != inputGeneration || isMicrophoneMuted) { wav.fill(0); continue }
+                    transcribing = true
                     try {
-                        timings.utterance()
+                        timings.utterance(utterance.endpointMs.toLong())
                         update { it.copy(voiceStreamState = VoiceStreamState.TRANSCRIBING, voiceHearing = false) }
                         val text = transcribe(opened, wav)
                         timings.transcribed()
@@ -291,10 +308,16 @@ class VoiceSessionController(
                             else -> {
                                 // Barge-in commits only once real words arrive; a cough no longer drops the reply.
                                 if (waiting || audible) stopPlayback()
-                                submit(text)
+                                // A control phrase is matched on this utterance alone, never on a sentence it was merged into.
+                                when (TurnMerge.control(text)) {
+                                    TurnMerge.Control.STOP_SPEAKING -> { dropHeld(); stopPlayback() }
+                                    TurnMerge.Control.CANCEL_TASK -> { dropHeld(); stopPlayback(); chat.interrupt(); waiting = false }
+                                    null -> holdOrSubmit(text, epoch)
+                                }
                             }
                         }
                     } finally {
+                        transcribing = false
                         wav.fill(0)
                         // Whatever the outcome, a reply that keeps playing must return to full volume.
                         if (generation == epoch && !hearing) output?.duck(false)
@@ -319,7 +342,7 @@ class VoiceSessionController(
             { wav -> if (generation == epoch) {
                 hearing = false
                 update { it.copy(voiceHearing = false) }
-                utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio, utteranceEchoRisk))
+                if (utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio, utteranceEchoRisk, capture?.lastEndpointSilenceMs ?: 0)).isSuccess) queuedUtterances++
             } else wav.fill(0) },
             { error -> if (generation == epoch) fail(error) },
             onNoise = { if (generation == epoch) { hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } } },
@@ -468,6 +491,69 @@ class VoiceSessionController(
         live.acceptAnswer(answer.sdp)
     }
 
+    /**
+     * A transcript that reads as cut off waits up to [holdMs] for the next utterance and goes out joined with it; a
+     * continuation that arrives sooner is sent at once. Everything else is sent as it is.
+     */
+    private fun holdOrSubmit(text: String, epoch: Long) {
+        val earlier = held
+        if (earlier != null) {
+            holdJob?.cancel(); holdJob = null; held = null
+            timings.heldAndMerged(2)
+            timings.turnSubmitted()
+            submit(TurnMerge.merge(earlier, text))
+            return
+        }
+        val scope = callScope
+        if (scope == null || !TurnMerge.looksIncomplete(text)) { timings.turnSubmitted(); submit(text); return }
+        held = text
+        holdJob = scope.launch {
+            // Only quiet time counts toward the hold: while the caller is speaking or a transcription is pending the
+            // continuation is on its way. The wait is still bounded, at three times the hold.
+            val step = minOf(HOLD_STEP_MS, holdMs)
+            var quiet = 0L
+            var elapsed = 0L
+            while (true) {
+                holdDelay(step)
+                elapsed += step
+                if (generation != epoch || held != text || isMicrophoneMuted) return@launch
+                if (!(hearing || transcribing || queuedUtterances > 0)) quiet += step
+                if (quiet >= holdMs || elapsed >= holdMs * 3) break
+            }
+            held = null; holdJob = null
+            timings.holdExpired()
+            timings.turnSubmitted()
+            submit(text)
+        }
+    }
+    private fun phoneVoice(): SharedSpeechOutput = sharedPhoneVoice ?: SharedSpeechOutput { start, completed, error ->
+        TextToSpeechEngine(app, start, completed, error, audioAttributes = VoiceAudioSession.attributes, offlineOnly = true)
+    }.also { sharedPhoneVoice = it }
+
+    private fun dropHeld() { holdJob?.cancel(); holdJob = null; held = null }
+
+    /** After [cueAfterMs] of silence since the request, one soft tone says Hermes is still working. */
+    private fun armThinkingCue() {
+        cueJob?.cancel(); cueJob = null
+        val cue = thinkingCue ?: return
+        // Only the host-voice path has silent gaps the app can see; Android speech and realtime speak for themselves.
+        if (!thinkingCueApplies(output, peer, system)) return
+        val scope = callScope ?: return
+        val epoch = generation
+        val turn = turnSerial
+        cueJob = scope.launch {
+            holdDelay(cueAfterMs)
+            if (generation == epoch && turn == turnSerial && waiting && !audible && !hearing) {
+                // The tone is not Hermes' voice, but the microphone should treat it like output while it plays.
+                capture?.outputAudible = true
+                cue.play()
+                delay(450)
+                if (!audible) capture?.outputAudible = false
+            }
+        }
+    }
+    private fun cancelThinkingCue() { cueJob?.cancel(); cueJob = null }
+
     private fun submit(text: String, turn: String = UUID.randomUUID().toString(), context: String = "") {
         val accepted = requests?.trySend(Request(text, turn, context, inputGeneration))?.isSuccess == true
         if (!accepted && isActive) update { it.copy(voiceTurnNotice = "Too many requests are waiting. Let Hermes finish, then try again.") }
@@ -491,9 +577,11 @@ class VoiceSessionController(
             suppressed = true; awaitingSteerFinal = true
             chat.steerVoice(request.text, metadata)
         } else chat.sendPrompt(request.text, voice = metadata)
+        armThinkingCue()
     }
     fun onAssistantDelta(text: String) {
         if (!isActive || !waiting || suppressed) return
+        cancelThinkingCue()
         timings.text()
         // Text after a tool call is a new transcript segment; keep a sentence break between them.
         val segment = state.value.messages.lastOrNull { it.role == MessageRole.ASSISTANT && !it.reasoning }?.id
@@ -540,6 +628,7 @@ class VoiceSessionController(
     }
     fun stopPlayback() {
         if (!isActive) return
+        cancelThinkingCue()
         val stopAt = timings.stopping()
         // Once the whole reply was handed to playback there is nothing left to wait for.
         if (feedFinished) waiting = false
@@ -558,7 +647,7 @@ class VoiceSessionController(
         inputGeneration++
         update { it.copy(voiceMicrophoneMuted = muted, voiceStreamState = if (muted) VoiceStreamState.MUTED else VoiceStreamState.LISTENING) }
         capture?.muted = muted
-        if (muted) { hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } }
+        if (muted) { dropHeld(); hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } }
         system?.setMicrophoneMuted(muted)
         peer?.let { live -> callScope?.launch { live.mute(muted) } }
     }
@@ -602,6 +691,7 @@ class VoiceSessionController(
             try { withTimeout(5000) { app.clientFor(origin).endSpeechSnapshot(origin, profile, token) } }
             catch (e: Exception) { android.util.Log.w("VoiceCall", "Speech snapshot release unavailable") }
         } }; speechLease = null
+        dropHeld(); cancelThinkingCue()
         requests?.cancel(); requests = null
         callJob?.cancel(); callJob = null; callScope = null
         val stoppedInput = capture?.stop(); capture = null
@@ -609,6 +699,7 @@ class VoiceSessionController(
         transcriber?.close(); transcriber = null
         system?.shutdown(); system = null
         output?.shutdown(); output = null
+        sharedPhoneVoice?.close(); sharedPhoneVoice = null
         val oldPeer = peer; peer = null
         val oldAudio = audio; audio = null
         val previousRelease = releaseJob
@@ -619,6 +710,8 @@ class VoiceSessionController(
         liveText.clear()
         update { it.copy(voiceStreamState = VoiceStreamState.IDLE, voiceCallPhase = NativeCallPhase.ENDED,
             voiceMicrophoneReady = false, voiceMicrophoneMuted = false, voiceHearing = false, voiceRoutes = RouteState()) }
+        // Last, and guarded: a logging problem must never skip any of the cleanup above.
+        runCatching { timings.summary() }
     }
     /** Main-thread callers can wait for capture, peer and the exclusive audio lease to close. */
     suspend fun awaitReleased() { releaseJob?.join() }
@@ -635,6 +728,7 @@ class VoiceSessionController(
     }
 
     private companion object {
+        const val HOLD_STEP_MS = 250L
         const val SEND_STALLED = "The previous message is still sending. Try again in a moment."
         /** Every non-reasoning assistant segment after the caller's latest message, joined as spoken. */
         fun turnText(messages: List<ChatMessage>): String {

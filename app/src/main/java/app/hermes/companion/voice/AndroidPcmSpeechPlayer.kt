@@ -24,15 +24,29 @@ internal interface PcmAudioSink {
     fun playedFrames(): Long
     fun release()
     fun setVolume(volume: Float) = Unit
+    /** Times the hardware ran out of audio since playback began. */
+    fun underruns(): Int = 0
 }
 
-/** One writer, 100 × 20ms slots. Cancellation clears both queued PCM and the hardware buffer. */
+/** What one reply's playback looked like, for the call log. Numbers only. */
+internal data class PcmPlaybackReport(val underruns: Int, val prebufferMs: Long, val gapsMs: List<Long>)
+
+/**
+ * One writer, 100 × 20ms slots. Cancellation clears both queued PCM and the hardware buffer. Playback starts once about
+ * 200 ms of audio is queued (or the reply ends, or 250 ms have passed) so a jittery link does not start and stall.
+ */
 internal class AndroidPcmSpeechPlayer(
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val onReport: (PcmPlaybackReport) -> Unit = {},
     private val sinkFactory: (SpeechPcmFormat) -> PcmAudioSink = { AudioTrackSink(it) },
 ) : PcmSpeechPlayer {
     companion object {
+        const val PREBUFFER_MS = 200
+        const val PREBUFFER_MAX_WAIT_MS = 250L
+        const val BUFFER_MS = 300
+
         /** Read-aloud plays as media, not as a call, so it never asks Android for a call route. */
         fun forReadAloud(scope: CoroutineScope) = AndroidPcmSpeechPlayer(scope,
             sinkFactory = { AudioTrackSink(it, VoiceAudioSession.mediaAttributes) })
@@ -59,10 +73,42 @@ internal class AndroidPcmSpeechPlayer(
         val worker = scope.launch(dispatcher, start = CoroutineStart.LAZY) {
             try {
                 runCatching { sink.setVolume(volume) }
-                sink.play()
-                var written = 0L
-                var started = false
-                for (chunk in playback.queue) {
+                val prebufferFrames = format.sampleRate.toLong() * PREBUFFER_MS / 1000
+                var written = 0L // frames handed to the sink
+                var playing = false
+                var lastHead = 0L
+                var played = 0L
+                val gaps = mutableListOf<Long>()
+                var firstChunkAt = 0L
+                var prebufferMs = 0L
+                fun advancePlayed() {
+                    val head = sink.playedFrames()
+                    played += (head - lastHead) and 0xffff_ffffL
+                    lastHead = head
+                }
+                fun startPlayback() {
+                    if (playing) return
+                    sink.play(); playing = true
+                    prebufferMs = if (firstChunkAt == 0L) 0 else clockMs() - firstChunkAt
+                    onStart()
+                }
+                var waitedMs = 0L
+                while (true) {
+                    var result = playback.queue.tryReceive()
+                    if (result.isFailure && !result.isClosed) {
+                        if (!playing && written > 0) {
+                            if (waitedMs < PREBUFFER_MAX_WAIT_MS) { delay(5); waitedMs += 5; continue }
+                            startPlayback()
+                        }
+                        // The queue ran dry. Audio already buffered keeps playing, so only the rest of the wait is silence.
+                        advancePlayed()
+                        val bufferedMs = (written - played).coerceAtLeast(0) * 1000 / format.sampleRate
+                        val waitStart = clockMs()
+                        result = playback.queue.receiveCatching()
+                        val silence = clockMs() - waitStart - bufferedMs
+                        if (playing && silence > 0 && result.isSuccess) gaps += silence
+                    }
+                    val chunk = result.getOrNull() ?: break
                     try {
                         var offset = 0
                         while (offset < chunk.size) {
@@ -70,23 +116,23 @@ internal class AndroidPcmSpeechPlayer(
                             val count = sink.write(chunk, offset, chunk.size - offset)
                             check(count > 0 && count <= chunk.size - offset && count % 2 == 0) { "PCM playback write failed" }
                             offset += count
+                            if (written == 0L) firstChunkAt = clockMs()
                             written += count / 2
-                            if (!started) { started = true; onStart() }
                         }
+                        if (!playing && written >= prebufferFrames) startPlayback()
                     } finally { chunk.fill(0) }
                 }
+                startPlayback() // a reply shorter than the prebuffer
                 // end-of-network is not end-of-speech: wait for Android's playback head.
-                var lastHead = sink.playedFrames()
-                var played = lastHead
+                advancePlayed()
                 val budget = ((written - played).coerceAtLeast(0) * 1000 / format.sampleRate) + 10_000
                 withTimeout(budget) {
                     while (played < written) {
                         delay(10)
-                        val head = sink.playedFrames()
-                        played += (head - lastHead) and 0xffff_ffffL
-                        lastHead = head
+                        advancePlayed()
                     }
                 }
+                runCatching { onReport(PcmPlaybackReport(sink.underruns(), prebufferMs, gaps)) }
                 playback.release()
                 playback.done.complete(Unit)
             } catch (error: Throwable) {
@@ -163,10 +209,10 @@ internal class AndroidPcmSpeechPlayer(
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(format.sampleRate)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(maxOf(minimum, format.bytesPerSecond / 10)).build()
+                .setBufferSizeInBytes(maxOf(minimum, (format.bytesPerSecond.toLong() * BUFFER_MS / 1000).toInt())).build()
             if (track.state != AudioTrack.STATE_INITIALIZED) { track.release(); error("PCM playback initialization failed") }
-            // Streaming replies can be shorter than Android's default buffer-fill threshold.
-            // API 31+ lets a single frame start playback, so short replies can actually drain.
+            // The worker decides when to start (after the prebuffer), and a reply shorter than Android's default
+            // buffer-fill threshold still has to drain: API 31+ lets a single frame start playback.
             track.setStartThresholdInFrames(1)
         }
         override fun play() = track.play()
@@ -174,6 +220,7 @@ internal class AndroidPcmSpeechPlayer(
             track.write(bytes, offset, length, AudioTrack.WRITE_BLOCKING)
         override fun playedFrames() = track.playbackHeadPosition.toLong() and 0xffff_ffffL
         override fun setVolume(volume: Float) { track.setVolume(volume) }
+        override fun underruns() = track.underrunCount
         override fun release() {
             runCatching { track.pause() }; runCatching { track.flush() }; track.release()
         }

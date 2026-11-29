@@ -3,6 +3,7 @@ package app.hermes.companion.voice
 import app.hermes.companion.data.remote.DashboardException
 import app.hermes.companion.data.remote.NativeSpeechStream
 import app.hermes.companion.data.remote.SpeechStreamEvent
+import app.hermes.companion.model.SynthesizedSpeech
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -28,7 +29,6 @@ class StreamingHostSpeechOutput(
     private var closed = false
     private var job: Job? = null
     private var stream: NativeSpeechStream? = null
-    private var fallbackOutput: SpeechOutput? = null
 
     override fun feedToken(delta: String) {
         if (closed || finishing) return
@@ -60,7 +60,6 @@ class StreamingHostSpeechOutput(
     private fun ensureJob() {
         if (job != null) return
         val epoch = generation.get()
-        val textDone = finishedText
         val next = scope.launch(dispatcher, start = CoroutineStart.LAZY) {
             var opened: NativeSpeechStream? = null
             var audioCommitted = false
@@ -72,12 +71,12 @@ class StreamingHostSpeechOutput(
                 opened = withTimeout(openTimeoutMs) { transport.openSpeechStream() }
                 if (generation.get() != epoch) return@launch
                 stream = opened
-                converse(opened, epoch, textDone) { audioCommitted = true }
+                converse(opened, epoch) { audioCommitted = true }
                 if (generation.get() == epoch) { job = null; callbacks.onCompleted() }
             } catch (error: CancellationException) {
                 if (error is TimeoutCancellationException && generation.get() == epoch) {
                     job = null; pcm.stop()
-                    if (audioCommitted) callbacks.onError("Speech playback timed out")
+                    if (audioCommitted) callbacks.onError(VOICE_CUT_OUT)
                     else callbacks.onHostUnavailable(hostSpeechProblem(error))
                 } else throw error
             } catch (error: Exception) {
@@ -88,16 +87,16 @@ class StreamingHostSpeechOutput(
                     runCatching { onFailureCode(code) }
                     job = null; pcm.stop()
                     when {
-                        audioCommitted -> callbacks.onError("Host streaming speech failed during playback")
+                        audioCommitted -> callbacks.onError(VOICE_CUT_OUT)
                         error is HostUnavailable -> callbacks.onHostUnavailable(error.problem)
                         error is DashboardException || error is java.io.IOException ->
                             callbacks.onHostUnavailable(hostSpeechProblem(error))
-                        else -> callbacks.onError("Host streaming speech failed")
+                        else -> callbacks.onError(VOICE_FAILED)
                     }
                 }
             } finally {
                 opened?.stop()
-                if (generation.get() == epoch) { stream = null; pcm.stop(); fallbackOutput?.shutdown(); fallbackOutput = null }
+                if (generation.get() == epoch) { stream = null; pcm.stop()}
             }
         }
         job = next
@@ -106,7 +105,7 @@ class StreamingHostSpeechOutput(
 
     private class HostUnavailable(val problem: String) : RuntimeException(problem)
 
-    private suspend fun converse(socket: NativeSpeechStream, epoch: Long, textDone: Deferred<Unit>,
+    private suspend fun converse(socket: NativeSpeechStream, epoch: Long,
         commitAudio: () -> Unit) = coroutineScope {
         var receivedPcm = false
         var formatStarted = false
@@ -183,8 +182,7 @@ class StreamingHostSpeechOutput(
                         check(!receivedPcm && !ended && !fallback)
                         fallback = true; sender.cancel(); firstAudio?.cancel(); idleTimer?.cancel()
                         pcm.stop()
-                        textDone.await()
-                        playFallback(epoch)
+                        playFallback(epoch, commitAudio)
                         ended = true
                     }
                     is SpeechStreamEvent.Failed -> throw event.error
@@ -196,18 +194,57 @@ class StreamingHostSpeechOutput(
         } finally { sender.cancel(); firstAudio?.cancel(); idleTimer?.cancel() }
     }
 
-    private suspend fun playFallback(epoch: Long) = coroutineScope {
-        val done = CompletableDeferred<Unit>()
-        val output = HostSpeechOutput(this, transport, fallbackPlayer, SpeechCallbacks(
-            { if (generation.get() == epoch) callbacks.onStart() },
-            { done.complete(Unit) },
-            { done.completeExceptionally(IllegalStateException(it)) },
-            { done.completeExceptionally(HostUnavailable(it)) }), dispatcher)
-        fallbackOutput = output
+    /**
+     * The stream said it cannot speak, so the same text goes through one-shot synthesis a sentence at a time. The first
+     * sentence doubles as the probe: if the host cannot synthesize it the reply moves to the phone voice at once instead
+     * of waiting for the whole answer. The next sentence is synthesized while the current one plays; a prefetch that fails is only reported once the
+     * sentence being played has finished (a supervisor scope keeps the failure from cancelling playback).
+     */
+    private suspend fun playFallback(epoch: Long, commitAudio: () -> Unit) = supervisorScope {
+        text.rewind()
+        val queue = ArrayDeque<String>()
+        var started = false
+        suspend fun fill(wait: Boolean): Boolean {
+            while (queue.isEmpty()) {
+                if (generation.get() != epoch) throw CancellationException("Speech changed")
+                val batch = text.next(finishing)
+                if (batch != null) {
+                    text.commit(batch)
+                    if (batch.text.isNotBlank()) queue += speechChunks(batch.text)
+                } else if (finishing || !wait) return false
+                else updates.receive()
+            }
+            return true
+        }
+        var inflight: Deferred<SynthesizedSpeech>? = null
+        fun synthesizeNext() {
+            val chunk = queue.removeFirstOrNull() ?: return
+            inflight = async { withTimeout(60_000) { transport.synthesize(chunk) } }
+        }
         try {
-            output.feedToken(text.allText()); output.finishFeed()
-            done.await()
-        } finally { output.shutdown(); if (fallbackOutput === output) fallbackOutput = null }
+            if (!fill(wait = true)) return@supervisorScope
+            synthesizeNext()
+            while (true) {
+                val audio = try { inflight!!.await() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    throw if (started) e else HostUnavailable(hostSpeechProblem(e))
+                }
+                inflight = null
+                fill(wait = false)
+                synthesizeNext()
+                try {
+                    if (generation.get() != epoch) return@supervisorScope
+                    commitAudio()
+                    withTimeout(180_000) { suspendCancellableCoroutine<Unit> { continuation ->
+                        fallbackPlayer.play(audio, {
+                            if (!started && generation.get() == epoch) { started = true; callbacks.onStart() }
+                        }, { if (continuation.isActive) continuation.resumeWith(Result.success(Unit)) },
+                            { if (continuation.isActive) continuation.resumeWith(Result.failure(IllegalStateException("playback failed"))) })
+                    } }
+                } finally { audio.bytes.fill(0) }
+                if (inflight == null && !fill(wait = true)) break
+                if (inflight == null) synthesizeNext()
+            }
+        } finally { inflight?.cancel(); fallbackPlayer.stop() }
     }
 
     override fun stop() {
@@ -215,7 +252,6 @@ class StreamingHostSpeechOutput(
         job?.cancel(); job = null
         stream?.stop(); stream = null
         pcm.stop(); pcm.setVolume(1f)
-        fallbackOutput?.shutdown(); fallbackOutput = null
         finishing = false
         finishedText.cancel(); finishedText = CompletableDeferred()
         text.clear()
