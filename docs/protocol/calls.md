@@ -129,3 +129,7 @@ The phone shows its own rows under Settings > Incoming calls > History.
   each time the lane opens. The host's copy can be stale otherwise; the phone checks Do Not Disturb again at ring time and never rings through it.
 - **App lock.** An answer on a locked app waits for the unlock before the voice session starts; an answer never unlocked frees the phone
   after 20 s and the host sees the call end.
+- **Text in history and audit.** The agent's `reason` (and a schedule's name) is stored in the phone's history, the host's audit log and the
+  invitation record. A chat turn that was itself steered by untrusted text it read earlier in the same conversation (a web page, a file) can still
+  place that text there. It is cleaned and length-capped, shown as plain text and never acted on; notification wakes are refused outright
+  (`COMPANION_TURN_KIND=wake`), but a model's decision cannot be proven untainted by the plugin. The caps, cooldown and pause bound the damage.
