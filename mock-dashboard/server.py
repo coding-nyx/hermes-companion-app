@@ -679,7 +679,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(CALLS.set_policy(device_id, body) if method == "POST" else CALLS.get_policy(device_id))
             if head == "test" and method == "POST":
                 profile = PAIR_DEVICES[device_id].get("profile") or ""
-                inv, _ = CALLS.create({"trigger": "test", "profile": profile, "agent": "Companion", "reason": "Test call"}, device_id)
+                inv, _ = CALLS.create({"trigger": "test", "profile": profile, "agent": "Companion", "reason": "Test call"}, device_id, allow_test=True)
                 inv["delivery"] = self._calls_deliver(device_id, inv)
                 return self._json({"ok": True, "invitation": inv}, 201)
             if head == "push" and method == "POST":

@@ -80,6 +80,7 @@ class IncomingCallsTest {
                             reports += path.substringAfter("/companion/calls/").substringBefore('/') to body
                             if (conflict) MockResponse().setResponseCode(409).setBody("""{"ok":false,"error":"state_conflict"}""") else MockResponse().setBody("""{"ok":true}""")
                         }
+                        request.method == "POST" && path == "/companion/calls/test" -> MockResponse().setBody(invitationJson(id(900)))
                         request.method == "POST" && path.endsWith("/policy") -> MockResponse().setBody("""{"ok":true,"known_agents":[{"profile":"coder","agent":"coder","attempts":1}]}""")
                         else -> MockResponse().setResponseCode(404)
                     }
@@ -272,17 +273,54 @@ class IncomingCallsTest {
         assertEquals(id(2), calls.ringing.value?.id)
     }
 
-    @Test fun aTestCallRingsWithoutAgentConsentButNeverWithoutTheMasterSwitch() {
+    @Test fun aTestCallRingsWithoutAgentConsentOnlyWhenTheUserJustAskedForOneAndNeverWithoutTheMasterSwitch() {
         allow(agents = emptySet())
         invitationJson = { invitation(it, profile = "", trigger = "test") }
+        assertEquals(id(900), runBlocking { calls.requestTest(origin) }.getOrThrow())
         notice(1)
         assertEquals(id(1), calls.ringing.value?.id)
         runBlocking { calls.decline(origin, id(1)) }
         store.setEnabled(false)
         reports.clear()
+        assertTrue(runBlocking { calls.requestTest(origin) }.isSuccess)
         notice(2)
         assertNull(calls.ringing.value)
         assertEquals(listOf("cancelled:consent_off"), states())
+    }
+
+    @Test fun aHostCannotRingAForgedTestCallAtAll() {
+        // Everything a test call skips (agent switch, caps, cooldown, quiet hours) stays enforced when the user asked for no test.
+        allow(agents = emptySet())
+        invitationJson = { invitation(it, profile = "coder", trigger = "test") }
+        notice(1)
+        assertNull(calls.ringing.value)
+        assertTrue(notices.isEmpty())
+        assertTrue("an invalid invitation is dropped silently, not even reported", states().isEmpty())
+    }
+
+    @Test fun aRequestedTestCallRingsOnceAndExpiresAfterAMinute() {
+        allow(agents = emptySet())
+        invitationJson = { invitation(it, profile = "", trigger = "test") }
+        runBlocking { calls.requestTest(origin) }
+        notice(1)
+        assertEquals(id(1), calls.ringing.value?.id)
+        runBlocking { calls.decline(origin, id(1)) }
+        notice(2)  // a second one with no new request
+        assertNull(calls.ringing.value)
+        runBlocking { calls.requestTest(origin) }
+        now.addAndGet(61_000)
+        notice(3)
+        assertNull("the window closed", calls.ringing.value)
+    }
+
+    @Test fun aFailedTestRequestClosesTheWindow() {
+        allow(agents = emptySet())
+        host.shutdown()
+        assertTrue(runBlocking { calls.requestTest(origin) }.isFailure)
+        host = MockWebServer()
+        invitationJson = { invitation(it, profile = "", trigger = "test") }
+        notice(1)
+        assertNull(calls.ringing.value)
     }
 
     @Test fun nothingTheHostSendsCanChangeConsentOrTheLimits() {

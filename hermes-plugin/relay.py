@@ -1563,7 +1563,7 @@ class CompanionHandler(BaseHTTPRequestHandler):
             profile = self.state.pairing.devices[device_id].profile or ""
             inv, duplicate = calls.create(
                 {"trigger": "test", "profile": profile, "agent": "Companion", "reason": "Test call", "session_id": ""},
-                device_id, reachable=True,
+                device_id, reachable=True, allow_test=True,
             )
             inv["delivery"] = self._calls_deliver(inv)
             return self._json({"ok": True, "invitation": inv}, 201)

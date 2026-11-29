@@ -57,6 +57,8 @@ class IncomingCalls(
     private var answered: CallInvitation? = null
     private var pendingAnswer: CallInvitation? = null
     private val inFlight = HashSet<String>()
+    /** When the user last asked for a test call; a test invitation rings only inside this window, once. */
+    @Volatile private var testRequestedAt = 0L
     private var ringTimer: Job? = null
     private var callWatch: Job? = null
 
@@ -72,7 +74,9 @@ class IncomingCalls(
             val fetched = try { host.fetch(origin, id) } catch (e: Exception) { return } ?: return
             if (!force && !store.markHandled(id)) return
             val now = clock()
-            val verdict = CallGuard.evaluate(fetched, deviceId, store.policy(), store.history(), now, utcOffsetMinutes(), dndActive(), busy)
+            val testRequested = testRequestedAt != 0L && now - testRequestedAt <= TEST_WINDOW_MS
+            val verdict = CallGuard.evaluate(fetched, deviceId, store.policy(), store.history(), now, utcOffsetMinutes(), dndActive(), busy, testRequested)
+            if (verdict == CallVerdict.RING && fetched.trigger == CallTrigger.TEST) testRequestedAt = 0L
             if (verdict == CallVerdict.RING) ring(fetched) else refuse(fetched, verdict)
         } finally {
             synchronized(inFlight) { inFlight.remove(id) }
@@ -222,8 +226,10 @@ class IncomingCalls(
 
     suspend fun requestTest(origin: String): Result<String> = runCatching {
         val host = api(origin) ?: error("This host isn't paired yet.")
+        // Open the window before asking: the notice can reach the lane before the answer reaches us.
+        testRequestedAt = clock()
         host.requestTest(origin)
-    }
+    }.onFailure { testRequestedAt = 0L }
 
     fun hostView(origin: String): HostCallView? = store.hostView(origin)
 
@@ -236,6 +242,9 @@ class IncomingCalls(
     fun refreshHistory() { _history.value = store.history() }
 
     companion object {
+        /** How long after the user taps "Send a test call" a test invitation may ring. */
+        const val TEST_WINDOW_MS = 60_000L
+
         /** Do Not Disturb is on (any filter other than "allow all"): never rung through. */
         fun dndActive(context: Context): Boolean = runCatching {
             context.getSystemService(NotificationManager::class.java).currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL

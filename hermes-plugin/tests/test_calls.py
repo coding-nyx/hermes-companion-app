@@ -329,37 +329,50 @@ class GuardTests(ServiceBase):
 class TestCallTests(ServiceBase):
     def test_test_call_needs_the_master_switch_and_ignores_agent_consent(self):
         self.svc.set_policy("dev_a", policy(agents={}))
-        inv, _ = self.svc.create({"trigger": "test", "profile": "coder", "agent": "Companion", "reason": "Test call"}, "dev_a")
+        inv, _ = self.svc.create({"trigger": "test", "profile": "coder", "agent": "Companion", "reason": "Test call"}, "dev_a", allow_test=True)
         self.assertEqual(inv["trigger"], "test")
         self.svc.set_policy("dev_a", policy(enabled=False))
         with self.assertRaises(CallError) as ctx:
-            self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a")
+            self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a", allow_test=True)
         self.assertEqual(ctx.exception.code, "consent_off")
 
     def test_test_call_does_not_use_caps_cooldown_or_pause_agents(self):
         for index in range(4):
-            inv, _ = self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a")
+            inv, _ = self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a", allow_test=True)
             self.svc.report_state(inv["id"], "dev_a", {"state": "ringing"})
             self.svc.report_state(inv["id"], "dev_a", {"state": "missed"})
             self.clock.advance(31)
         self.create()  # no cooldown, cap or pause leaked from the tests
 
     def test_test_call_is_rate_limited_and_still_respects_dnd_and_kill(self):
-        inv, _ = self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a")
+        inv, _ = self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a", allow_test=True)
         self.svc.report_state(inv["id"], "dev_a", {"state": "declined"})
         with self.assertRaises(CallError) as ctx:
-            self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a")
+            self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a", allow_test=True)
         self.assertEqual(ctx.exception.code, "rate_limited")
         self.clock.advance(31)
         self.svc.set_policy("dev_a", policy(dnd_active=True))
         with self.assertRaises(CallError) as ctx:
-            self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a")
+            self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a", allow_test=True)
         self.assertEqual(ctx.exception.code, "dnd")
         self.svc.set_policy("dev_a", policy())
         self.svc.set_enabled(False)
         with self.assertRaises(CallError) as ctx:
-            self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a")
+            self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a", allow_test=True)
         self.assertEqual(ctx.exception.code, "calls_disabled")
+
+
+class TestTriggerCannotBeForgedTests(ServiceBase):
+    """trigger "test" skips agent consent, caps, cooldown and quiet hours, so only the phone's own test route may use it."""
+
+    def test_the_service_refuses_a_test_trigger_unless_the_phone_route_allows_it(self):
+        self.svc.set_policy("dev_a", policy(agents={}))
+        with self.assertRaises(CallError) as ctx:
+            self.svc.create({"trigger": "test", "profile": "coder", "reason": "forced"}, "dev_a")
+        self.assertEqual(ctx.exception.code, "untrusted_trigger")
+        self.assertEqual(self.svc.data["invitations"], {})
+        inv, _ = self.svc.create({"trigger": "test", "profile": "coder", "reason": "Test call"}, "dev_a", allow_test=True)
+        self.assertEqual(inv["trigger"], "test")
 
 
 class StateMachineTests(ServiceBase):
@@ -821,6 +834,17 @@ class RelayCallsPushTests(RelayCallsBase):
 
 
 class RelayCallsAuthzTests(RelayCallsBase):
+    def test_a_loopback_caller_cannot_force_a_ring_with_the_test_trigger(self):
+        """An agent with a shell and curl must not skip consent, quiet hours, caps or the agent switch."""
+        self.set_policy(agents={}, quiet_hours={"enabled": True, "start": "00:00", "end": "23:59", "utc_offset_minutes": 0})
+        for extra in ({}, {"profile": "coder"}, {"session_id": ""}):
+            body = invite_body(device=self.a_id, trigger="test", reason="forced ring", **extra)
+            status, out = self.call("POST", "/companion/calls/invite", body)
+            self.assertEqual((status, out["error"]), (403, "untrusted_trigger"), extra)
+        self.assertEqual(self.svc.data["invitations"], {})
+        self.assertEqual(self.lane.frames, [])
+
+
     def test_phone_routes_refuse_loopback_without_a_device_credential(self):
         self.set_policy()
         inv = self.call("POST", "/companion/calls/invite", invite_body(device=self.a_id))[1]["invitation"]

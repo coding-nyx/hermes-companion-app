@@ -150,10 +150,14 @@ object CallGuard {
         utcOffsetMinutes: Int,
         dndActive: Boolean,
         busy: Boolean,
+        /** The user asked for a test call a moment ago and none was accepted yet. A host's say-so never counts. */
+        testRequested: Boolean = false,
     ): CallVerdict {
         if (invitation.id.isBlank() || invitation.deviceId != ownDeviceId ||
             (invitation.profile.isBlank() && invitation.trigger != CallTrigger.TEST)) return CallVerdict.INVALID
         if (invitation.state.terminal) return CallVerdict.INVALID
+        // A test call skips agent consent, caps, cooldown and quiet hours, so only one the user just requested on this phone qualifies.
+        if (invitation.trigger == CallTrigger.TEST && !testRequested) return CallVerdict.INVALID
         if (invitation.expiresAtMs <= nowMs) return CallVerdict.EXPIRED
         if (!policy.enabled) return CallVerdict.CONSENT_OFF
         val test = invitation.trigger == CallTrigger.TEST

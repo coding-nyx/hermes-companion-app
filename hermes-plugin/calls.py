@@ -537,8 +537,11 @@ class CallService:
                    schedule_id=schedule_id, reason=clean_text(reason, 80))
         return CallError(code, message, status, retry_after_s)
 
-    def create(self, body: Any, device_id: str, *, reachable: bool = True) -> tuple[dict, bool]:
-        """Run every guard and create an invitation. Returns (invitation, duplicate)."""
+    def create(self, body: Any, device_id: str, *, reachable: bool = True, allow_test: bool = False) -> tuple[dict, bool]:
+        """Run every guard and create an invitation. Returns (invitation, duplicate).
+
+        trigger "test" skips agent consent, schedule consent, pause, cooldown, caps and quiet hours, so it is honoured only
+        when the caller is the phone's own test route (`allow_test`); anywhere else it is an untrusted trigger."""
         if not isinstance(body, dict):
             raise CallError("invalid_args", "body must be an object")
         with self.lock:
@@ -552,7 +555,9 @@ class CallService:
             reason = clean_text(body.get("reason"), REASON_MAX)
             ctx = dict(device_id=device_id, profile=profile, agent=agent, trigger=trigger,
                        reason=reason, schedule_id=schedule_id)
-            test = trigger == "test"
+            test = trigger == "test" and allow_test
+            if trigger == "test" and not allow_test:
+                trigger = "untrusted"
 
             key = clean_text(body.get("idempotency_key"), 128)
             if key:

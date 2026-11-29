@@ -37,7 +37,8 @@ class IncomingCallsTest {
         offset: Int = 0,
         dnd: Boolean = false,
         busy: Boolean = false,
-    ) = CallGuard.evaluate(invitation, me, policy, history, now, offset, dnd, busy)
+        testRequested: Boolean = false,
+    ) = CallGuard.evaluate(invitation, me, policy, history, now, offset, dnd, busy, testRequested)
 
     private fun record(outcome: String, at: Long, profile: String = "coder", trigger: CallTrigger = CallTrigger.CHAT, rang: Boolean = true) =
         CallRecord("r$at$outcome", origin, profile, profile, "x", trigger, at, outcome, rang = rang)
@@ -106,7 +107,7 @@ class IncomingCallsTest {
 
     @Test fun doNotDisturbIsNeverOverridden() {
         assertEquals(CallVerdict.DND, verdict(dnd = true))
-        assertEquals(CallVerdict.DND, verdict(invite(trigger = CallTrigger.TEST), dnd = true))
+        assertEquals(CallVerdict.DND, verdict(invite(trigger = CallTrigger.TEST), dnd = true, testRequested = true))
     }
 
     @Test fun oneRingAtATimeAndNoRingDuringACall() {
@@ -133,12 +134,22 @@ class IncomingCallsTest {
         assertEquals(CallVerdict.RING, verdict(history = tests))
     }
 
-    @Test fun aTestCallNeedsOnlyTheMasterSwitch() {
+    @Test fun aTestCallNeedsOnlyTheMasterSwitchAndOnlyWhenTheUserAskedForOne() {
         val test = invite(profile = "", trigger = CallTrigger.TEST)
-        assertEquals(CallVerdict.RING, verdict(test, policy = policy(agents = emptySet())))
-        assertEquals(CallVerdict.CONSENT_OFF, verdict(test, policy = CallPolicy()))
+        assertEquals(CallVerdict.RING, verdict(test, policy = policy(agents = emptySet()), testRequested = true))
+        assertEquals(CallVerdict.CONSENT_OFF, verdict(test, policy = CallPolicy(), testRequested = true))
         val night = 1_795_910_400_000L + 23 * 60 * minute
-        assertEquals(CallVerdict.RING, verdict(test.copy(expiresAtMs = night + 45_000), now = night))
+        assertEquals(CallVerdict.RING, verdict(test.copy(expiresAtMs = night + 45_000), now = night, testRequested = true))
+    }
+
+    @Test fun aHostCannotMakeATestCallOfItsOwnAccord() {
+        // trigger "test" skips agent consent, caps, cooldown and quiet hours: without a test the user just asked for, it is invalid.
+        val test = invite(profile = "coder", trigger = CallTrigger.TEST)
+        assertEquals(CallVerdict.INVALID, verdict(test))
+        assertEquals(CallVerdict.INVALID, verdict(test, policy = policy(agents = emptySet())))
+        val night = 1_795_910_400_000L + 23 * 60 * minute
+        assertEquals(CallVerdict.INVALID, verdict(test.copy(expiresAtMs = night + 45_000), now = night))
+        assertEquals(CallVerdict.INVALID, verdict(test, history = (1..5).map { record("answered", noon - it * minute) }))
     }
 
     @Test fun twoMissesPauseTheAgentForADayUntilTheUserClearsIt() {
