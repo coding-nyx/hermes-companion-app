@@ -227,6 +227,44 @@ Hermes gateway/profile with encrypted, durable-before-send retries and same-lane
 gateway ACK before Hands ACK. Independent HTTP/MCP clients implement their own
 consumer and need no Hermes profile or gateway.
 
+## Event stream
+
+`GET /v1/events` (optional `?types=a,b`) is a server-sent event stream over the same loopback
+listener and Bearer token as every other request. It answers `Content-Type: text/event-stream`,
+sends `event: ready` once the stream is open, a `: heartbeat` comment about every 20 seconds, and
+frames of the form `id: <seq>`, `event: <type>`, `data: <json>`. Events come from a ring of 256, and
+Hands does not replay events missed while a client was disconnected, so poll once after each (re)connect.
+
+Types: `notification`, `battery`, `network`, `screen`, `scheduler`, `webhook_test`, and `arm_state`.
+`arm_state` is accepted as a type but **not emitted by any current Hands**; clients must keep reading
+`/v1/status` to learn whether control is on.
+
+An older Hands without the route answers an ordinary JSON error, not a stream, and a refused token
+gets 401/403. A client treats the first as "poll instead" and the second as "stop and re-pair".
+
+Hermes Companion uses the stream only to learn sooner that a notification arrived: a `notification`
+event makes it run its normal, consented poll immediately. It reads event types only, drops the `data`
+payload unread, never logs or stores it, holds no wake lock, and connects only while notification
+forwarding is on. While the stream is live, the 2 s notification poll slows to a 30 s safety net; after
+a drop it returns to 2 s and reconnects with a 1 s, 2 s, 5 s, 10 s, 30 s backoff. It does not retry
+after a refusal or a missing route until the connection is re-approved or Hands reports a different version.
+
+## Versions and compatibility
+
+`GET /v1/status` reports `protocol_version` (currently `1`). This Companion supports protocol versions
+**1 to 1**. A Hands reporting a higher version makes Companion say "Update Companion"; a lower one makes it
+say "Update Hands". In either case Companion stops forwarding phone-control commands (the host gets
+`hands_version_mismatch` with that sentence) instead of letting them fail in confusing ways.
+
+A Hands may also report `min_companion` (the lowest Companion version code it works with) and
+`app_version`. Companion honours them when present; no shipped Hands sends them yet, so today only
+`protocol_version` decides. A Hands that reports neither is never blocked.
+
+`/v1/status` also carries, and Companion reads, `always_on`, `allow_unattended_rearm`,
+`battery_unrestricted`, `expires_in_seconds` (lease time left), `effective_target`, `client` and the
+`permissions` map. Unknown fields are ignored. Companion re-registers its device lane with the host when
+the `capabilities` Hands reports change (for example after a Hands update).
+
 ## Observations and stopping
 
 References belong to their exact `snapshot_id`. Obtain a new snapshot after a
