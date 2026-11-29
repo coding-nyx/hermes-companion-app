@@ -7,10 +7,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
 /** Shown while the phone's voice reads a reply because Hermes' own voice failed. */
-internal const val OFFLINE_REPLY_NOTICE = "Hermes' voice isn't available, using your phone's voice."
+internal const val OFFLINE_REPLY_NOTICE = "Hermes' voice is down, using your phone's."
 
 /** Reported when neither voice can speak; the controller appends that the reply is in the chat. */
-internal const val NO_VOICE_PROBLEM = "Hermes' voice isn't available and this phone has no voice to use instead"
+internal const val NO_VOICE_PROBLEM = "No voice is available"
 
 /**
  * Keeps recognition and routing on Hermes while giving a failed host voice a way out. The first time the host voice
