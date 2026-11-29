@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -129,25 +130,32 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
         state.approval != null || (notice != null && !isProgressNotice(notice)) -> CompanionColor.Warn
         else -> CompanionColor.TextDim
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 0.dp else 6.dp)
+    // At large text a notice needs the dock's whole width: beside three controls on a 360 dp screen it breaks words,
+    // so the controls drop to their own row under it.
+    val stacked = notice != null && LocalDensity.current.fontScale >= 1.5f
+    val frame = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 0.dp else 6.dp)
         .clip(shape).background(CompanionColor.VoidElevated).border(1.dp, CompanionColor.Line, shape)
-        .padding(start = 12.dp, end = 4.dp).testTag("voice.stage"), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min = if (compact) 48.dp else 64.dp)
+        .padding(start = 12.dp, end = 4.dp).testTag("voice.stage")
+    val openArea: @Composable (Modifier) -> Unit = { width ->
+        Row(width.heightIn(min = if (compact) 48.dp else 64.dp)
             .clickable(role = Role.Button, onClick = onOpen).testTag("voice.stage.open")
             .semantics(mergeDescendants = true) {
                 contentDescription = "Open voice controls for ${state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "this conversation" }}, ${voiceStageLabel(state)}" +
-                    (routeNote?.let { ". $it" } ?: "")
+                    (routeNote?.let { ". $it" } ?: "") + (notice?.let { ". $it" } ?: "")
                 liveRegion = LiveRegionMode.Polite
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             VoiceOrb(voiceOrbStage(state), 28.dp)
-            Column(Modifier.weight(1f).padding(vertical = if (compact) 0.dp else 6.dp)) {
+            Column(Modifier.weight(1f).padding(vertical = if (compact && notice == null) 0.dp else if (notice != null) 8.dp else 6.dp)) {
                 if (!compact) Text(state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "Voice conversation" },
                     style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(notice ?: routeNote ?: voiceStageLabel(state).replace("Preparing microphone…", "Preparing mic…")
                     .replace("Microphone muted", "Mic muted"), color = stageColor, style = CompanionType.Meta,
-                    maxLines = if (compact && notice == null && routeNote == null) 1 else 3, overflow = TextOverflow.Ellipsis)
+                    // A notice is the one line that must be read whole, so it wraps instead of being cut off.
+                    maxLines = if (notice != null) Int.MAX_VALUE else if (compact && routeNote == null) 1 else 3, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+    val controls: @Composable RowScope.() -> Unit = {
         IconButton(onClick = onMute, modifier = Modifier.size(48.dp).testTag("voice.stage.mute")
             .semantics { contentDescription = if (state.voiceMicrophoneMuted) "Resume microphone" else "Mute microphone" }) {
             VoiceControlIcon(if (state.voiceMicrophoneMuted) VoiceControlGlyph.MUTED else VoiceControlGlyph.MIC, CompanionColor.Text)
@@ -158,6 +166,13 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
         }
         ActionButton("End", onStop, kind = ActionKind.DANGER, modifier = Modifier.padding(start = 4.dp, end = 4.dp)
             .testTag("voice.stage.stop").semantics { contentDescription = "End voice conversation" })
+    }
+    if (stacked) Column(frame) {
+        openArea(Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End, content = controls)
+    } else Row(frame, verticalAlignment = Alignment.CenterVertically) {
+        openArea(Modifier.weight(1f))
+        controls()
     }
     if (choosingRoute) AudioRouteSheet(state.voiceRoutes, routes, onDismiss = { choosingRoute = false })
 }
@@ -326,9 +341,11 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                         val reply = state.voiceTranscript.lastOrNull { it.role != "user" }
                         if (user == null && reply == null) Text(voiceEmptyTranscriptPrompt(state), style = CompanionType.VoiceCaption,
                             color = CompanionColor.TextDim)
-                        if (user != null) Text("You: ${user.text}", style = CompanionType.Secondary, maxLines = 2,
+                        // The column scrolls, so large text shows the whole caption instead of cutting it off.
+                        val roomy = LocalDensity.current.fontScale >= 1.5f
+                        if (user != null) Text("You: ${user.text}", style = CompanionType.Secondary, maxLines = if (roomy) Int.MAX_VALUE else 2,
                             overflow = TextOverflow.Ellipsis)
-                        if (reply != null) Text(reply.text, style = CompanionType.VoiceCaption, maxLines = 4,
+                        if (reply != null) Text(reply.text, style = CompanionType.VoiceCaption, maxLines = if (roomy) Int.MAX_VALUE else 4,
                             overflow = TextOverflow.Ellipsis)
                     }
                     val hint = when {

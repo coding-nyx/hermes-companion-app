@@ -7,7 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -102,6 +104,40 @@ class StudioLayoutRenderTest {
         assertWrappingText()
         capture("voice-offline-${if (dark) "dark" else "light"}-fs${(scale * 100).toInt()}")
     }
+
+    /** The compact dock on the S22's 360 dp width with each new spoken-reply notice, at larger text. */
+    private fun dockNotice(dark: Boolean, scale: Float, stream: VoiceStreamState, notice: String, name: String) {
+        org.robolectric.RuntimeEnvironment.setFontScale(scale)
+        rule.activity.actionBar?.hide()
+        rule.setContent {
+            CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
+                CompositionLocalProvider(LocalDensity provides Density(2f, scale)) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier.fillMaxSize().background(CompanionColor.Void),
+                        contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+                    ) {
+                        VoiceDock(CompanionState(voiceStreamState = stream, voiceMicrophoneReady = true, voiceTurnNotice = notice),
+                            {}, {}, {}, compact = true)
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(notice).assertIsDisplayed()
+        // TalkBack reads the notice, and a change to it is announced politely.
+        rule.onNodeWithTag("voice.stage.open").assertContentDescriptionContains(notice, substring = true)
+        rule.onNodeWithTag("voice.stage.open").assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        assertWrappingText()
+        capture("voice-dock-$name-${if (dark) "dark" else "light"}-fs${(scale * 100).toInt()}")
+    }
+    private companion object { const val s22 = "w360dp-h780dp-notnight-xhdpi" }
+    @Test @Config(qualifiers = s22) fun dockFallbackNoticeS22Large() = dockNotice(false, 1.5f, VoiceStreamState.SPEAKING, app.hermes.companion.voice.OFFLINE_REPLY_NOTICE, "fallback")
+    @Test @Config(qualifiers = s22) fun dockFallbackNoticeS22Largest() = dockNotice(true, 2f, VoiceStreamState.SPEAKING, app.hermes.companion.voice.OFFLINE_REPLY_NOTICE, "fallback")
+    @Test @Config(qualifiers = s22) fun dockCutOutNoticeS22Large() = dockNotice(false, 1.5f, VoiceStreamState.LISTENING, "The voice cut out. It's in the chat.", "cutout")
+    @Test @Config(qualifiers = s22) fun dockCutOutNoticeS22Largest() = dockNotice(true, 2f, VoiceStreamState.LISTENING, "The voice cut out. It's in the chat.", "cutout")
+    @Test @Config(qualifiers = s22) fun dockNoVoiceNoticeS22Large() = dockNotice(false, 1.5f, VoiceStreamState.LISTENING, "No voice is available. It's in the chat.", "novoice")
+    @Test @Config(qualifiers = s22) fun dockNoVoiceNoticeS22Largest() = dockNotice(true, 2f, VoiceStreamState.LISTENING, "No voice is available. It's in the chat.", "novoice")
+    @Test @Config(qualifiers = s22) fun dockFailedNoticeS22Largest() = dockNotice(false, 2f, VoiceStreamState.LISTENING, "The voice didn't work. It's in the chat.", "failed")
+    @Test @Config(qualifiers = s22) fun voiceSheetFallbackNoticeS22Largest() = voice(true, 2f, false, notice = "The voice cut out. It's in the chat.")
 
     @Test fun chatControlsLight() = chatControls(false, 1f)
     @Test fun chatControlsDark() = chatControls(true, 1f)
