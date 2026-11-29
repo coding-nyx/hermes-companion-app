@@ -153,6 +153,9 @@ object HandsLinkCopy {
         }
     }
 
+    /** Like [message], but only for problems with the link itself; null for Hands refusing one particular request. */
+    fun linkMessage(raw: String?): String? = HandsLinkError.fromWire(raw)?.takeIf { it != HandsLinkError.COMMAND_FAILED }?.let(::message)
+
     fun updateNeeded(compat: HandsCompat): String? = when (compat) {
         HandsCompat.UPDATE_HANDS -> "Update Hands to keep using phone control."
         HandsCompat.UPDATE_COMPANION -> "Update Companion to keep using phone control."

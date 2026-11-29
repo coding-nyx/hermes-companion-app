@@ -9,6 +9,7 @@ import app.hermes.companion.device.DevicePrivacy
 import app.hermes.companion.domain.NotificationCapturePolicy
 import app.hermes.companion.domain.NotificationStreamPolicy
 import app.hermes.hands.client.HandsClient
+import app.hermes.hands.client.HandsLinkCopy
 import app.hermes.hands.client.HandsReply
 import java.security.MessageDigest
 import java.util.UUID
@@ -17,7 +18,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -96,7 +98,18 @@ class HandsNotificationRelay internal constructor(
     private var restored = false
     private var storageReady = true
     private var job: Job? = null
+    private val nudges = Channel<Unit>(Channel.CONFLATED)
     private var state = RelayState()
+
+    /**
+     * How long to wait between polls when nothing nudges the loop. Hands' event stream shortens the wait for new
+     * notifications (see [nudge]), so while it is live the poll is only a safety net. A property rather than a
+     * constructor parameter so the trailing status callback stays the last argument.
+     */
+    internal var pollIntervalMs: () -> Long = { POLL_MS }
+
+    /** Something happened (an event arrived, the stream changed): run the next cycle now instead of waiting. */
+    fun nudge() { nudges.trySend(Unit) }
     private var lastReceived: Long? = null
 
     fun start() = synchronized(gate) {
@@ -104,8 +117,12 @@ class HandsNotificationRelay internal constructor(
         job = scope.launch(Dispatchers.IO) {
             while (isActive) {
                 try { pollOnce() } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { synchronized(gate) { invalidateLocked("Waiting for Hands notification access.") } }
-                delay(POLL_MS)
+                catch (failure: Exception) {
+                    // A broken link to Hands says so in plain words; anything else keeps the general waiting message.
+                    val message = (failure as? HandsRefused)?.code?.let(HandsLinkCopy::linkMessage) ?: "Waiting for Hands notification access."
+                    synchronized(gate) { invalidateLocked(message) }
+                }
+                withTimeoutOrNull(pollIntervalMs()) { nudges.receive() }
             }
         }
     }
@@ -248,9 +265,12 @@ class HandsNotificationRelay internal constructor(
 
     private suspend fun request(action: String, args: JSONObject, route: Route): JSONObject {
         val reply = command("device.notifications.$action", args, route.controllerId)
-        check(reply.ok) { "Hands notification request refused" }
+        if (!reply.ok) throw HandsRefused(reply.errorCode)
         return JSONObject(reply.resultJson)
     }
+    /** Hands refused or could not be reached. [code] is Hands' own code: logs and mapping only, never shown. */
+    internal class HandsRefused(val code: String) : IllegalStateException("Hands notification request refused")
+
     private fun phoneScope(status: JSONObject): PhoneScope? {
         val id = status.optString("client_id")
         val version = status.optLong("consent_version", -1)
@@ -361,7 +381,7 @@ class HandsNotificationRelay internal constructor(
 
     companion object {
         private const val CAP = 128
-        private const val POLL_MS = 2_000L
+        internal const val POLL_MS = 2_000L
         private const val RETRY_MS = 30_000L
         private val CONTENT = listOf("metadata", "title", "full")
         private val TERMINAL_REJECTIONS = setOf("policy_blocked", "invalid_event", "delivery_id_conflict")

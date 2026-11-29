@@ -11,6 +11,9 @@ import app.hermes.companion.data.remote.HostClientPool
 import app.hermes.companion.domain.*
 import app.hermes.companion.model.*
 import app.hermes.hands.client.HandsClient
+import app.hermes.hands.client.HandsCompat
+import app.hermes.hands.client.HandsControl
+import app.hermes.hands.client.HandsLinkCopy
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
@@ -25,6 +28,13 @@ data class DeviceNodeState(
     val externalHandsPrivacy: Boolean = false,
     val externalHandsScreenControl: Boolean = false,
     val externalHandsError: String? = null,
+    /** Honest control state: UNKNOWN when Hands cannot be read (not the same as OFF). */
+    val externalHandsControl: HandsControl = HandsControl.OFF,
+    /** When Hands last answered, epoch ms; null if it never has. */
+    val externalHandsLastStatusAtMs: Long? = null,
+    val externalHandsCompat: HandsCompat = HandsCompat.UNKNOWN,
+    /** Hands' event stream is live, so notification polling is only a safety net. */
+    val externalHandsEventsLive: Boolean = false,
     val pairingPhase: PairingPhase = PairingPhase.IDLE,
     val pairingCode: String = "",
     val deviceId: String? = null,
@@ -105,6 +115,26 @@ class DeviceNodeCoordinator(
             )
         }
     }
+    private val eventBridge: HandsEventBridge = HandsEventBridge(app.handsEvents, scope,
+        onNotification = { notifications.nudge() },
+        onHealthChange = { notifications.nudge(); _state.update { it.copy(externalHandsEventsLive = eventBridge.live.value) } })
+    init {
+        // While Hands' event stream is live new notifications arrive as nudges; the poll is a safety net.
+        notifications.pollIntervalMs = { if (eventBridge.live.value) EVENTS_LIVE_POLL_MS else HandsNotificationRelay.POLL_MS }
+    }
+
+    /** The stream is wanted only while Hands is connected and notification forwarding is on. */
+    private fun syncEventBridge() {
+        val hands = handsClient.state.value
+        val key = (hands.details.appVersion ?: "") + "/" + (hands.details.protocolVersion ?: 0)
+        eventBridge.sync(wanted = hands.configured && sticky.notifStreamEnabled &&
+            hands.compat != HandsCompat.UPDATE_HANDS && hands.compat != HandsCompat.UPDATE_COMPANION, handsKey = key)
+    }
+
+    private val capabilitySync = LaneCapabilitySync(scope, CAPABILITY_SETTLE_MS,
+        latestReport = { handsClient.state.value.capabilities }, hasOpenLane = { _state.value.openLanes.isNotEmpty() },
+        reregister = ::refreshLaneRegistrations)
+
     init {
         scope.launch {
             handsClient.state.collect { hands ->
@@ -112,15 +142,22 @@ class DeviceNodeCoordinator(
                 _state.update { it.copy(externalHands = hands.configured, externalHandsReachable = hands.reachable,
                     externalHandsArmed = hands.armed, externalHandsBackend = hands.backend,
                     externalHandsTarget = hands.target, externalHandsA11y = hands.a11yBound,
-                    externalHandsPrivacy = hands.privacyActive, externalHandsError = hands.error,
+                    externalHandsPrivacy = hands.privacyActive,
+                    // Plain words only: the raw code stays in HandsClientState.error for logs and the host.
+                    externalHandsError = HandsLinkCopy.updateNeeded(hands.compat) ?: hands.problem,
+                    externalHandsControl = hands.control, externalHandsLastStatusAtMs = hands.lastStatusAtMs,
+                    externalHandsCompat = hands.compat,
                     externalHandsScreenControl = hands.screenControlAvailable,
                     a11yBound = hands.a11yBound, arm = if (hands.armed) DeviceArm.ARMED else DeviceArm.DISARMED,
                     protectedCustom = hands.protectedPackages.sorted()) }
                 if (old.externalHandsArmed != hands.armed || old.externalHandsPrivacy != hands.privacyActive ||
                     old.externalHandsReachable != hands.reachable || old.a11yBound != hands.a11yBound ||
                     old.externalHandsScreenControl != hands.screenControlAvailable ||
+                    old.externalHandsControl != hands.control ||
                     old.protectedCustom.toSet() != hands.protectedPackages) publishPrivacyStatus()
                 if (old.externalHands != hands.configured) refreshLaneRegistrations()
+                else capabilitySync.onReport(hands.capabilities)
+                syncEventBridge()
             }
         }
         notifications.start()
@@ -130,15 +167,15 @@ class DeviceNodeCoordinator(
 
     suspend fun connectExternalHands(token: String, endpoint: String) {
         runCatching { handsClient.connect(token, endpoint) }.onFailure {
-            _errors.tryEmit("Open Hands and approve Companion again.")
+            _errors.tryEmit(HandsLinkCopy.CONNECT_FAILED)
         }.onSuccess { connected ->
-            if (!connected) _errors.tryEmit("Stop the active controller in Hands before reconnecting.")
-            else refreshLaneRegistrations()
+            if (!connected) _errors.tryEmit(HandsLinkCopy.CONNECT_BLOCKED_BY_ACTIVE_CONTROL)
+            else { eventBridge.reset(); refreshLaneRegistrations() }
         }
     }
     fun disconnectExternalHands() { scope.launch {
-        if (!handsClient.stopAll() || !handsClient.disconnect()) _errors.tryEmit("Open Hands and stop control before disconnecting.")
-        else { notifications.invalidateRoute(); transcripts.invalidateRoute(); refreshLaneRegistrations() }
+        if (!handsClient.stopAll() || !handsClient.disconnect()) _errors.tryEmit(HandsLinkCopy.DISCONNECT_BLOCKED)
+        else { eventBridge.reset(); notifications.invalidateRoute(); transcripts.invalidateRoute(); refreshLaneRegistrations() }
     } }
     fun refreshExternalHands() { if (handsClient.state.value.configured) scope.launch { handsClient.refresh() } }
 
@@ -146,7 +183,7 @@ class DeviceNodeCoordinator(
         _errors.tryEmit("Open Hands to allow a session. The agent then acquires its own holder.")
     }
     fun disarm() { scope.launch {
-        if (handsClient.state.value.configured && !handsClient.stopAll()) _errors.tryEmit("Open Hands to stop control.")
+        if (handsClient.state.value.configured && !handsClient.stopAll()) _errors.tryEmit(HandsLinkCopy.STOP_BLOCKED)
     } }
     fun recoverAccessibility() = refreshExternalHands()
     fun refreshAccessibilityState() = refreshExternalHands()
@@ -166,7 +203,7 @@ class DeviceNodeCoordinator(
         .put("privacy_active", handsClient.state.value.privacyActive)
     private fun openHands() {
         runCatching { app.startActivity(Intent().setClassName("app.hermes.hands", "app.hermes.hands.MainActivity")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { _errors.tryEmit("Install and open Hands.") }
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { _errors.tryEmit(HandsLinkCopy.NOT_INSTALLED) }
     }
     private fun syncHands(armed: Boolean) = Unit
     fun publishPrivacyStatus() {
@@ -179,9 +216,19 @@ class DeviceNodeCoordinator(
             .put("screen_control_available", h.screenControlAvailable)
             .put("privacy_active", h.privacyActive).put("control_owner", "hands")
             .put("hands_reachable", h.reachable).put("protected_packages", org.json.JSONArray(h.protectedPackages.sorted()))
+            // Additive. `armed` stays false for an unreadable Hands (gating); this says "unknown", not "off".
+            .put("control_state", h.control.name.lowercase())
+            .apply { h.statusAgeMs(System.currentTimeMillis())?.let { put("status_age_s", it / 1000) } }
             .toString().removePrefix("{").removeSuffix("}").let { "," + it }
     }
     private fun laneCapabilities(): List<String> = handsClient.state.value.capabilities.toList()
+
+    /** Registering before Hands has answered would advertise no tools, so give its first answer a moment. */
+    private suspend fun awaitFirstHandsStatus() {
+        val hands = handsClient.state.value
+        if (!hands.configured || hands.lastStatusAtMs != null) return
+        withTimeoutOrNull(FIRST_STATUS_WAIT_MS) { handsClient.refresh() }
+    }
     private fun releaseLaneHolders(key: String) {
         val ids = synchronized(owners) { owners.remove(key)?.toList().orEmpty() }
         ids.forEach { id -> scope.launch { handsClient.releaseController(id) } }
@@ -553,6 +600,9 @@ class DeviceNodeCoordinator(
                     ).orEmpty().ifBlank {
                         Build.MODEL.orEmpty().ifBlank { "Android" }
                     }
+                    awaitFirstHandsStatus()
+                    val caps = laneCapabilities()
+                    capabilitySync.registered(caps)
                     client(laneOrigin).openDeviceLane(
                         laneOrigin,
                         cred,
@@ -561,7 +611,7 @@ class DeviceNodeCoordinator(
                         manufacturer = Build.MANUFACTURER.orEmpty(),
                         osVersion = "Android ${Build.VERSION.RELEASE}",
                         protectedPackages = _state.value.protectedCustom.toSet(),
-                        capabilities = laneCapabilities(),
+                        capabilities = caps,
                         // Room wake (A22.5): the relay pings this topic when a room needs the operator.
                         wakeTopic = sticky.ntfyTopicFor(laneOrigin).orEmpty(),
                     )
@@ -598,7 +648,7 @@ class DeviceNodeCoordinator(
                                     pairingCode = "",
                                 )
                             }
-                            _errors.tryEmit("host rejected device (unauthorized) · please tap PAIR")
+                            _errors.tryEmit(HandsLinkCopy.HOST_REJECTED_DEVICE)
                         }
                         client(laneOrigin).closeDeviceLane()
                         return@launch
@@ -641,6 +691,10 @@ class DeviceNodeCoordinator(
             return DeviceLanePolicy.fail(command.commandId, "unauthorized")
         if (!handsClient.state.value.configured)
             return DeviceLanePolicy.fail(command.commandId, "hands_required", "Connect Hands in the Companion Device tab.")
+        // A definite mismatch is stated plainly instead of letting commands fail in confusing ways.
+        HandsLinkCopy.updateNeeded(handsClient.state.value.compat)?.let {
+            return DeviceLanePolicy.fail(command.commandId, "hands_version_mismatch", it)
+        }
         val profile = command.profile.ifBlank { cred.profileId }
         val args = runCatching { JSONObject(command.argumentsJson) }.getOrElse {
             return DeviceLanePolicy.fail(command.commandId, "bad_args")
@@ -708,3 +762,10 @@ private fun DeviceNodeState.withCred(cred: DeviceCred?, origin: String?): Device
 
 /** Preserve proxy prefixes when identifying a paired device lane. */
 internal fun deviceLaneKey(origin: String): String = WakePolicy.topicOwnerKey(origin).orEmpty()
+
+/** With Hands' event stream live, notifications arrive as nudges; this slow poll only catches anything missed. */
+private const val EVENTS_LIVE_POLL_MS = 30_000L
+/** How long a changed Hands capability list must hold before the lane is registered again. */
+private const val CAPABILITY_SETTLE_MS = 2_000L
+/** How long opening the lane waits for Hands' first status, so the first registration lists its tools. */
+private const val FIRST_STATUS_WAIT_MS = 3_000L
