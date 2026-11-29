@@ -22,17 +22,17 @@ class CallerTrustTest {
     }
 
     @Test fun anAppThatOnlyCopiesTheLabelIsNeverVerified() {
-        assertEquals(Verdict.LOOKALIKE, CallerTrust.evaluate("com.evil.app", "Hermes Companion", sameSigner = false))
+        assertEquals(Verdict.UNVERIFIED_LOOKALIKE, CallerTrust.evaluate("com.evil.app", "Hermes Companion", sameSigner = false))
         // Even if it somehow shared the key, a different package is not the Companion app.
-        assertEquals(Verdict.LOOKALIKE, CallerTrust.evaluate("com.evil.app", "Hermes Companion", sameSigner = true))
-        assertEquals(Verdict.LOOKALIKE, CallerTrust.evaluate("com.evil.app", "HERMES companion", sameSigner = false))
+        assertEquals(Verdict.UNVERIFIED_LOOKALIKE, CallerTrust.evaluate("com.evil.app", "Hermes Companion", sameSigner = true))
+        assertEquals(Verdict.UNVERIFIED_LOOKALIKE, CallerTrust.evaluate("com.evil.app", "HERMES companion", sameSigner = false))
     }
 
-    @Test fun theRightPackageWithAnotherKeyIsUnverifiedButNotAnAlarm() {
-        // A debug-signed Companion beside a release-signed Hands (or the reverse) must not look like an impostor.
-        assertEquals(Verdict.DIFFERENT_KEY, CallerTrust.evaluate("app.hermes.companion", "Companion", sameSigner = false))
-        assertEquals(Verdict.DIFFERENT_KEY, CallerTrust.evaluate("app.hermes.companion.preview", "Hermes Companion", sameSigner = false))
-        assertNotEquals(Verdict.VERIFIED_COMPANION, CallerTrust.evaluate("app.hermes.companion", "Hermes Companion", sameSigner = false))
+    @Test fun theCompanionPackageWithAnotherKeyGetsTheSameWarningBecauseAnImpostorCanTakeThatPackageName() {
+        // With the real Companion absent, any app can be installed as app.hermes.companion under its own key.
+        for (pkg in listOf("app.hermes.companion", "app.hermes.companion.preview"))
+            for (label in listOf("Companion", "Hermes Companion"))
+                assertEquals("$pkg / $label", Verdict.UNVERIFIED_LOOKALIKE, CallerTrust.evaluate(pkg, label, sameSigner = false))
     }
 
     @Test fun otherAppsGetNoBadgeAndNoWarning() {

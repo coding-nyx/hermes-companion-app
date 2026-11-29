@@ -103,17 +103,14 @@ class HandsBehaviourTest {
         assertEquals(listOf("blocked:old"), removed); assertTrue(allowed.isEmpty())
     }
 
-    @Test fun theApprovalScreenNeverCallsADifferentKeyVerifiedAndOnlyWarnsAboutLookAlikes() {
+    @Test fun theApprovalScreenOnlyEverSaysVerifiedForTheProvenCompanionAndWarnsOtherwise() {
         var verdict by mutableStateOf(CallerTrust.Verdict.VERIFIED_COMPANION)
         rule.setContent { CompanionTheme { CallerTrustLine(verdict) } }
         rule.onNodeWithText("Verified: this is the Hermes Companion app.").assertIsDisplayed()
-        verdict = CallerTrust.Verdict.DIFFERENT_KEY
-        rule.onNodeWithText("Verified", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("Unverified: signed with a different key than Hands. That is expected if one of the apps is a test build.").assertIsDisplayed()
-        rule.onNodeWithText("Not verified", substring = true).assertDoesNotExist()
-        verdict = CallerTrust.Verdict.LOOKALIKE
+        verdict = CallerTrust.Verdict.UNVERIFIED_LOOKALIKE
         rule.onNodeWithText("Verified: this is", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("Not verified. This app uses the Hermes name but is not the Hermes Companion app. Allow it only if you trust it.").assertIsDisplayed()
+        rule.onNodeWithText("test build", substring = true).assertDoesNotExist() // no reassurance for a different key
+        rule.onNodeWithText("Not verified. This app uses the Hermes name but could not be confirmed as the Hermes Companion app. Allow it only if you trust it.").assertIsDisplayed()
         verdict = CallerTrust.Verdict.OTHER
         rule.onNodeWithText("verified", substring = true, ignoreCase = true).assertDoesNotExist()
     }

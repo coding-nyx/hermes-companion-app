@@ -65,9 +65,10 @@ discards the new one, and if the old one cannot be removed the new one is withdr
 over the network has no calling package, so each approval there adds a client (at most 32 in all;
 remove one before adding another). The approval screen shows the app's label and package. It adds a
 "Verified" line only when the package is the Hermes Companion app and is signed with the same key as
-Hands. The Companion package signed with a different key (a test build next to a release build, say) reads
-"Unverified: signed with a different key than Hands" in neutral text; any other app that uses the Hermes name gets a
-red "Not verified" warning. Apps without the name get no line.
+Hands. An app that uses the Hermes name, or the Companion's package name, without the same signing key gets a red
+"Not verified" warning. That includes a genuine Companion signed with another key (a test build beside a release
+build): Hands cannot tell it from an impostor, because with the real Companion absent any app can be installed under
+that package name, and it does not know a debug signature of the real one. Apps without the name get no line.
 
 There is no discovery endpoint that silently trusts a certificate. Obtain the
 fingerprint from the phone through a trusted channel. Network access is off after

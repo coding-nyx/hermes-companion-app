@@ -19,9 +19,9 @@ the returned credential encrypted with Android Keystore. Hands issues one client
 calling package, so connecting again replaces the earlier credential, and Companion's
 Disconnect asks Hands to delete its own credential (`device.client.revoke_self`) after
 confirming control is off, so no valid token is left behind. The approval screen marks
-the real Companion as verified (package plus the same signing key as Hands), calls the Companion
-package signed with another key "unverified" without alarm, and warns on a different app that only
-borrows the name. Companion is exclusively
+the real Companion as verified (package plus the same signing key as Hands) and warns on any app
+that uses the Hermes name or the Companion's package without that key, including a test build signed
+differently. Companion is exclusively
 a client: every phone command uses Hands, and unavailable/unsupported actions
 never execute in the old Companion process. Android grants do not migrate between
 application packages. Existing users must approve Hands and its permissions;

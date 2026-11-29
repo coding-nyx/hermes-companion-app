@@ -77,10 +77,11 @@ Companion cannot fix these; they are in the Hands app and its HTTP server. Statu
 9. **Protocol fields.** Done. `/v1/status` reports `protocol_version` (1), `min_companion` (1, so no Companion is turned
    away yet) and `app_version`.
 10. **Signature-verified caller badge.** Done, small version. The approval screen checks the calling package and that it
-    is signed with the same key as Hands; the real Companion gets a "Verified" line. The Companion package signed with a
-    different key reads "Unverified: signed with a different key than Hands" (neutral), and a different package that
-    uses the Hermes name gets a red warning. It does not pin a fixed certificate; pinning the release certificate hash
-    would be the stronger form and needs the release key's fingerprint.
+    is signed with the same key as Hands; the real Companion gets a "Verified" line. Anything else that uses the Hermes
+    name or the Companion's package gets the red warning, including a genuine Companion signed with another key (a debug
+    build beside a release build): that case cannot be told from an impostor without a known debug signature, so it is
+    deliberately not softened. It does not pin a fixed certificate; pinning the release certificate hash would be the
+    stronger form and needs the release key's fingerprint.
 
 ## HL4 — transcripts
 

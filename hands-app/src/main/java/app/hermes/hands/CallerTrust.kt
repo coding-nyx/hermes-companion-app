@@ -11,10 +11,13 @@ internal object CallerTrust {
     enum class Verdict {
         /** The Companion package, signed with the same key as Hands. */
         VERIFIED_COMPANION,
-        /** The Companion package, signed with another key (for example a test build next to a release build). Never "verified". */
-        DIFFERENT_KEY,
-        /** A different package that uses the Hermes name: possibly an impostor. */
-        LOOKALIKE,
+        /**
+         * Uses the Hermes name (or the Companion package) without the proof. This is the same warning whether it is an
+         * impostor or a genuine Companion signed with another key (a test build beside a release build): Hands cannot
+         * tell the two apart, because an impostor can be installed under the Companion's own package name when the real
+         * one is absent. Hands does not know a debug signature of the real Companion, so it does not special-case one.
+         */
+        UNVERIFIED_LOOKALIKE,
         OTHER,
     }
 
@@ -22,10 +25,7 @@ internal object CallerTrust {
 
     fun evaluate(callerPackage: String, label: String, sameSigner: Boolean): Verdict = when {
         callerPackage in COMPANION_PACKAGES && sameSigner -> Verdict.VERIFIED_COMPANION
-        // The right package name with another signing key is most often a debug build beside a release build: say it is
-        // unverified without sounding an alarm. A different package that borrows the name gets the warning.
-        callerPackage in COMPANION_PACKAGES -> Verdict.DIFFERENT_KEY
-        label.contains("hermes", ignoreCase = true) -> Verdict.LOOKALIKE
+        callerPackage in COMPANION_PACKAGES || label.contains("hermes", ignoreCase = true) -> Verdict.UNVERIFIED_LOOKALIKE
         else -> Verdict.OTHER
     }
 

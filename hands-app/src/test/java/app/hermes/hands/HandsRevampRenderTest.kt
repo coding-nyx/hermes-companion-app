@@ -149,16 +149,16 @@ class HandsRevampRenderTest {
     }
     @Test fun callerTrustLinesLight() {
         rule.setContent { CompanionTheme { androidx.compose.foundation.layout.Column(Modifier.padding(20.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
-            CallerTrustLine(CallerTrust.Verdict.VERIFIED_COMPANION); CallerTrustLine(CallerTrust.Verdict.DIFFERENT_KEY); CallerTrustLine(CallerTrust.Verdict.LOOKALIKE)
+            CallerTrustLine(CallerTrust.Verdict.VERIFIED_COMPANION); CallerTrustLine(CallerTrust.Verdict.UNVERIFIED_LOOKALIKE)
         } } }
-        rule.onNodeWithText("Unverified", substring = true).assertIsDisplayed(); capture("caller-trust-light")
+        rule.onNodeWithText("Not verified", substring = true).assertIsDisplayed(); capture("caller-trust-light")
     }
     @Test @Config(qualifiers = "w320dp-h720dp-night-xhdpi") fun callerTrustLinesLarge20Dark() {
         RuntimeEnvironment.setFontScale(2f)
         rule.setContent { CompanionTheme { androidx.compose.foundation.layout.Column(Modifier.background(app.hermes.companion.design.CompanionColor.Void).padding(20.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
-            CallerTrustLine(CallerTrust.Verdict.DIFFERENT_KEY); CallerTrustLine(CallerTrust.Verdict.LOOKALIKE)
+            CallerTrustLine(CallerTrust.Verdict.UNVERIFIED_LOOKALIKE)
         } } }
-        rule.onNodeWithText("Unverified", substring = true).assertIsDisplayed(); capture("caller-trust-large20-dark")
+        rule.onNodeWithText("Not verified", substring = true).assertIsDisplayed(); capture("caller-trust-large20-dark")
     }
     @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi") fun alertsBlockedDestinationDark() {
         show(ready, 3, webhooks = listOf(WebhookDestination("blocked:old", false, 1, blocked = true, label = "http://example.com"),

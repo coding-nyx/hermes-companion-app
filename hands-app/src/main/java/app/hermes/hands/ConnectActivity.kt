@@ -116,10 +116,8 @@ class ConnectActivity : ComponentActivity() {
 internal fun CallerTrustLine(trust: CallerTrust.Verdict) {
     when (trust) {
         CallerTrust.Verdict.VERIFIED_COMPANION -> Text("Verified: this is the Hermes Companion app.", style = CompanionType.Body)
-        CallerTrust.Verdict.DIFFERENT_KEY -> Text("Unverified: signed with a different key than Hands. That is expected if one of the apps is a test build.",
-            style = CompanionType.Body)
-        CallerTrust.Verdict.LOOKALIKE -> Text(
-            "Not verified. This app uses the Hermes name but is not the Hermes Companion app. Allow it only if you trust it.",
+        CallerTrust.Verdict.UNVERIFIED_LOOKALIKE -> Text(
+            "Not verified. This app uses the Hermes name but could not be confirmed as the Hermes Companion app. Allow it only if you trust it.",
             style = CompanionType.Body.copy(color = CompanionColor.Danger))
         CallerTrust.Verdict.OTHER -> Unit
     }
