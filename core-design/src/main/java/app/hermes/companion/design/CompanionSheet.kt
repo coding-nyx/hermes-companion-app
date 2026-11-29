@@ -23,9 +23,8 @@ import androidx.compose.ui.unit.Dp
 /**
  * The one bottom sheet every Companion and Hands surface uses. Material's sheet grows to the very top of an edge-to-edge window,
  * so a tall sheet (large text, long lists) put its title and close button under the status bar and the camera cutout. This
- * keeps the sheet's content at most as tall as the window minus the top inset; the content scrolls inside that. Material's sheet also
- * ignores the keyboard, so a sheet with a field slid under it; the content is lifted by the keyboard here (once: nested
- * imePadding calls see the inset already consumed).
+ * keeps the sheet's content at most as tall as the window minus the top inset; the content scrolls inside that. Material already
+ * lifts the sheet above the keyboard (checked with a probe on 1.3.1); `imePadding` here is a harmless guard for future versions.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
