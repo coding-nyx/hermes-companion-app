@@ -1,5 +1,11 @@
 package app.hermes.companion.voice
 
+import android.media.AudioDeviceInfo
+import app.hermes.companion.voice.route.RouteState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 interface SpeechInput {
     /** An app-owned capture loop may resume after a noise-only transcription. */
     val resumesCaptureAfterProcessing: Boolean get() = false
@@ -41,5 +47,17 @@ data class SpeechCallbacks(
 interface VoiceAudioSessionControl {
     fun acquire(onLost: () -> Unit): Boolean
     fun release()
-    fun useSpeaker(enabled: Boolean): Boolean
+    /** Where call audio can go and where it goes now. Empty until [acquire] succeeds. */
+    val routes: StateFlow<RouteState> get() = NoRoutes
+    /** Use a connected headset, otherwise the loudspeaker, and forget any manual pick. False when not acquired. */
+    fun autoRoute(): Boolean = true
+    /** The caller picked [id] from [routes] for the rest of this call. False when it isn't available. */
+    fun selectRoute(id: Int): Boolean = true
+    fun clearRouteNotice() = Unit
+    /** Re-read devices, e.g. after the Bluetooth permission was granted. */
+    fun refreshRoutes() = Unit
+    /** The microphone that belongs to the active route, for `AudioRecord.setPreferredDevice`; null = platform default. */
+    fun preferredInput(): AudioDeviceInfo? = null
 }
+
+private val NoRoutes: StateFlow<RouteState> = MutableStateFlow(RouteState()).asStateFlow()
