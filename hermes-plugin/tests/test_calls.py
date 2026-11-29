@@ -10,6 +10,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -813,6 +814,52 @@ class RelayCallsPushTests(RelayCallsBase):
         self.assertEqual(self.call("POST", "/companion/calls/push", {"kind": "fcm"}, device="a")[0], 400)
         for ok in ("https://ntfy.example.net/upX", "http://100.64.0.7:8080/upX", "http://nas.tailnet.ts.net/upX?x=1"):
             self.assertEqual(self.register(ok)[0], 200, ok)
+
+    def test_numeric_and_dotted_forms_of_loopback_are_refused(self):
+        for bad in ("http://127.1/x", "http://2130706433/x", "http://0/x", "http://0x7f.0.0.1/x", "http://0177.0.0.1/x", "http://localhost./x",
+                    "http://LOCALHOST/x", "http://a.localhost/x", "http://[::ffff:127.0.0.1]/x", "http://[::]/x", "http://[fe80::1]/x",
+                    "http://169.254.1.1/x", "http://224.0.0.1/x", "http://100.64.0.1.1/x", "http://1.2.3/x", "http://016.1.1.1/x",
+                    "http://127.0.0.1./x", "http://0.0.0.0/x", "http://[::1]:8080/x"):
+            status, out = self.call("POST", "/companion/calls/push", {"kind": "unifiedpush", "endpoint": bad}, device="a")
+            self.assertEqual((status, out["error"]), (400, "invalid_args"), bad)
+        for ok in ("http://100.64.0.7:8080/x", "https://ntfy.example.net/x", "http://192.168.1.20/x", "http://[fd7a:115c:a1e0::1]/x"):
+            self.assertEqual(self.register(ok)[0], 200, ok)
+
+    def test_the_address_is_checked_again_when_connecting(self):
+        import calls as calls_module
+        with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 80))]):
+            with self.assertRaisesRegex(OSError, "blocked address"):
+                calls_module.default_push_post("http://innocent.example.net/up", b"{}")
+        with patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 80)), (2, 1, 6, "", ("169.254.169.254", 80))]):
+            with self.assertRaisesRegex(OSError, "blocked address"):  # one blocked answer is enough: a rebinding host cannot slip a bad address in
+                calls_module.default_push_post("http://innocent.example.net/up", b"{}")
+
+    def test_redirects_are_never_followed(self):
+        import calls as calls_module
+        import socket as socket_module
+        seen = []
+
+        class Redirect(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                seen.append(self.path)
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:9/elsewhere")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        with patch.object(calls_module, "_connect_checked", lambda host, port_, timeout: socket_module.create_connection(("127.0.0.1", port), timeout)):
+            status = calls_module.default_push_post(f"http://push.example.net:{port}/up1", b"{}")
+        self.assertEqual(status, 302)
+        self.assertEqual(seen, ["/up1"])
 
     def test_an_allowlist_restricts_push_hosts(self):
         with patch.dict(os.environ, {"HERMES_COMPANION_PUSH_HOSTS": "ntfy.example.net, nas.lan"}):

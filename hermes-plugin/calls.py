@@ -697,10 +697,19 @@ def push_body(inv: dict) -> bytes:
     return json.dumps({"type": "call.invite", "id": inv["id"]}, separators=(",", ":")).encode()
 
 
+def _address_blocked(ip: Any) -> bool:
+    """Loopback, link-local (cloud metadata), unspecified and multicast addresses, including IPv4-mapped IPv6 forms of them."""
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    return bool(ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved)
+
+
 def validate_push_endpoint(raw: Any) -> str:
     """A UnifiedPush endpoint the phone registered. Plain http(s) to a host the owner could run (a Tailscale or LAN ntfy);
-    never credentials in the URL, never loopback or link-local (cloud metadata) addresses, and, when
-    HERMES_COMPANION_PUSH_HOSTS lists hosts, only those. Raises CallError(invalid_args) otherwise."""
+    never credentials in the URL, never loopback or link-local (cloud metadata) addresses in any spelling, and, when
+    HERMES_COMPANION_PUSH_HOSTS lists hosts, only those. Raises CallError(invalid_args) otherwise. The address is checked
+    again when the host actually connects (`default_push_post`)."""
     import ipaddress
     from urllib.parse import urlparse
 
@@ -709,12 +718,15 @@ def validate_push_endpoint(raw: Any) -> str:
     url = urlparse(raw.strip())
     if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
         raise CallError("invalid_args", "endpoint must be an http(s) URL without credentials")
-    host = url.hostname.lower()
+    host = url.hostname.lower().rstrip(".")
+    if not host:
+        raise CallError("invalid_args", "endpoint host is not allowed")
     try:
-        ip = ipaddress.ip_address(host)
-        blocked = ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+        ip = ipaddress.ip_address(host)  # canonical dotted-quad or IPv6 literal only
+        blocked = _address_blocked(ip)
     except ValueError:
-        blocked = host in ("localhost", "localhost.localdomain") or host.endswith(".localhost")
+        # Not a canonical address. Numeric-looking names (127.1, 2130706433, 0x7f.1, 0177.0.0.1, 1.2.3) are other spellings of one: refuse.
+        blocked = bool(re.fullmatch(r"[0-9a-fx.]+", host)) or host == "localhost" or host.endswith(".localhost")
     if blocked:
         raise CallError("invalid_args", "endpoint host is not allowed")
     allowed = [h.strip().lower() for h in (os.environ.get("HERMES_COMPANION_PUSH_HOSTS") or "").split(",") if h.strip()]
@@ -723,15 +735,57 @@ def validate_push_endpoint(raw: Any) -> str:
     return url.geturl()
 
 
-def default_push_post(endpoint: str, body: bytes) -> int:
-    """POST an invitation id to a UnifiedPush endpoint with urgent priority. Returns the HTTP status, or raises OSError."""
-    import urllib.request
+def _connect_checked(host: str, port: int, timeout: float):
+    """Resolve [host], refuse if ANY answer is a blocked address (a rebinding name can't slip one in), and connect to a checked address."""
+    import ipaddress
+    import socket
 
-    req = urllib.request.Request(endpoint, data=body, method="POST",
-                                 headers={"Content-Type": "application/json", "Priority": "5", "Cache-Control": "no-store"})
-    with urllib.request.urlopen(req, timeout=PUSH_TIMEOUT_S) as resp:
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not infos:
+        raise OSError("push host did not resolve")
+    for _family, _type, _proto, _canon, sockaddr in infos:
+        if _address_blocked(ipaddress.ip_address(sockaddr[0].split("%")[0])):
+            raise OSError("push host resolves to a blocked address")
+    last: OSError | None = None
+    for family, type_, proto, _canon, sockaddr in infos:
+        sock = socket.socket(family, type_, proto)
+        sock.settimeout(timeout)
+        try:
+            sock.connect(sockaddr)
+            return sock
+        except OSError as exc:
+            sock.close()
+            last = exc
+    raise last or OSError("push host unreachable")
+
+
+def default_push_post(endpoint: str, body: bytes) -> int:
+    """POST an invitation id to a UnifiedPush endpoint with urgent priority. Returns the HTTP status (a redirect is returned,
+    never followed), or raises OSError. The destination address is checked when connecting, not only when registered."""
+    import http.client
+    import ssl
+    from urllib.parse import urlparse
+
+    url = urlparse(endpoint)
+    host = url.hostname or ""
+    port = url.port or (443 if url.scheme == "https" else 80)
+    sock = _connect_checked(host, port, PUSH_TIMEOUT_S)
+    try:
+        if url.scheme == "https":
+            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+        conn = http.client.HTTPConnection(host, port, timeout=PUSH_TIMEOUT_S)
+        conn.sock = sock
+        target = (url.path or "/") + (f"?{url.query}" if url.query else "")
+        conn.request("POST", target, body=body, headers={"Content-Type": "application/json", "Priority": "5",
+                                                         "Cache-Control": "no-store", "Content-Length": str(len(body))})
+        resp = conn.getresponse()
         resp.read(256)
         return resp.status
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
 
 
 def lane_invite_frame(inv: dict) -> dict:
