@@ -87,8 +87,11 @@ session**. The client then calls `device.arm` with optional
 `duration_seconds` (30–7200, default 3600). A different `backend` or `target` cannot
 override local selection. Each ARM creates a distinct `lease_id`; local approval
 caps all holders at one hour. Attach the exact holder at the envelope level.
-Renew only an existing, unexpired holder with `device.arm.renew`. There is no
-automatic rearm after expiry or Stop.
+Renew only an existing, unexpired holder with `device.arm.renew`. Expiry and Stop end a holder's control. Whether the same credential can start the next session without a
+fresh tap depends on the Hands setting `allow_unattended_rearm`, reported in `/v1/status`: **it defaults to
+on**, so by default a client with an approved credential can call `device.arm` again on its own (each holder
+still lasts at most one hour). With it off, the operator must tap **Allow session** each time and
+`device.arm` otherwise fails with `local_consent_required`.
 
 | Action | Arguments |
 | --- | --- |
@@ -207,7 +210,7 @@ The enabled recipient may call these while disarmed; pairing/privacy pauses them
 Poll returns `events`, `cursor`, `next_cursor`, `has_more`, `consent_version`.
 Events include `delivery_id`, `cursor`, `consent_version`, `captured_at_ms`,
 `ts_ms` and `notification:{key,package,title,text,category,ongoing,clearable,
-passive:true,delivery_id,content_mode,...}`. The bounded ring holds 256 events.
+passive:true,delivery_id,content_mode,...}`. The bounded ring holds 250 events.
 Poll from cursor0 for unacknowledged retries; UUID and payload stay stable until
 ACK/expiry. ACK only after your consumer accepts the delivery. It never dismisses
 or marks an Android notification read. Consent/recipient changes invalidate old
@@ -226,6 +229,47 @@ Companion optionally bridges its approved deliveries to its explicitly pinned
 Hermes gateway/profile with encrypted, durable-before-send retries and same-lane
 gateway ACK before Hands ACK. Independent HTTP/MCP clients implement their own
 consumer and need no Hermes profile or gateway.
+
+## Event stream
+
+`GET /v1/events` (optional `?types=a,b`) is a server-sent event stream over the same loopback
+listener and Bearer token as every other request. It answers `Content-Type: text/event-stream`,
+sends `event: ready` once the stream is open, a `: heartbeat` comment about every 20 seconds, and
+frames of the form `id: <seq>`, `event: <type>`, `data: <json>`. Events come from a ring of 250, and
+Hands does not replay events missed while a client was disconnected, so poll once after each (re)connect.
+
+Types: `notification`, `battery`, `network`, `screen`, `scheduler`, `webhook_test`, and `arm_state`.
+`arm_state` is accepted as a type but **not emitted by any current Hands**; clients must keep reading
+`/v1/status` to learn whether control is on.
+
+An older Hands without the route answers an ordinary JSON error, not a stream, and a refused token
+gets 401/403. A client treats the first as "poll instead" and the second as "stop and re-pair".
+
+Hermes Companion uses the stream only to learn sooner that a notification arrived: a `notification`
+event makes it run its normal, consented poll immediately. It reads event types only, drops the `data`
+payload unread, never logs or stores it, holds no wake lock, and connects only while notification
+forwarding is on. While the stream is live, the 2 s notification poll slows to a 30 s safety net; after
+a drop it returns to 2 s and reconnects with a 1 s, 2 s, 5 s, 10 s, 30 s backoff. It does not retry
+after a refusal or a missing route until the connection is re-approved, Hands reports a different tool list (a
+Hands update changes it even though no shipped Hands sends a version of its own), or a slow timer fires: first after 15
+minutes, then 30, then every 60. The backoff after a drop restarts only once a stream has stayed live for 30 seconds,
+so a server that drops right after `ready` is not reconnected every second.
+
+## Versions and compatibility
+
+`GET /v1/status` reports `protocol_version` (currently `1`). This Companion supports protocol versions
+**1 to 1**. A Hands reporting a higher version makes Companion say "Update Companion"; a lower one makes it
+say "Update Hands". In either case Companion stops forwarding phone-control commands (the host gets
+`hands_version_mismatch` with that sentence) instead of letting them fail in confusing ways.
+
+A Hands may also report `min_companion` (the lowest Companion version code it works with) and
+`app_version`. Companion honours them when present; no shipped Hands sends them yet, so today only
+`protocol_version` decides. A Hands that reports neither is never blocked.
+
+`/v1/status` also carries, and Companion reads, `always_on`, `allow_unattended_rearm`,
+`battery_unrestricted`, `expires_in_seconds` (lease time left), `effective_target`, `client` and the
+`permissions` map. Unknown fields are ignored. Companion re-registers its device lane with the host when
+the `capabilities` Hands reports change (for example after a Hands update).
 
 ## Observations and stopping
 

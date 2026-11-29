@@ -138,6 +138,11 @@ fun DeviceScreen(
     externalHandsA11y: Boolean = false,
     externalHandsPrivacy: Boolean = false,
     externalHandsError: String? = null,
+    /** Hands can't be read right now, so whether control is on is unknown (not the same as off). Implied when Hands is unreachable. */
+    externalHandsControlUnknown: Boolean = false,
+    /** What control was the last time Hands answered: true on, false off, null never seen. */
+    externalHandsLastKnownOn: Boolean? = null,
+    externalHandsLastSeenMinutes: Long? = null,
     onConnectHands: () -> Unit = {},
     onDisconnectHands: () -> Unit = {},
     onOpenHands: () -> Unit = {},
@@ -167,6 +172,7 @@ fun DeviceScreen(
     val routeReady = externalHands && !notifStreamOrigin.isNullOrBlank() && !notifStreamProfile.isNullOrBlank()
     val transcriptRouteReady = externalHands && !transcriptStreamOrigin.isNullOrBlank() && !transcriptStreamProfile.isNullOrBlank()
     val needsHandsApp = !externalHands && !handsInstalled
+    val handsUnknown = externalHandsControlUnknown || !externalHandsReachable
     Column(modifier.fillMaxSize().background(CompanionColor.Void).testTag("device.surface")
         .verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (phase == PairingPhase.PAIRED) {
@@ -194,6 +200,7 @@ fun DeviceScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 MaterialSymbol(when {
                     externalHandsArmed -> "warning"
+                    externalHands && handsUnknown -> "help"
                     externalHands && externalHandsReachable && !externalHandsPrivacy -> "check_circle"
                     else -> "help"
                 }, color = if (externalHandsArmed) CompanionColor.Warn else CompanionColor.Text)
@@ -201,13 +208,22 @@ fun DeviceScreen(
                 needsHandsApp -> "Hands isn't installed on this phone"
                 !externalHands -> "Connect Hands to let Hermes use this phone"
                 externalHandsPrivacy -> "Paused while you enter something private"
-                !externalHandsReachable -> "Can't reach Hands. Open it to reconnect."
+                // The cause and what to do sit in the strip below (from the link), so this says only what is known.
+                handsUnknown -> "Control status unknown"
                 externalHandsArmed -> "Control is on in Hands"
                 else -> "Connected · control is off"
             }, style = CompanionType.RowTitle, color = if (externalHandsArmed) CompanionColor.Warn else CompanionColor.Text,
                 modifier = Modifier.weight(1f).testTag("device.hands.status").semantics {
-                    stateDescription = if (externalHandsArmed) "Control on" else "Control off"
+                    stateDescription = when {
+                        externalHands && handsUnknown -> "Control status unknown"
+                        externalHandsArmed -> "Control on"
+                        else -> "Control off"
+                    }
                 })
+            }
+            if (externalHands && handsUnknown && !externalHandsPrivacy) {
+                Text(lastSeenText(externalHandsLastKnownOn, externalHandsLastSeenMinutes), style = CompanionType.Caption,
+                    modifier = Modifier.testTag("device.hands.lastseen"))
             }
             if (externalHands) handsMethodLabel(externalHandsBackend, externalHandsTarget)?.let { Text(it, style = CompanionType.Caption) }
             if (needsHandsApp) {
@@ -390,4 +406,16 @@ internal fun handsMethodLabel(backend: String, target: String): String? {
         else -> null
     }
     return listOfNotNull(method, screen).joinToString(" · ").ifBlank { null }
+}
+
+/** "Last seen with control on, 5 min ago." Says so plainly when Hands has never answered. */
+internal fun lastSeenText(controlOn: Boolean?, minutes: Long?): String {
+    if (controlOn == null || minutes == null) return "Hands hasn't answered yet."
+    val ago = when {
+        minutes < 1 -> "less than a minute ago"
+        minutes < 60 -> "$minutes min ago"
+        minutes < 48 * 60 -> "${minutes / 60} h ago"
+        else -> "${minutes / (24 * 60)} days ago"
+    }
+    return "Last seen with control ${if (controlOn) "on" else "off"}, $ago."
 }
