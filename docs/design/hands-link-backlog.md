@@ -64,7 +64,9 @@ Companion cannot fix these; they are in the Hands app and its HTTP server. Statu
    permission grant and review, install/uninstall), the data (`package:`, APK mime in any case, `content:`/`file:`
    `.apk`-style addresses), the selector of `intent:` links, and Android's resolution (the guarded packages are in the
    manifest `<queries>`; resolution cannot see owner-protected apps, only named ones). Installs check the package
-   name inside the APK, again in the Shizuku service for `url` and unreadable paths. **Not covered:** `device.shell.exec`
+   name inside the APK on a private copy (installer screen) or on the Shizuku service's own copy (including `url` and
+   paths Hands cannot read); the service fails closed without the deny list and Hands refuses a service that does not
+   report the guard. **Not covered:** `device.shell.exec`
    (any shell command as the shell user cannot be checked for what it touches; it needs Shizuku and an armed holder) and
    `device.settings.open` (a fixed list of ordinary pages; the access-related ones are answered by Hands, not Settings).
    This is a deliberate exception to "the built-in protected list is empty": that list is about what agents may observe
