@@ -126,6 +126,44 @@ or `{"text": ""}` (genuinely empty, read while a Hands activity was on
 screen). Agents wanting the text a user is looking at should read the focused
 node over the L1 lane instead.
 
+## Capability list (one source)
+
+The actions Companion registers are `DeviceLanePolicy.CAPABILITIES` (domain module), and only that list. It must
+cover the Hands tool catalog (`hands-mcp/tool_catalog.json`) and the plugin `ALLOWLIST` (`hermes-plugin/broker.py`);
+`DeviceCapabilityParityTest` fails the build when any of the three drift. Documented exceptions: the catalog's
+`device.notifications.ack|clear|list` are driven by Companion's own notification relay and are not allowlisted for
+the host, and Companion also registers `device.noop`, `device.arm.renew` and `device.notifications`, which have no
+catalog tool of their own. To add an action: add it to the Hands catalog, the plugin allowlist (with its gating
+metadata) and `CAPABILITIES`, and put it in `L0_NO_A11Y` if it does not drive the screen. At registration time Companion
+sends the intersection of this list and what Hands reports; it registers again when Hands' report changes.
+
+## Readiness fields: `control_state` and `status_age_s`
+
+Companion sends device status (`armed`, `a11y_bound`, `screen_control_available`, `privacy_active`,
+`control_owner`, `hands_reachable`, `protected_packages`) on the lane. Two additive fields describe how much that
+can be trusted:
+
+- `control_state`: `"on"`, `"off"` or `"unknown"`. `"unknown"` means Companion cannot currently read Hands
+  (stopped, restarting, Doze, credentials unreadable). It is not "off": a Hands that re-arms itself may be armed.
+- `status_age_s`: seconds since Hands last answered, when it ever has.
+
+While Companion and Hands disagree on protocol version, Companion refuses every command except those that only
+reduce control: `device.disarm`, `device.agent_screen.stop`, `device.accessibility.disable`, `device.voice.stop`,
+`device.webhooks.delete`, `device.scheduler.cancel`, `device.events.unsubscribe`, `device.notifications.stream.set`,
+keep-awake with `enabled:false`, recorder `stop`/`pause` and secure-entry `cancel`
+(`DeviceLanePolicy.reducesControl`). Notification forwarding holds too and says which app needs the update. Before
+refusing, Companion re-reads Hands' status (at most every 10 seconds), so an updated Hands clears the message. The host
+sees `hands_version_mismatch` with the plain sentence.
+
+When the device lane's tool list needs to change (Hands reported a different set), Companion registers again only
+when it holds no control holder; during an agent session it waits, so the session is never cut off for a
+registration.
+
+`armed` stays **false** whenever control is not known to be on, so existing gating is unchanged and fails closed.
+`control_state:"unknown"` with `hands_reachable:false` lets a host show the honest state. Hosts that do not know
+these fields ignore them. Wire error codes such as `hands_unavailable` are unchanged and are for hosts and logs;
+Companion never shows them to people.
+
 ## Frames
 
 Hermes → phone

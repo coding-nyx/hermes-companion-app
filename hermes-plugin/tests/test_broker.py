@@ -114,6 +114,11 @@ class BrokerTests(unittest.TestCase):
                 Broker(device=MockDevice(armed=False)).dispatch(action, {"key": "k"})
             self.assertEqual(ctx.exception.code, "disarmed", action)
 
+    def test_version_mismatch_hint_names_the_update(self):
+        hint = error_hint("hands_version_mismatch")
+        self.assertIn("update", hint)
+        self.assertIn("retry", hint)
+
     def test_notification_error_hints_point_at_the_recovery(self):
         self.assertIn("mobile_notifications", error_hint("unknown_notification"))
         self.assertIn("mobile_notification_reply", error_hint("no_such_action"))

@@ -33,9 +33,12 @@ class CompanionApp : Application() {
     val voiceJournal by lazy { app.hermes.companion.data.local.VoiceJournal.encrypted(this) }
     val nativeBotOperations by lazy { app.hermes.companion.data.local.NativeBotOperationStore.encrypted(this) }
     /** One DashboardClient per host (A8.5): token, cookies and sockets never cross hosts. */
+    private val handsStore by lazy { app.hermes.hands.client.EncryptedHandsConnectionStore(this) }
     val handsClient by lazy {
-        app.hermes.hands.client.HandsClient(app.hermes.hands.client.EncryptedHandsConnectionStore(this))
+        app.hermes.hands.client.HandsClient(handsStore, companionVersion = BuildConfig.VERSION_CODE)
     }
+    /** Hands' server-sent events. Collected only while notification forwarding needs them; see [HandsEventBridge]. */
+    val handsEvents by lazy { app.hermes.hands.client.HandsEventStream(handsStore) }
     val clients: HostClientPool = HostClientPool { DashboardClient() }
     fun clientFor(origin: String): DashboardClient = clients.forOrigin(origin)
     lateinit var sticky: StickyStore
