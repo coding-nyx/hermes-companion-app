@@ -282,6 +282,30 @@ class VoiceSessionControllerTest {
         }
     }
 
+    @Test fun aStopCommandSaidRightAfterAHeldFragmentIsStillTheCommandAndNotPartOfAMergedSentence() = runBlocking {
+        val model = FakeTranscriber("Tell me a story", "Um, so", "Stop talking.")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            f.voice.onAssistantDelta("Once upon a time there was a dragon. ")
+            f.mic.utterance(byteArrayOf(1)) // "Um, so": held, and barge-in stops the story
+            f.advance(300)
+            f.mic.utterance(byteArrayOf(1)) // "Stop talking."
+            f.advance(10_000)
+            assertEquals("the command is not sent to Hermes as a merged turn", listOf("Tell me a story"), f.chat.texts)
+            assertTrue("playback stopped", f.outputs.single().stops >= 1)
+        }
+    }
+
+    @Test fun aShortYesOrNoWithAHesitationIsSentAtOnce() = runBlocking {
+        val model = FakeTranscriber("Um, no")
+        virtualFixture(model).use { f ->
+            f.start()
+            f.mic.utterance(byteArrayOf(1))
+            assertEquals(listOf("Um, no"), f.chat.texts)
+        }
+    }
+
     @Test fun aFragmentThatNeverContinuesIsSentAfterTheHold() = runBlocking {
         Fixture(holdMs = 300).use { f ->
             f.start()

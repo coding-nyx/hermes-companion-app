@@ -253,7 +253,7 @@ internal class ContinuousUtteranceDetector(private val pacingMs: Int = 900) {
         val output = current ?: return CaptureFrame(started, level = level)
         // Speech always dips between words; four seconds without one is noise that arrived mid-utterance.
         val stationary = sinceDip >= 16000 * 4
-        if (quiet >= 16 * adaptiveQuietMs(pacingMs, voicedFrames * 20) || stationary || output.size >= MAX_UTTERANCE_BYTES) {
+        if (quiet >= 16 * adaptiveQuietMs(pacingMs, voicedFrames * 20, outputAudible && echoRisk) || stationary || output.size >= MAX_UTTERANCE_BYTES) {
             val endpointSilenceMs = quiet / 16
             val speech = voicedFrames >= MIN_VOICED_FRAMES
             val pcm = if (speech) output.toByteArray() else null
@@ -310,12 +310,14 @@ internal class ContinuousUtteranceDetector(private val pacingMs: Int = 900) {
 }
 
 /**
- * How long to wait after the last word before calling the utterance finished. The setting is the base; a fragment
- * under a second is likely a hesitation so it waits up to 300 ms longer, and a long run of speech usually ends
- * decisively so it waits up to 200 ms less. Never outside 600..1,400 ms, and never further than that from the setting.
+ * How long to wait after the last word before calling the utterance finished. The setting is the base; a hesitation of
+ * 0.6 to 1 s waits up to 300 ms longer, and a long run of speech usually ends decisively so it waits up to 200 ms less.
+ * Under 0.6 s ("stop", "yes", "no") and anything said over Hermes' voice keep the plain setting, so commands are never
+ * slowed. Never outside 600..1,400 ms, and never further than that from the setting.
  */
-internal fun adaptiveQuietMs(baseMs: Int, voicedMs: Int): Int {
+internal fun adaptiveQuietMs(baseMs: Int, voicedMs: Int, hermesAudible: Boolean = false): Int {
     val adjusted = when {
+        voicedMs < 600 || hermesAudible && voicedMs < 4_000 -> baseMs
         voicedMs < 1_000 -> baseMs + 300
         voicedMs > 4_000 -> baseMs - 200
         else -> baseMs

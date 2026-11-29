@@ -16,6 +16,18 @@ internal object TurnMerge {
         "about", "my", "your", "i", "i'm", "i'd", "i'll", "like", "well", "also", "plus", "from", "into", "than",
     )
 
+    /** Words that make a short utterance a command or an answer: it goes out at once, whatever it ends on. */
+    private val commandWords = setOf("stop", "yes", "no", "cancel", "pause", "yeah", "nope", "okay", "ok", "sure")
+
+    enum class Control { STOP_SPEAKING, CANCEL_TASK }
+
+    /** A spoken control phrase on its own, matched on the single utterance and never on a merged sentence. */
+    fun control(utterance: String): Control? = when (utterance.lowercase().trim().trimEnd('.', '!', '?')) {
+        "stop talking", "stop speaking" -> Control.STOP_SPEAKING
+        "cancel that task", "cancel the task", "cancel current task", "cancel this task" -> Control.CANCEL_TASK
+        else -> null
+    }
+
     /** True when the transcript looks cut off rather than finished. */
     fun looksIncomplete(transcript: String): Boolean {
         val text = transcript.trim()
@@ -24,6 +36,7 @@ internal object TurnMerge {
             text.endsWith("…") || text.endsWith("...")) return true
         val words = text.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return false
+        if (words.size <= 3 && words.any { it in commandWords }) return false
         if (words.last() in hesitations) return true
         // A closing full stop is the recogniser's own sign the thought ended; trailing connectives count only without one.
         if (!text.endsWith(".") && words.last() in continuers) return true

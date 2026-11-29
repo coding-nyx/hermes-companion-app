@@ -43,7 +43,7 @@ class ContinuousUtteranceDetectorTest {
             while (frames < 200) { frames++; if (detector.feed(ShortArray(320)).pcm != null) break }
             return frames
         }
-        val fragment = silenceFramesUntilEnd(speechFrames = 20) // 0.4 s of speech
+        val fragment = silenceFramesUntilEnd(speechFrames = 40) // 0.64 s of voiced speech
         val sentence = silenceFramesUntilEnd(speechFrames = 150) // 3 s
         val monologue = silenceFramesUntilEnd(speechFrames = 300) // 6 s
         // The last speech frame can itself be a dip, so allow one frame (20 ms) either way.
@@ -104,8 +104,8 @@ class ContinuousUtteranceDetectorTest {
         assertTrue(started)
         var discarded = false
         var pcm: ByteArray? = null
-        // A fragment this short waits the setting plus 300 ms (900 ms) before it ends.
-        repeat(50) { val f = detector.feed(noise(50)); if (f.discarded) discarded = true; f.pcm?.let { pcm = it } }
+        // Under 0.6 s of speech keeps the plain setting: 600 ms.
+        repeat(35) { val f = detector.feed(noise(50)); if (f.discarded) discarded = true; f.pcm?.let { pcm = it } }
         assertTrue(discarded)
         assertNull(pcm)
     }

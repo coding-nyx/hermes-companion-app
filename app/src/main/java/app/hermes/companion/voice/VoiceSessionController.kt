@@ -309,7 +309,12 @@ class VoiceSessionController(
                             else -> {
                                 // Barge-in commits only once real words arrive; a cough no longer drops the reply.
                                 if (waiting || audible) stopPlayback()
-                                holdOrSubmit(text, epoch)
+                                // A control phrase is matched on this utterance alone, never on a sentence it was merged into.
+                                when (TurnMerge.control(text)) {
+                                    TurnMerge.Control.STOP_SPEAKING -> { dropHeld(); stopPlayback() }
+                                    TurnMerge.Control.CANCEL_TASK -> { dropHeld(); stopPlayback(); chat.interrupt(); waiting = false }
+                                    null -> holdOrSubmit(text, epoch)
+                                }
                             }
                         }
                     } finally {
