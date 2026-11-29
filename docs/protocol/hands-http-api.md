@@ -87,8 +87,11 @@ session**. The client then calls `device.arm` with optional
 `duration_seconds` (30–7200, default 3600). A different `backend` or `target` cannot
 override local selection. Each ARM creates a distinct `lease_id`; local approval
 caps all holders at one hour. Attach the exact holder at the envelope level.
-Renew only an existing, unexpired holder with `device.arm.renew`. There is no
-automatic rearm after expiry or Stop.
+Renew only an existing, unexpired holder with `device.arm.renew`. Expiry and Stop end a holder's control. Whether the same credential can start the next session without a
+fresh tap depends on the Hands setting `allow_unattended_rearm`, reported in `/v1/status`: **it defaults to
+on**, so by default a client with an approved credential can call `device.arm` again on its own (each holder
+still lasts at most one hour). With it off, the operator must tap **Allow session** each time and
+`device.arm` otherwise fails with `local_consent_required`.
 
 | Action | Arguments |
 | --- | --- |
@@ -207,7 +210,7 @@ The enabled recipient may call these while disarmed; pairing/privacy pauses them
 Poll returns `events`, `cursor`, `next_cursor`, `has_more`, `consent_version`.
 Events include `delivery_id`, `cursor`, `consent_version`, `captured_at_ms`,
 `ts_ms` and `notification:{key,package,title,text,category,ongoing,clearable,
-passive:true,delivery_id,content_mode,...}`. The bounded ring holds 256 events.
+passive:true,delivery_id,content_mode,...}`. The bounded ring holds 250 events.
 Poll from cursor0 for unacknowledged retries; UUID and payload stay stable until
 ACK/expiry. ACK only after your consumer accepts the delivery. It never dismisses
 or marks an Android notification read. Consent/recipient changes invalidate old
@@ -232,7 +235,7 @@ consumer and need no Hermes profile or gateway.
 `GET /v1/events` (optional `?types=a,b`) is a server-sent event stream over the same loopback
 listener and Bearer token as every other request. It answers `Content-Type: text/event-stream`,
 sends `event: ready` once the stream is open, a `: heartbeat` comment about every 20 seconds, and
-frames of the form `id: <seq>`, `event: <type>`, `data: <json>`. Events come from a ring of 256, and
+frames of the form `id: <seq>`, `event: <type>`, `data: <json>`. Events come from a ring of 250, and
 Hands does not replay events missed while a client was disconnected, so poll once after each (re)connect.
 
 Types: `notification`, `battery`, `network`, `screen`, `scheduler`, `webhook_test`, and `arm_state`.
@@ -247,7 +250,10 @@ event makes it run its normal, consented poll immediately. It reads event types 
 payload unread, never logs or stores it, holds no wake lock, and connects only while notification
 forwarding is on. While the stream is live, the 2 s notification poll slows to a 30 s safety net; after
 a drop it returns to 2 s and reconnects with a 1 s, 2 s, 5 s, 10 s, 30 s backoff. It does not retry
-after a refusal or a missing route until the connection is re-approved or Hands reports a different version.
+after a refusal or a missing route until the connection is re-approved, Hands reports a different tool list (a
+Hands update changes it even though no shipped Hands sends a version of its own), or a slow timer fires: first after 15
+minutes, then 30, then every 60. The backoff after a drop restarts only once a stream has stayed live for 30 seconds,
+so a server that drops right after `ready` is not reconnected every second.
 
 ## Versions and compatibility
 

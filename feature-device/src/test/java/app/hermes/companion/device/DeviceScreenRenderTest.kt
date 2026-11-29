@@ -68,9 +68,38 @@ class DeviceScreenRenderTest {
         rule.onNodeWithTag("device.hands.status").assertTextContains("Connected · control is off")
         rule.onNodeWithTag("device.hands.launch").performScrollTo().performClick()
         rule.runOnIdle { reachable.value = false }
-        rule.onNodeWithTag("device.hands.status").assertTextContains("Can't reach Hands. Open it to reconnect.")
+        rule.onNodeWithTag("device.hands.status").assertTextContains("Control status unknown")
+        rule.onNodeWithTag("device.hands.lastseen").assertTextContains("Hands hasn't answered yet.")
         rule.onNodeWithTag("device.hands.connect").assertDoesNotExist()
         assertNoLocalControls(); assertEquals(1, opens); assertEquals(0, arms)
+    }
+
+    @Test fun anUnreadableHandsIsUnknownNotOffAndTheCauseIsShownOnce() {
+        val cause = "Companion can't reach Hands. Open Hands to start it."
+        rule.setContent { CompanionTheme {
+            DeviceScreen(PairingPhase.PAIRED, "", "phone", deviceProfileId = "coder", error = null,
+                externalHands = true, externalHandsReachable = false, externalHandsError = cause,
+                externalHandsControlUnknown = true, externalHandsLastKnownOn = true, externalHandsLastSeenMinutes = 5,
+                onPair = {}, onCancel = {}, onRevoke = {})
+        } }
+        val status = rule.onNodeWithTag("device.hands.status")
+        status.assertTextContains("Control status unknown")
+        status.assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(
+            androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Control status unknown"))
+        rule.onNodeWithTag("device.hands.lastseen").assertTextContains("Last seen with control on, 5 min ago.")
+        rule.onAllNodesWithText(cause, substring = true).assertCountEquals(1)
+        rule.onAllNodesWithText("Can't reach Hands", substring = true, ignoreCase = true).assertCountEquals(1)
+        rule.onNodeWithText("Control off", substring = true).assertDoesNotExist()
+        rule.onNodeWithTag("device.hands.disarm").assertDoesNotExist()
+        capture("device-hands-unknown-light")
+    }
+
+    @Test fun lastSeenReadsInPlainUnits() {
+        assertEquals("Hands hasn't answered yet.", lastSeenText(null, null))
+        assertEquals("Last seen with control off, less than a minute ago.", lastSeenText(false, 0))
+        assertEquals("Last seen with control on, 59 min ago.", lastSeenText(true, 59))
+        assertEquals("Last seen with control on, 3 h ago.", lastSeenText(true, 190))
+        assertEquals("Last seen with control off, 3 days ago.", lastSeenText(false, 3 * 24 * 60 + 5))
     }
 
     @Test fun actualHandsArmOffersStopAndPrivacyPauseRemainsVisible() {

@@ -147,6 +147,18 @@ can be trusted:
   (stopped, restarting, Doze, credentials unreadable). It is not "off": a Hands that re-arms itself may be armed.
 - `status_age_s`: seconds since Hands last answered, when it ever has.
 
+While Companion and Hands disagree on protocol version, Companion refuses every command except those that only
+reduce control: `device.disarm`, `device.agent_screen.stop`, `device.accessibility.disable`, `device.voice.stop`,
+`device.webhooks.delete`, `device.scheduler.cancel`, `device.events.unsubscribe`, `device.notifications.stream.set`,
+keep-awake with `enabled:false`, recorder `stop`/`pause` and secure-entry `cancel`
+(`DeviceLanePolicy.reducesControl`). Notification forwarding holds too and says which app needs the update. Before
+refusing, Companion re-reads Hands' status (at most every 10 seconds), so an updated Hands clears the message. The host
+sees `hands_version_mismatch` with the plain sentence.
+
+When the device lane's tool list needs to change (Hands reported a different set), Companion registers again only
+when it holds no control holder; during an agent session it waits, so the session is never cut off for a
+registration.
+
 `armed` stays **false** whenever control is not known to be on, so existing gating is unchanged and fails closed.
 `control_state:"unknown"` with `hands_reachable:false` lets a host show the honest state. Hosts that do not know
 these fields ignore them. Wire error codes such as `hands_unavailable` are unchanged and are for hosts and logs;

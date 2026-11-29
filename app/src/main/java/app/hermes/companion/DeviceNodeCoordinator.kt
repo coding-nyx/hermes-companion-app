@@ -30,6 +30,8 @@ data class DeviceNodeState(
     val externalHandsError: String? = null,
     /** Honest control state: UNKNOWN when Hands cannot be read (not the same as OFF). */
     val externalHandsControl: HandsControl = HandsControl.OFF,
+    /** ON or OFF as last read before Hands became unreadable; null if never read. */
+    val externalHandsLastKnownControl: HandsControl? = null,
     /** When Hands last answered, epoch ms; null if it never has. */
     val externalHandsLastStatusAtMs: Long? = null,
     val externalHandsCompat: HandsCompat = HandsCompat.UNKNOWN,
@@ -160,7 +162,7 @@ class DeviceNodeCoordinator(
                     externalHandsPrivacy = hands.privacyActive,
                     // Plain words only: the raw code stays in HandsClientState.error for logs and the host.
                     externalHandsError = HandsLinkCopy.updateNeeded(hands.compat) ?: hands.problem,
-                    externalHandsControl = hands.control, externalHandsLastStatusAtMs = hands.lastStatusAtMs,
+                    externalHandsControl = hands.control, externalHandsLastKnownControl = hands.lastKnownControl, externalHandsLastStatusAtMs = hands.lastStatusAtMs,
                     externalHandsCompat = hands.compat,
                     externalHandsScreenControl = hands.screenControlAvailable,
                     a11yBound = hands.a11yBound, arm = if (hands.armed) DeviceArm.ARMED else DeviceArm.DISARMED,

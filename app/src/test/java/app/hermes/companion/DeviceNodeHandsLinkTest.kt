@@ -96,6 +96,8 @@ class DeviceNodeHandsLinkTest {
         val s = node.state.value
         assertEquals(HandsControl.UNKNOWN, s.externalHandsControl)
         assertFalse(s.externalHandsArmed)
+        assertEquals(HandsControl.ON, s.externalHandsLastKnownControl)
+        assertTrue(s.externalHandsLastStatusAtMs != null)
         assertEquals("Companion can't reach Hands. Open Hands to start it.", s.externalHandsError)
         assertFalse(snakeCase.containsMatchIn(s.externalHandsError.orEmpty()))
     }

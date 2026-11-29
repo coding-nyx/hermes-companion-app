@@ -161,6 +161,10 @@ data class CompanionState(
     val externalHandsA11y: Boolean = false,
     val externalHandsPrivacy: Boolean = false,
     val externalHandsError: String? = null,
+    val externalHandsControlUnknown: Boolean = false,
+    /** Control the last time Hands answered: true on, false off, null never seen. */
+    val externalHandsLastKnownOn: Boolean? = null,
+    val externalHandsLastSeenAtMs: Long? = null,
     val a11yBound: Boolean = false,
     val a11yListed: Boolean? = null,
     val a11yOffRequested: Boolean = false,
@@ -387,6 +391,13 @@ internal fun CompanionState.mirror(node: DeviceNodeState): CompanionState = copy
     externalHandsA11y = node.externalHandsA11y,
     externalHandsPrivacy = node.externalHandsPrivacy,
     externalHandsError = node.externalHandsError,
+    externalHandsControlUnknown = node.externalHandsControl == app.hermes.hands.client.HandsControl.UNKNOWN,
+    externalHandsLastKnownOn = when (node.externalHandsLastKnownControl) {
+        app.hermes.hands.client.HandsControl.ON -> true
+        app.hermes.hands.client.HandsControl.OFF -> false
+        else -> null
+    },
+    externalHandsLastSeenAtMs = node.externalHandsLastStatusAtMs,
     a11yBound = node.a11yBound,
     a11yListed = node.a11yListed,
     a11yOffRequested = node.a11yOffRequested,
