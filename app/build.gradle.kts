@@ -112,6 +112,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
+    // The inset-safety harness is shared with hands-app, so both apps run the same checks.
+    sourceSets.getByName("testDebug").java.srcDir("../testsupport/insets")
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/9/previous-compilation-data.bin")
         // The APK stays universal. Only the speech libraries are arm64-only: skip sherpa-onnx's other CPUs (about 18 MB).

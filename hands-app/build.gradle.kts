@@ -22,6 +22,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
+    sourceSets.getByName("test").java.srcDir("../testsupport/insets")
     buildTypes {
         release {
             isMinifyEnabled = true
