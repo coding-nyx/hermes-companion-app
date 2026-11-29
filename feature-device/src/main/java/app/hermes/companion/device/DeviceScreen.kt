@@ -303,7 +303,7 @@ fun DeviceScreen(
         }
         error?.takeIf { it.isNotBlank() }?.let { StatusStrip(it, modifier = Modifier.testTag("device.error")) }
     }
-    if (detail != null && phase == PairingPhase.PAIRED) androidx.compose.material3.ModalBottomSheet(
+    if (detail != null && phase == PairingPhase.PAIRED) app.hermes.companion.design.CompanionSheet(
         onDismissRequest = { detail = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {

@@ -61,7 +61,7 @@ fun RemindersScreen(
         }
         }
     }
-    if (selected != null) ModalBottomSheet(onDismissRequest = { selectedId = null },
+    if (selected != null) CompanionSheet(onDismissRequest = { selectedId = null },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).padding(bottom = 24.dp)
             .testTag("reminders.detail"), verticalArrangement = Arrangement.spacedBy(20.dp)) {

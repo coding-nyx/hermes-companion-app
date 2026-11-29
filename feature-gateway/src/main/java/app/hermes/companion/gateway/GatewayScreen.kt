@@ -156,7 +156,7 @@ fun GatewayScreen(
             PreferenceRow("Background connection", if (stayConnected) "On" else "Off", onClick = { detail = "Background connection" }, modifier = Modifier.testTag("gateway.background.open"))
         }
     }
-    if (detail != null) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { detail = null },
+    if (detail != null) app.hermes.companion.design.CompanionSheet(onDismissRequest = { detail = null },
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(remember(detail) { androidx.compose.foundation.ScrollState(0) })

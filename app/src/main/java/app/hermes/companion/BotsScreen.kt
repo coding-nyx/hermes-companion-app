@@ -300,7 +300,7 @@ private fun BotEditor(bot: NativeBot?, busy: Boolean, error: String?, onDismiss:
     var model by rememberSaveable(bot?.owner) { mutableStateOf("") }
     var provider by rememberSaveable(bot?.owner) { mutableStateOf("") }
     var advanced by rememberSaveable { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, containerColor = CompanionColor.VoidElevated,
+    CompanionSheet(onDismissRequest = { if (!busy) onDismiss() }, containerColor = CompanionColor.VoidElevated,
         contentColor = CompanionColor.Text, dragHandle = null, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().background(CompanionColor.VoidElevated).testTag("bots.editor.sheet").navigationBarsPadding().verticalScroll(rememberScrollState()).padding(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SheetHeading(if (bot == null) "New bot" else "Edit bot", { if (!busy) onDismiss() })
@@ -341,7 +341,7 @@ private fun GroupEditor(state: BotModeState, onDismiss: () -> Unit, onCreate: (S
     val defaultName = if (selected.isEmpty()) null else app.hermes.companion.domain.NativeGroupNames.resolve("",
         selected.map { it.title.ifBlank { it.owner.profile } }, state.groups.map { it.name }.toSet())
     val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * 0.9f
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = CompanionColor.VoidElevated,
+    CompanionSheet(onDismissRequest = onDismiss, containerColor = CompanionColor.VoidElevated,
         contentColor = CompanionColor.Text, dragHandle = null, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().heightIn(max = height).background(CompanionColor.VoidElevated).testTag("bots.group.sheet").navigationBarsPadding()) {
             LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(8.dp)) {

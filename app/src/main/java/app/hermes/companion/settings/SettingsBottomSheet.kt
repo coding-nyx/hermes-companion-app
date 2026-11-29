@@ -64,7 +64,7 @@ fun SettingsBottomSheet(
     LaunchedEffect(page) {
         if (page == "Background connection") backgroundPolicy = BatteryBackgroundPolicy.status(context)
     }
-    ModalBottomSheet(onDismissRequest = { if (page == "Settings") onDismiss() else page = "Settings" }, sheetState = sheetState,
+    CompanionSheet(onDismissRequest = { if (page == "Settings") onDismiss() else page = "Settings" }, sheetState = sheetState,
         containerColor = CompanionColor.Void, contentColor = CompanionColor.Text,
         modifier = Modifier.testTag("settings.sheet")) {
         val scroll = remember(page) { androidx.compose.foundation.ScrollState(0) }

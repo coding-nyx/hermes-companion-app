@@ -28,7 +28,7 @@ fun ConnectionModePreference(mode: String, configurable: Boolean, paired: Boolea
         }, value = label, valueBusy = checking && mode !in setOf("proxy", "standalone"), onClick = { open = true },
             modifier = Modifier.testTag("connection.mode.open"))
     }
-    if (open) ModalBottomSheet(onDismissRequest = { if (!busy) open = false },
+    if (open) CompanionSheet(onDismissRequest = { if (!busy) open = false },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).testTag("connection.mode.sheet"),

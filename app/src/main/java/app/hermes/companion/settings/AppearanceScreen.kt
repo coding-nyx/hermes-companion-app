@@ -200,7 +200,7 @@ fun AppearanceScreen(
 @Composable
 private fun AppearanceChoice(label: String, selected: Boolean, tag: String, description: String, onClick: () -> Unit) {
     Column {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description }
             .testTag(tag).padding(horizontal = CompanionSpace.Page, vertical = 12.dp),

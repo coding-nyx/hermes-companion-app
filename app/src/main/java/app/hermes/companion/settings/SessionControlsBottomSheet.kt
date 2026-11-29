@@ -20,7 +20,7 @@ fun SessionControlsBottomSheet(panel: SessionControlsPanel, onRefresh: () -> Uni
     var redirect by remember(panel.owner) { mutableStateOf("") }
     var command by remember(panel.owner) { mutableStateOf("") }
     val enabled = !panel.loading && !panel.busy && panel.pending.isEmpty() && panel.confirmationKey == null
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = CompanionColor.VoidElevated) {
+    CompanionSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = CompanionColor.VoidElevated) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).testTag("session.controls"),
             verticalArrangement = Arrangement.spacedBy(24.dp)) {
             SheetHeading("Session controls", onDismiss)

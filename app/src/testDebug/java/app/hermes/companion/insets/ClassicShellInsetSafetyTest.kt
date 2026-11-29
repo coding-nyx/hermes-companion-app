@@ -1,6 +1,7 @@
 package app.hermes.companion.insets
 
 import androidx.activity.ComponentActivity
+import app.hermes.testsupport.insets.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -43,7 +44,7 @@ class ClassicShellInsetSafetyTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private var screen by mutableStateOf(CompanionState())
     private var view by mutableStateOf("shell")
-    private val density = 2f
+    private val density get() = rule.activity.resources.displayMetrics.density
 
     @After fun restoreFontScale() { org.robolectric.RuntimeEnvironment.setFontScale(1f) }
 
@@ -71,30 +72,22 @@ class ClassicShellInsetSafetyTest {
 
     private fun sweep(font: Float, theme: String) {
         val tag = "$theme-${font}x"
-        mount(font, theme == "dark")
-        val all = mutableListOf<InsetViolation>()
-        fun check(name: String, profiles: List<InsetProfile>) {
-            rule.mainClock.advanceTimeBy(600)
-            profiles.forEach { p ->
-                applyInsets(rule, density, p)
-                val found = findViolations(rule, name, density, p)
-                all += found
-                if (found.isNotEmpty() || p == InsetProfiles.Gesture || p.keyboard) captureWithInsets(rule, "classic-$name-$tag-${p.name}", density, p, found)
-            }
-            applyInsets(rule, density, InsetProfiles.Gesture) // leave the keyboard closed for the next screen
-        }
+        mount(font, theme.endsWith("dark"))
+        val run = InsetRun(rule, "classic", tag)
+        // The transcript follows its tail by scrolling from a frame callback, which collides with a test-driven scroll; its controls sit outside the scroller.
+        fun check(name: String, profiles: List<InsetProfile>, scrollEnd: Boolean = true) = run.check(name, profiles, scrollEnd = scrollEnd)
         val everyday = InsetProfiles.Everyday
-        val withKeyboard = everyday + InsetProfiles.Keyboard
+        val withKeyboard = everyday + InsetProfiles.Keyboard + InsetProfiles.S22Keyboard
         listOf(MainTab.BOTS, MainTab.THREADS, MainTab.DEVICE, MainTab.GATEWAY, MainTab.PROFILES, MainTab.REMINDERS, MainTab.CONSOLE, MainTab.REVIEW).forEach { t ->
             rule.runOnIdle { screen = F.populated().copy(tab = t) }
             check(t.name.lowercase(), if (t == MainTab.GATEWAY || t == MainTab.CONSOLE || t == MainTab.REVIEW) withKeyboard else everyday)
         }
         rule.runOnIdle { screen = F.populated().copy(tab = MainTab.THREADS, openSessionId = "design", messages = F.chatMessages) }
-        check("chat", withKeyboard)
+        check("chat", withKeyboard, scrollEnd = false)
         rule.runOnIdle { screen = F.populated().copy(tab = MainTab.THREADS, openSessionId = "design", messages = F.chatMessages, voiceStreamState = VoiceStreamState.LISTENING) }
-        check("chat-voice-dock", everyday)
+        check("chat-voice-dock", everyday, scrollEnd = false)
         rule.runOnIdle { screen = F.populated().copy(tab = MainTab.THREADS, openRoomId = F.room.id, openRoom = F.room, messages = F.roomMessages) }
-        check("room", withKeyboard)
+        check("room", withKeyboard, scrollEnd = false)
         rule.runOnIdle { screen = F.populated().copy(tab = MainTab.BOTS) }
         rule.onNodeWithTag("nav.more").performClick()
         check("more-sheet", everyday)
@@ -102,10 +95,11 @@ class ClassicShellInsetSafetyTest {
             rule.runOnIdle { screen = F.populated(); view = mode }
             check(if (mode == "profiles") "profile-sheet" else mode, if (mode == "settings") withKeyboard else everyday)
         }
-        writeReport("classic-$tag.txt", all)
-        assertTrue("Inset violations (${all.size}), see build/reports/insets/classic-$tag.txt:\n" + all.joinToString("\n"), all.isEmpty())
+        run.finish()
     }
 
     @Test fun lightGestureAndButtons() = sweep(1f, "light")
     @Config(qualifiers = "w360dp-h780dp-night-xhdpi") @Test fun darkLargeText() = sweep(1.5f, "dark")
+    @Config(qualifiers = S22Qualifiers) @Test fun s22Light() = sweep(1f, "s22-light")
+    @Config(qualifiers = S22NightQualifiers) @Test fun s22DarkDoubleText() = sweep(2f, "s22-dark")
 }

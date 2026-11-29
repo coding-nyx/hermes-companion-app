@@ -165,7 +165,7 @@ fun AgentConsoleScreen(
             Hairline()
         }
         if (newOpen) {
-            androidx.compose.material3.ModalBottomSheet(onDismissRequest = { onToggleNew(false) },
+            app.hermes.companion.design.CompanionSheet(onDismissRequest = { onToggleNew(false) },
                 sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),

@@ -45,7 +45,7 @@ fun ModelBottomSheet(
     val models = (catalog + extra).distinctBy { it.provider to it.id }.filter {
         query.isBlank() || listOf(it.id, it.name, it.provider).any { value -> value.contains(query.trim(), true) }
     }.groupBy { it.provider }.toSortedMap()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState,
+    CompanionSheet(onDismissRequest = onDismiss, sheetState = sheetState,
         containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text, modifier = Modifier.testTag("model.sheet")) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {

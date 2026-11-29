@@ -1,6 +1,7 @@
 package app.hermes.companion.chat
 
 import android.content.Intent
+import app.hermes.companion.design.CompanionSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +15,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -73,7 +73,7 @@ internal fun MessageActionsSheet(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val hasText = message.text.isNotBlank()
-    ModalBottomSheet(
+    CompanionSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.Void,
@@ -125,7 +125,7 @@ private fun MessageActionRow(label: String, tag: String, onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SelectTextSheet(text: String, onDismiss: () -> Unit) {
-    ModalBottomSheet(
+    CompanionSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.Void,

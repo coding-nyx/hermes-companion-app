@@ -389,7 +389,7 @@ internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onSta
     val model = state.speechModel
     val needsModel = state.needsSpeechModel
     val unsupported = state.speechUnsupported
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    CompanionSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).testTag("voice.start"),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {

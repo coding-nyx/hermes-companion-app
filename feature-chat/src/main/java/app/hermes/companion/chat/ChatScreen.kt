@@ -633,7 +633,7 @@ fun ChatScreen(
             }            },
         )
     }
-    if (expandedDraft) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { expandedDraft = false },
+    if (expandedDraft) app.hermes.companion.design.CompanionSheet(onDismissRequest = { expandedDraft = false },
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).testTag("chat.expanded"),

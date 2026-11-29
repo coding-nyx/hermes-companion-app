@@ -23,7 +23,7 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
     var signIn by remember(state.runtime) { mutableStateOf(false) }
     val compactHeader = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp / androidx.compose.ui.platform.LocalDensity.current.fontScale < 540f
     val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding()
+    Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding().displayCutoutPadding()
         .navigationBarsPadding().imePadding().testTag("backend.setup")) {
         Column(Modifier.fillMaxWidth().background(CompanionColor.Void)
             .padding(horizontal = CompanionSpace.Page).padding(top = if (largeText) 12.dp else 24.dp, bottom = if (largeText) 8.dp else 12.dp)

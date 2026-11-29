@@ -976,7 +976,8 @@ private fun DeepLinkStrip(req: DeepLinkRequest, onConfirm: () -> Unit, onDismiss
             text = if (req.origin.isBlank()) "Open chat ${req.sessionId} with ${req.profileId}?"
             else "Open chat ${req.sessionId} with ${req.profileId} on ${req.origin.substringAfter("://")}?",
             style = CompanionType.Caption.copy(color = CompanionColor.Warn),
-            maxLines = 1,
+            // Which chat and which host: the part the person is confirming, so it wraps instead of being cut off.
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
