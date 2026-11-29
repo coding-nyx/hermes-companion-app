@@ -481,6 +481,11 @@ class HandsRuntime(
         } finally { commands.unlock() }
     }
 
+    /** This Hands build's version name, for `/v1/status`; null when Android cannot say. */
+    private val appVersion: String? by lazy {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
     fun leaseRemainingSeconds(): Long = lease.remainingSeconds()
 
     fun status(): JSONObject {
@@ -496,7 +501,9 @@ class HandsRuntime(
             "auto" -> if ((locked || !screenOn || !accessibilityReady()) && (st.backend != "accessibility" && engine.bound && engine.permissionGranted)) "agent" else "primary"
             else -> st.target
         }
-        return ok(JSONObject().put("service", "hermes-hands").put("protocol_version", 1)
+        return ok(JSONObject().put("service", "hermes-hands").put("protocol_version", PROTOCOL_VERSION)
+            .put("min_companion", MIN_COMPANION_VERSION_CODE)
+            .also { reply -> appVersion?.let { reply.put("app_version", it) } }
             .put("always_on", st.alwaysOn).put("allow_unattended_rearm", st.allowUnattendedRearm)
             .put("battery_unrestricted", st.batteryUnrestricted)
             .put("armed", st.armed).put("consent_approved", st.consent).put("backend", st.backend)
@@ -1281,6 +1288,10 @@ class HandsRuntime(
             "device.recorder.call_sync",
             "device.recorder.audio.pull",
         )
+        /** Wire protocol of `/v1/status` and `/v1/commands`. Bump only for a change an older Companion cannot read. */
+        const val PROTOCOL_VERSION = 1
+        /** Oldest Companion build (its version code) this Hands works with. Companion shows "Update Companion" below it. */
+        const val MIN_COMPANION_VERSION_CODE = 1
         /** Not advertised to agents: it ends the calling client's own credential (Companion uses it on Disconnect). */
         const val REVOKE_SELF = "device.client.revoke_self"
         val CAPABILITIES = SCREEN_ACTIONS +
