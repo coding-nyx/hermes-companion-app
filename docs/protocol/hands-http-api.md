@@ -49,16 +49,25 @@ credentials, Android permissions, service availability, screen selection and sto
 A credential can also end itself: send `device.client.revoke_self` (no arguments; it works
 while control is paused for private entry or pairing, and needs no lease). Hands deletes that
 client's credential, stops anything it held, and drops its event subscriptions. The next request with
-that token is refused with `unauthorized`. Hermes Companion calls this when you tap Disconnect.
-It is not listed in `capabilities`.
+that token is refused with `unauthorized`. The token is removed first, then whatever the client held is stopped,
+so a failure while stopping never leaves the token valid. Hermes Companion calls this when you tap Disconnect, after
+stopping control and releasing its holders. If Hands answers 401 at any step, the credential was already gone and
+Disconnect succeeds with a note saying so; if Hands cannot be reached (or is too old to know the command), Companion
+still forgets its own copy and warns that the credential may remain under Approved agents in Hands. If control is
+still on, Disconnect changes nothing and says to stop it in Hands first. `device.client.revoke_self` is not listed in
+`capabilities`.
 
 On-phone approval (the `ConnectActivity` used by Companion, which returns the token to the calling
 app) issues **one client per calling package**: approving the same package again replaces its earlier
-credential in the same commit, so a repeated Connect never leaves extra valid tokens behind. Pairing
+credential, so a repeated Connect never leaves extra valid tokens behind. The new credential is made first and the old
+one is removed only after the approval is still in force; backing out of the approval keeps the old credential and
+discards the new one, and if the old one cannot be removed the new one is withdrawn too. Pairing
 over the network has no calling package, so each approval there adds a client (at most 32 in all;
 remove one before adding another). The approval screen shows the app's label and package. It adds a
 "Verified" line only when the package is the Hermes Companion app and is signed with the same key as
-Hands; an app that uses the Hermes name without that proof gets a warning instead.
+Hands. The Companion package signed with a different key (a test build next to a release build, say) reads
+"Unverified: signed with a different key than Hands" in neutral text; any other app that uses the Hermes name gets a
+red "Not verified" warning. Apps without the name get no line.
 
 There is no discovery endpoint that silently trusts a certificate. Obtain the
 fingerprint from the phone through a trusted channel. Network access is off after
@@ -270,19 +279,22 @@ armed holder like other commands) reads the same ring with the same rules.
 | `battery` | `level_pct`, `charging`, `reason` (`power_state` or `low_battery`) |
 | `network` | `connected`, `transports` (`wifi`, `cellular`, `vpn`, joined with `+`) |
 | `screen` | `state`: `screen_on`, `screen_off` or `unlocked` |
-| `scheduler` | `id`, `action`, `args` of a scheduled run, as the agent supplied them |
+| `scheduler` | `id`, `action`, `args` of a scheduled run, as the agent supplied them (`args` only for the chosen client, see below) |
 | `notification` | see below |
 | `webhook_test` | `message` |
 | `arm_state` | accepted as a type but **not emitted by any current Hands**; keep reading `/v1/status` |
 
-**Notification events are the one type that can hold personal text.** Their payload (`delivery_id`,
+**Two event types can hold personal or agent-written text: notifications and scheduled runs.** Scheduled-run `args`
+can contain anything an agent put there (a message body, a number), so they follow the same rule as notification
+text, described next for notifications. Everyone but the chosen client, and every webhook, gets a scheduled run as
+`{"id":...,"action":...,"content_mode":"redacted"}` with no `args`. The notification payload (`delivery_id`,
 `package`, `title`, `text`, `category`, `content_mode`, `captured_at_ms`) is already limited by the owner's
 notification-sharing choices (selected apps, content level, protected apps, private entry). On top of that,
 **only the client the owner chose as the recipient for notification sharing** (Hands, Alerts tab) receives
 the package, title and text. Every other client, in the stream and in `device.events.poll`, gets only
 `{"content_mode":"redacted","captured_at_ms":...}`: enough to learn that something arrived and to run its
 own consented poll, nothing about what. With sharing off or paused no one is chosen, so everyone gets the
-redacted form. Webhooks always get the redacted form too (see below).
+redacted form. Webhooks always get the redacted form of both types too (see below).
 
 An older Hands without the route answers an ordinary JSON error, not a stream, and a refused token
 gets 401/403. A client treats the first as "poll instead" and the second as "stop and re-pair".
@@ -314,21 +326,28 @@ exist; updating one by `id` is always allowed.
   (`100.64.0.0/10`, `*.ts.net`).
 - Link-local (`169.254.0.0/16`, `fe80::/10`), multicast, unspecified and reserved addresses are refused for
   both schemes.
-- **The owner approves each new destination.** A webhook for a `host:port` the owner has not allowed is
-  stored as `pending_approval` and receives nothing, not even `device.webhooks.test`. The owner allows or
-  removes it on the phone (Hands, Alerts tab, "Event destinations"). Approval is local only: no command
-  can approve or add a destination. Removing a destination deletes its webhooks and its approval.
-- Redirects are never followed. Right before each delivery the name is resolved again; an `http` target
-  that now resolves to a public address, or any target that resolves to a blocked address, is not
-  contacted (`webhook_host_not_allowed`).
+- **The owner approves each new destination.** A destination is scheme, host and port
+  (`https://hooks.example.com:443`); approving it does not cover `http://` on the same host and port. A webhook for a
+  destination the owner has not allowed is stored as `pending_approval` and receives nothing, not even
+  `device.webhooks.test`. The owner allows or removes it on the phone (Hands, Alerts tab, "Event destinations").
+  Approval is local only: no command can approve or add a destination. Removing a destination deletes its webhooks
+  and its approval, and an approval also ends when its last webhook is deleted or moved to another host, so a later
+  webhook for the same host must be allowed again.
+- A stored webhook whose address no longer passes these rules (an older build saved it) is listed as a blocked entry
+  on the same screen. It never receives anything; Remove deletes the record and its secret. Only the scheme and
+  host are shown, never credentials, path, query or secret.
+- Redirects are never followed. A delivery resolves the name once, within 4 seconds, vets the answers and connects to
+  exactly those addresses (so the name cannot change between the check and the connection). An `http` target that
+  resolves to a public address, or any target that resolves to a blocked address, is not contacted
+  (`webhook_host_not_allowed`); a lookup that times out or fails is `webhook_dns_timeout` or `webhook_dns_failed`.
 
 Refusals are typed errors: `invalid_webhook_url`, `webhook_url_credentials`, `webhook_requires_https`,
 `webhook_host_not_allowed`, `webhook_limit`, `invalid_target_type`. `set` answers
-`status: "active"` or `"pending_approval"` (with a `destination` such as `hooks.example.com:443`);
+`status: "active"` or `"pending_approval"` (with a `destination` such as `https://hooks.example.com:443`);
 A test of a pending destination answers `destination_not_approved` for that webhook. `list` also reports `"blocked"` for a stored address that no longer passes these rules. Secrets are never
 returned (`has_secret` only), are stored in Android-Keystore-backed encrypted preferences (older plain
 copies are migrated and wiped on first start), and sign each delivery with `X-Hands-Signature: sha256=...`
-(HMAC of the body) plus `Authorization: Bearer <secret>`. Webhook bodies carry notification events in the
+(HMAC of the body) plus `Authorization: Bearer <secret>`. Webhook bodies carry notification and scheduler events in the
 redacted form only.
 
 ## Versions and compatibility

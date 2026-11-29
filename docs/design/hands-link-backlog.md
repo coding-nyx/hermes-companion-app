@@ -28,19 +28,24 @@ Companion cannot fix these; they are in the Hands app and its HTTP server. Statu
    `/v1/status` for control state (3 s in the foreground, 60 s while a lane is open). With it, the poll can relax.
 2. **Disconnect does not revoke.** Done. Hands now issues one client per calling package (a re-approval replaces the
    old credential in the same commit and drops what it held). A new `device.client.revoke_self` command lets a client
-   end its own credential; Companion's Disconnect calls it once control is confirmed off and, if Hands could not be
-   reached or is too old to know the command, still disconnects locally and tells the person to remove Companion under
-   Approved agents in Hands. Credentials from older Hands builds carry no package, so they are not replaced
+   end its own credential; Companion's Disconnect calls it once control is confirmed off. If Hands answers 401 the
+   credential was already gone (success, with a note); if Hands cannot be reached or is too old to know the command,
+   Disconnect still forgets Companion's copy and tells the person to remove Companion under Approved agents in Hands;
+   if control is still on, nothing changes. A re-approval keeps the old credential until the new one is confirmed, and
+   revoking removes the token before stopping what it held. Credentials from older Hands builds carry no package, so they are not replaced
    automatically (one Remove, or Remove all, clears them). Network pairing has no calling package, so each pairing still
    adds a client (cap 32).
 3. **Webhooks.** Done. https-only for public hosts; plain `http` only to loopback, RFC 1918, `fc00::/7`, Tailscale
    (`100.64.0.0/10`, `*.ts.net`); credentials in the URL, ambiguous numeric hosts and link-local/multicast refused.
-   Each new `host:port` waits for the owner to allow it on the Alerts tab ("Event destinations"). Redirects are not
-   followed, the name is re-resolved before each send, secrets live in encrypted preferences (the plain copy is
-   migrated and wiped), at most 16 webhooks. Webhook bodies carry notification events in the redacted form only.
+   Each new scheme/host/port waits for the owner to allow it on the Alerts tab ("Event destinations"), and the approval
+   ends with the destination's last webhook. Redirects are not followed, the name is resolved once with a 4 s deadline
+   and the connection goes to the vetted addresses, secrets live in encrypted preferences (the plain copy is migrated
+   and wiped), at most 16 webhooks, and a stored webhook that now breaks the rules is listed so the owner can remove it
+   and its secret. Webhook bodies carry notification and scheduler events in the redacted form only.
 4. **`/v1/events` needs only a token.** Decided and done: token-only is intended (no lease), revocation ends an
    open stream within about two seconds, and notification package/title/text reach only the client the owner chose
-   for notification sharing; everyone else, in the stream and in `device.events.poll`, gets a redacted marker.
+   for notification sharing (this also covers scheduled-run arguments); everyone else, in the stream and in
+   `device.events.poll`, gets a redacted marker.
 5. **Port squatting.** Partly. While Hands is not running, any app can bind `127.0.0.1:8765` and receives Companion's
    Bearer token on the next request. Hands already reports a failed bind in plain words ("Another app may be using
    its local port"), but that does not help while Hands is off. A real fix needs Hands to prove who it is before
@@ -72,10 +77,10 @@ Companion cannot fix these; they are in the Hands app and its HTTP server. Statu
 9. **Protocol fields.** Done. `/v1/status` reports `protocol_version` (1), `min_companion` (1, so no Companion is turned
    away yet) and `app_version`.
 10. **Signature-verified caller badge.** Done, small version. The approval screen checks the calling package and that it
-    is signed with the same key as Hands; the real Companion gets a "Verified" line, any other app that uses the Hermes
-    name gets a warning. It does not pin a fixed certificate, so a Companion built with a different key than Hands
-    shows the warning (an honest outcome, not a failure). Pinning the release certificate hash would be the stronger
-    form and needs the release key's fingerprint.
+    is signed with the same key as Hands; the real Companion gets a "Verified" line. The Companion package signed with a
+    different key reads "Unverified: signed with a different key than Hands" (neutral), and a different package that
+    uses the Hermes name gets a red warning. It does not pin a fixed certificate; pinning the release certificate hash
+    would be the stronger form and needs the release key's fingerprint.
 
 ## HL4 — transcripts
 
