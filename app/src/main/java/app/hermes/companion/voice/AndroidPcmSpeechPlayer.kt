@@ -32,6 +32,11 @@ internal class AndroidPcmSpeechPlayer(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val sinkFactory: (SpeechPcmFormat) -> PcmAudioSink = { AudioTrackSink(it) },
 ) : PcmSpeechPlayer {
+    companion object {
+        /** Read-aloud plays as media, not as a call, so it never asks Android for a call route. */
+        fun forReadAloud(scope: CoroutineScope) = AndroidPcmSpeechPlayer(scope,
+            sinkFactory = { AudioTrackSink(it, VoiceAudioSession.mediaAttributes) })
+    }
     private val generation = AtomicLong()
     private val current = AtomicReference<Playback?>()
     @Volatile private var volume = 1f
@@ -148,13 +153,13 @@ internal class AndroidPcmSpeechPlayer(
         }
     }
 
-    private class AudioTrackSink(format: SpeechPcmFormat) : PcmAudioSink {
+    private class AudioTrackSink(format: SpeechPcmFormat, attributes: android.media.AudioAttributes = VoiceAudioSession.attributes) : PcmAudioSink {
         private val track: AudioTrack
         init {
             val minimum = AudioTrack.getMinBufferSize(format.sampleRate, AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT)
             check(minimum > 0) { "PCM format unavailable on this device" }
-            track = AudioTrack.Builder().setAudioAttributes(VoiceAudioSession.attributes)
+            track = AudioTrack.Builder().setAudioAttributes(attributes)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(format.sampleRate)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                 .setTransferMode(AudioTrack.MODE_STREAM)

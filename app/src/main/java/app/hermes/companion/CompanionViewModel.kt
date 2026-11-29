@@ -114,7 +114,7 @@ class CompanionViewModel(
         deviceCreds.load(origin)?.let { "${it.deviceId}:${it.credential}" }
     }
     private var dictationInput: SpeechInput? = null
-    private val readAloud = MessageReadAloud(VoiceAudioSession(runtime),
+    private val readAloud = MessageReadAloud(ReadAloudAudioSession(runtime),
         { id -> _state.update { it.withReadAloudPlayback(id) } },
         { error -> noteError(error) }, { action -> runtime.mainExecutor.execute(action) })
     private var readAloudConversationEpoch = 0L
@@ -135,11 +135,11 @@ class CompanionViewModel(
     }
     private fun speechInput(st: CompanionState): SpeechInput = dictationInputs.create(st.speechBackend, st.transcriptionSource)
     private fun speechOutput(st: CompanionState, cb: SpeechCallbacks): SpeechOutput = when (st.speechBackend) {
-        SpeechBackend.SYSTEM -> TextToSpeechEngine(runtime, cb.onStart, cb.onCompleted, cb.onError, VoiceAudioSession.attributes)
+        SpeechBackend.SYSTEM -> TextToSpeechEngine(runtime, cb.onStart, cb.onCompleted, cb.onError, VoiceAudioSession.mediaAttributes)
         SpeechBackend.HOST -> {
             if (_state.value.hostVoiceSettings?.streaming == true) {
-                StreamingHostSpeechOutput(viewModelScope, transport(st), AndroidPcmSpeechPlayer(viewModelScope), AndroidSpeechPlayer(), cb)
-            } else HostSpeechOutput(viewModelScope, transport(st), AndroidSpeechPlayer(), cb)
+                StreamingHostSpeechOutput(viewModelScope, transport(st), AndroidPcmSpeechPlayer.forReadAloud(viewModelScope), AndroidSpeechPlayer(VoiceAudioSession.mediaAttributes), cb)
+            } else HostSpeechOutput(viewModelScope, transport(st), AndroidSpeechPlayer(VoiceAudioSession.mediaAttributes), cb)
         }
     }
     fun setSpeechChoice(choice: SpeechChoice) {
@@ -973,11 +973,11 @@ class CompanionViewModel(
         if (_state.value.openSessionId != null) _state.update { it.copy(tab = MainTab.THREADS, chatMinimized = false) }
     }
 
-    fun toggleVoiceSpeaker() {
-        val enabled = !_state.value.voiceSpeaker
-        _state.update { it.copy(voiceSpeaker = enabled) }
-        voiceStream.useSpeaker(enabled)
-    }
+    /** Pick where call audio plays; null returns to automatic (a connected headset, else the speaker). */
+    fun selectVoiceRoute(id: Int?) = voiceStream.selectRoute(id)
+    fun clearVoiceRouteNotice() = voiceStream.clearRouteNotice()
+    /** Re-read audio devices once the nearby-devices permission was granted. */
+    fun refreshVoiceRoutes() = voiceStream.refreshRoutes()
 
     // ---- chat: ChatSessionManager ----
     fun openSession(session: SessionRef) {

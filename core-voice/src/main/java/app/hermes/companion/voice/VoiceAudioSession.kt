@@ -1,24 +1,29 @@
 package app.hermes.companion.voice
 
 import android.content.Context
-import android.content.BroadcastReceiver
-import android.content.Intent
-import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import androidx.core.content.ContextCompat
+import app.hermes.companion.voice.route.AndroidAudioPort
+import app.hermes.companion.voice.route.AudioManagerRouter
+import app.hermes.companion.voice.route.AudioPort
+import app.hermes.companion.voice.route.RouteState
+import kotlinx.coroutines.flow.StateFlow
 
-/** Foreground classic voice ownership. Future Telecom calls need their own Telecom audio owner. */
-class VoiceAudioSession(private val context: Context) : VoiceAudioSessionControl {
+/**
+ * Foreground classic voice ownership. Routing goes through [AudioManagerRouter]; a future Telecom call
+ * needs its own owner behind the same [VoiceAudioSessionControl] (during Telecom, routing belongs to Telecom).
+ */
+class VoiceAudioSession(private val context: Context, port: AudioPort? = null) : VoiceAudioSessionControl {
     private val manager = context.getSystemService(AudioManager::class.java)
+    // The router confines itself to the main thread, so acquire/release may run on the realtime peer's worker.
+    private val router by lazy { AudioManagerRouter(port ?: AndroidAudioPort(context)) }
+    override val routes: StateFlow<RouteState> get() = router.state
     private var request: AudioFocusRequest? = null
-    private var receiver: BroadcastReceiver? = null
     private var ownsMode = false
-    private var selectedRoute = false
 
     override fun acquire(onLost: () -> Unit): Boolean {
         if (request != null) return true
@@ -37,42 +42,30 @@ class VoiceAudioSession(private val context: Context) : VoiceAudioSessionControl
         try {
             manager.mode = AudioManager.MODE_IN_COMMUNICATION
             ownsMode = true
-            // Unplugging a headset reroutes a call; it does not end it.
-            val noisy = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && request != null)
-                        android.util.Log.i("VoiceAudio", "Audio route changed during voice")
-                }
-            }
-            ContextCompat.registerReceiver(context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
-                ContextCompat.RECEIVER_NOT_EXPORTED)
-            receiver = noisy
+            // Unplugging a headset reroutes a call; it does not end it. The router follows device changes itself.
+            router.start()
             return true
         } catch (e: RuntimeException) {
+            android.util.Log.w("VoiceAudio", "Call audio setup failed: ${e.javaClass.simpleName}")
             release()
             return false
         }
     }
 
-    override fun useSpeaker(enabled: Boolean): Boolean {
-        if (request == null) return false
-        if (!enabled) {
-            if (selectedRoute) manager.clearCommunicationDevice()
-            selectedRoute = false
-            return true
-        }
-        val speaker = manager.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            ?: return false
-        return manager.setCommunicationDevice(speaker).also { if (it) selectedRoute = true }
-    }
+    override fun autoRoute(): Boolean = request != null && router.automatic()
+
+    override fun selectRoute(id: Int): Boolean = request != null && router.select(id)
+
+    override fun clearRouteNotice() = router.clearNotice()
+
+    override fun refreshRoutes() = router.refresh()
+
+    override fun preferredInput(): AudioDeviceInfo? = if (request != null) router.preferredInput() else null
 
     override fun release() {
         val old = request ?: return
         request = null
-        receiver?.let { runCatching { context.unregisterReceiver(it) } }
-        receiver = null
-        if (selectedRoute) runCatching { manager.clearCommunicationDevice() }
-        selectedRoute = false
+        runCatching { router.stop() }
         // MODE_NORMAL releases this process's mode request; it does not restore another app's mode.
         if (ownsMode) runCatching { manager.mode = AudioManager.MODE_NORMAL }
         ownsMode = false
@@ -82,6 +75,10 @@ class VoiceAudioSession(private val context: Context) : VoiceAudioSessionControl
     companion object {
         val attributes: AudioAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        /** Read-aloud is playback, not a call: it plays on the normal media route (a Bluetooth headset's A2DP, else the speaker). */
+        val mediaAttributes: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     }
 }

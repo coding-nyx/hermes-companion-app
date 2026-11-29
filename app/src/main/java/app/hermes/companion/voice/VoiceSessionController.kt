@@ -6,6 +6,8 @@ import app.hermes.companion.data.remote.DashboardException
 import app.hermes.companion.data.local.VoiceCallRecord
 import app.hermes.companion.domain.VoiceTextFilter
 import app.hermes.companion.model.*
+import app.hermes.companion.voice.route.RouteRules
+import app.hermes.companion.voice.route.RouteState
 import app.hermes.companion.voice.stt.SpeechSupport
 import app.hermes.companion.voice.stt.TranscriberProvider
 import app.hermes.companion.voice.stt.speechProblem
@@ -30,7 +32,7 @@ class VoiceSessionController(
 ) {
     private val scope = app.appScope
     private data class Request(val text: String, val turn: String, val context: String, val inputEpoch: Long)
-    private class Utterance(val inputEpoch: Long, val wav: ByteArray, val overAudio: Boolean)
+    private class Utterance(val inputEpoch: Long, val wav: ByteArray, val overAudio: Boolean, val echoRisk: Boolean)
     private var requests: Channel<Request>? = null
     private var generation = 0L
     private var callJob: Job? = null
@@ -56,8 +58,12 @@ class VoiceSessionController(
     /** Hermes speech is reaching the speaker right now. */
     private var audible = false
     private var utteranceOverAudio = false
+    /** Whether Hermes could reach the microphone when this utterance began; the route may change before it is transcribed. */
+    private var utteranceEchoRisk = true
     private var feedFinished = false
     private var hearing = false
+    /** Hermes' voice can reach the microphone (loudspeaker or earpiece); false on a headset, where the echo guards stand down. */
+    @Volatile private var echoRisk = true
     /** Increments per accepted request so a late watchdog can never finish a newer turn. */
     private var turnSerial = 0L
     private var segmentId: String? = null
@@ -186,7 +192,7 @@ class VoiceSessionController(
                 if (next == VoiceStreamState.IDLE && isActive) stopStream() }, ::fail,
             onMutedChange = { muted -> update { it.copy(voiceMicrophoneMuted = muted) } },
             onReadinessChange = { ready -> update { it.copy(voiceMicrophoneReady = ready) } },
-            onInputPaused = { reason -> update { it.copy(voicePauseReason = reason) } }).also { it.useSpeaker(selected.voiceSpeaker); it.startStream() }
+            onInputPaused = { reason -> update { it.copy(voicePauseReason = reason) } }).also { it.startStream(); followRoutes(it.routes) }
     }
 
     private suspend fun runSpeech(selected: CompanionState, settings: HostVoiceSettings, epoch: Long) {
@@ -213,7 +219,8 @@ class VoiceSessionController(
         if (phone) update { it.copy(voiceTurnNotice = "") }
         audio = audioFactory().also { session ->
             check(session.acquire { scope.launch { if (generation == epoch) fail("Voice ended because another app needs the microphone or speaker") } }) { "Another call owns audio" }
-            check(session.useSpeaker(selected.voiceSpeaker)) { "The selected audio route is unavailable" }
+            check(session.autoRoute()) { "The selected audio route is unavailable" }
+            followRoutes(session.routes)
         }
         val callbacks = SpeechCallbacks(
             { if (generation == epoch && !suppressed) {
@@ -263,7 +270,7 @@ class VoiceSessionController(
                         when {
                             text == null -> { output?.duck(false); update { it.copy(voiceTurnNotice = opened.failureNotice) } }
                             text.isBlank() -> output?.duck(false)
-                            utterance.overAudio && isEcho(text) -> {
+                            utterance.overAudio && utterance.echoRisk && isEcho(text) -> {
                                 android.util.Log.i("VoiceCall", "Ignored speaker echo transcript")
                                 output?.duck(false)
                             }
@@ -284,18 +291,21 @@ class VoiceSessionController(
         }
         capture = captureFactory(selected.voicePacingMs).also { mic ->
             mic.muted = isMicrophoneMuted
+            mic.echoRisk = echoRisk
+            mic.inputDevice = { audio?.preferredInput() }
             mic.start(call,
             { ready -> if (generation == epoch) { if (ready) timings.ready(); update { it.copy(voiceMicrophoneReady = ready, voiceCallPhase = NativeCallPhase.CONNECTED) } } },
             { if (generation == epoch) {
                 hearing = true
                 utteranceOverAudio = audible
+                utteranceEchoRisk = echoRisk
                 if (audible) output?.duck(true)
                 update { it.copy(voiceHearing = true, voiceTurnNotice = "") }
             } },
             { wav -> if (generation == epoch) {
                 hearing = false
                 update { it.copy(voiceHearing = false) }
-                utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio))
+                utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio, utteranceEchoRisk))
             } else wav.fill(0) },
             { error -> if (generation == epoch) fail(error) },
             onNoise = { if (generation == epoch) { hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } } },
@@ -388,6 +398,7 @@ class VoiceSessionController(
         }
         val live = NativeWebRtcPeer(app, NativeCallContext(origin, profile, session.id, epoch), audioFactory())
         peer = live
+        followRoutes(live.audioSession.routes)
         live.mute(isMicrophoneMuted)
         var started = false
         call.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -437,10 +448,10 @@ class VoiceSessionController(
             put("type", "message"); put("role", role); put("content", JsonArray(listOf(buildJsonObject { put("type", if (role == "assistant") "output_text" else "input_text"); put("text", text.take(1200)) })))
         } })
         val offer = live.offer()
+        live.preferInput(live.audioSession.preferredInput())
         live.mute(isMicrophoneMuted)
         val answer = app.clientFor(origin).createRealtimeSession(origin, profile, offer, input, token)
         live.acceptAnswer(answer.sdp)
-        check(live.speaker(selected.voiceSpeaker)) { "The selected audio route is unavailable" }
     }
 
     private fun submit(text: String, turn: String = UUID.randomUUID().toString(), context: String = "") {
@@ -537,11 +548,36 @@ class VoiceSessionController(
         system?.setMicrophoneMuted(muted)
         peer?.let { live -> callScope?.launch { live.mute(muted) } }
     }
-    fun useSpeaker(enabled: Boolean) {
-        system?.useSpeaker(enabled)
-        audio?.let { if (!it.useSpeaker(enabled)) fail("The selected audio route is unavailable") }
-        peer?.let { live -> callScope?.launch { if (!live.speaker(enabled)) fail("The selected audio route is unavailable") } }
+    /** Mirrors the router's state into the call state, and moves the microphone along with the route. */
+    private fun followRoutes(routes: StateFlow<RouteState>) {
+        val call = callScope ?: return
+        call.launch(start = CoroutineStart.UNDISPATCHED) {
+            var lastActive: Int? = null
+            routes.collect { now ->
+                update { it.copy(voiceRoutes = now) }
+                echoRisk = RouteRules.echoRisk(now.active)
+                val active = now.active?.id
+                val moved = active != null && active != lastActive && lastActive != null
+                capture?.let { mic ->
+                    mic.echoRisk = echoRisk
+                    // A recorder opened for the old device keeps hearing it; follow the route, never end the call.
+                    if (moved) mic.routeChanged()
+                }
+                peer?.let { live -> if (moved) launch { live.preferInput(live.audioSession.preferredInput()) } }
+                if (active != null) lastActive = active
+            }
+        }
     }
+    private fun routing(): VoiceAudioSessionControl? = audio ?: peer?.audioSession
+
+    /** The caller picked [id]; null is automatic (a connected headset, else the speaker). A refusal shows in [CompanionState.voiceRoutes] and the call carries on. */
+    fun selectRoute(id: Int?) {
+        system?.let { if (id == null) it.autoRoute() else it.selectRoute(id) }
+        routing()?.let { if (id == null) it.autoRoute() else it.selectRoute(id) }
+    }
+    fun clearRouteNotice() { system?.clearRouteNotice(); routing()?.clearRouteNotice() }
+    /** Re-read devices, e.g. once the nearby-devices permission was granted. */
+    fun refreshRoutes() { system?.refreshRoutes(); routing()?.refreshRoutes() }
     fun stopStream() {
         if (!isActive && capture == null && peer == null && output == null && system == null) return
         generation++
@@ -562,11 +598,11 @@ class VoiceSessionController(
         val previousRelease = releaseJob
         releaseJob = scope.launch { previousRelease?.join(); stoppedInput?.join(); oldPeer?.close(); oldAudio?.release() }
         waiting = false; suppressed = false; awaitingSteerFinal = false; delegation = null; snapshot = null; callSettings = null
-        audible = false; utteranceOverAudio = false; feedFinished = false; segmentId = null; hearing = false
+        audible = false; utteranceOverAudio = false; feedFinished = false; segmentId = null; hearing = false; echoRisk = true
         recentSpeech.clear(); level.value = 0f
         liveText.clear()
         update { it.copy(voiceStreamState = VoiceStreamState.IDLE, voiceCallPhase = NativeCallPhase.ENDED,
-            voiceMicrophoneReady = false, voiceMicrophoneMuted = false, voiceHearing = false) }
+            voiceMicrophoneReady = false, voiceMicrophoneMuted = false, voiceHearing = false, voiceRoutes = RouteState()) }
     }
     /** Main-thread callers can wait for capture, peer and the exclusive audio lease to close. */
     suspend fun awaitReleased() { releaseJob?.join() }

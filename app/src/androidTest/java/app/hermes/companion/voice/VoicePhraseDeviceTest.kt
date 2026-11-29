@@ -38,7 +38,7 @@ class VoicePhraseDeviceTest {
             lateinit var output: TextToSpeechEngine
             i.runOnMainSync {
                 assertTrue("Another call owns device audio", audio.acquire { done.countDown() })
-                assertTrue("Speaker route unavailable", audio.useSpeaker(true))
+                assertTrue("Audio route unavailable", audio.autoRoute())
                 output = TextToSpeechEngine(context,
                     onAllCompleted = { i.targetContext.mainExecutor.execute {
                         input.startListening(onResult = { result = it; done.countDown() },

@@ -30,7 +30,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     companionState: CompanionState = CompanionState(),
     onStartOrOpenVoice: () -> Unit = {},
     onToggleVoiceMicrophone: () -> Unit = {},
-    onToggleVoiceSpeaker: () -> Unit = {},
+    audioRoutes: AudioRouteActions = AudioRouteActions.None,
     onStopVoiceStream: () -> Unit = {},
     onReturnToVoiceConversation: () -> Unit = {},
     onStopVoicePlayback: () -> Unit = {},
@@ -49,7 +49,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     var showAppearance by remember { mutableStateOf(false) }
     var searchVisible by remember(state.section) { mutableStateOf(false) }
     var demoMicMuted by remember { mutableStateOf(false) }
-    var demoSpeaker by remember { mutableStateOf(true) }
+    var demoRoute by remember { mutableStateOf(SAMPLE_SPEAKER) }
     var sampleInfo by remember { mutableStateOf<String?>(null) }
     // Scope the saved flag to this owner, including restoration into another connection.
     var showVoiceControls by key(state.connection?.owner) { rememberSaveable { mutableStateOf(false) } }
@@ -169,7 +169,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 onVoiceLongClick=openVoice,isListeningVoice=liveVoice && companionState.isListeningVoice,
                 composerBottomControls=if (voiceActive) ({
                     Box(Modifier.background(CompanionColor.Void)) {
-                        VoiceDock(companionState, openVoice, onToggleVoiceMicrophone, onStopVoiceStream)
+                        VoiceDock(companionState, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, routes = audioRoutes)
                     }
                 }) else null,
                 onReadAloud=onReadAloud,readAloudMessageId=if (liveVoice) companionState.readAloudMessageId else null,
@@ -218,7 +218,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
 
                 }
             }
-            if (voiceActive) VoiceDock(companionState, openVoice, onToggleVoiceMicrophone, onStopVoiceStream)
+            if (voiceActive) VoiceDock(companionState, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, routes = audioRoutes)
             AppNavigationBar(CompanionState(tab=when(state.section) {"Bots"->MainTab.BOTS;"Chats"->MainTab.THREADS;"Device"->MainTab.DEVICE;else->MainTab.GATEWAY}, hostUpdates=companionState.hostUpdates),false,
                 onTab={coordinator.section(when(it) {MainTab.BOTS->"Bots";MainTab.THREADS->"Chats";MainTab.DEVICE->"Device";else->"Connections"})},
                 onMore={showMore=true},onVoice=openVoice)
@@ -249,7 +249,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     }
     if (showVoiceControls && voiceActive) VoiceControlsSheet(companionState,
         onDismiss = { showVoiceControls = false }, onMute = onToggleVoiceMicrophone,
-        onSpeaker = onToggleVoiceSpeaker, onInterrupt = onStopVoicePlayback,
+        routes = audioRoutes, onInterrupt = onStopVoicePlayback,
         onStop = { showVoiceControls = false; onStopVoiceStream() },
         onConversation = { showVoiceControls = false; onReturnToVoiceConversation() })
     if (showMore) {
@@ -264,9 +264,9 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
             modifier = Modifier.testTag("backend.more"), connectionsModifier = Modifier.testTag("backend.more.connections"))
     }
     if (state.sample && state.section == "Voice" && state.thread == null) {
-        VoiceControlsSheet(sampleVoiceState(demoMicMuted, demoSpeaker),
+        VoiceControlsSheet(sampleVoiceState(demoMicMuted, demoRoute),
             onDismiss = { coordinator.section("Bots") }, onMute = { demoMicMuted = !demoMicMuted },
-            onSpeaker = { demoSpeaker = !demoSpeaker }, onStop = { coordinator.section("Bots") },
+            routes = AudioRouteActions(onSelect = { demoRoute = it ?: SAMPLE_SPEAKER }), onStop = { coordinator.section("Bots") },
             onConversation = { state.bots.find { it.name == "Coder" }?.let(coordinator::open) ?: coordinator.section("Chats") })
     }
     }

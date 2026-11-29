@@ -38,10 +38,12 @@ class VoiceStreamEngine(
     private var activeGeneration = 0L
     private var streamState = VoiceStreamState.IDLE
     private var inactivityJob: Job? = null
+    private var routeJob: Job? = null
     private var lastSpeechAt = 0L
     private var silentRestarts = 0
     private var waitingForReply = false
-    private var speaker = true
+    /** The route the caller picked for this call; null means automatic (headset when connected, else speaker). */
+    private var routeChoice: Int? = null
     private var tts: SpeechOutput? = null
     private var closed = false
     private var microphoneMuted = false
@@ -72,13 +74,16 @@ class VoiceStreamEngine(
                 onError("Voice audio is unavailable; finish any active call and try again")
                 return@launch
             }
-            if (!audioSession.useSpeaker(speaker)) {
+            // A pick the platform no longer offers falls back to the rules; the call is not for ending over a route.
+            val routed = (routeChoice?.let { audioSession.selectRoute(it) }?.takeIf { it }) ?: audioSession.autoRoute()
+            if (!routed) {
                 fail("The selected voice audio route is unavailable")
                 return@launch
             }
             lastSpeechAt = nowMs()
             waitingForReply = false
             updateState(VoiceStreamState.LISTENING)
+            followRoute(epoch)
             val output = outputFactory(SpeechCallbacks(
                 onStart = { onMain(epoch) { if (waitingForReply) updateState(VoiceStreamState.SPEAKING) } },
                 onCompleted = { onMain(epoch) {
@@ -117,12 +122,23 @@ class VoiceStreamEngine(
         } else if (streamState == VoiceStreamState.MUTED) startListeningLoop(newTurn = true)
     }
 
-    fun useSpeaker(enabled: Boolean) {
-        speaker = enabled
-        if (isActive) onMain {
-            if (!audioSession.useSpeaker(enabled)) fail("The selected voice audio route is unavailable")
-        }
+    /** Where this call's audio can go and where it goes now. */
+    val routes get() = audioSession.routes
+
+    /** Back to automatic routing. A failed switch is reported through [routes]; it never ends the call. */
+    fun autoRoute() {
+        routeChoice = null
+        if (isActive) onMain { audioSession.autoRoute() }
     }
+
+    fun selectRoute(id: Int) {
+        routeChoice = id
+        if (isActive) onMain { audioSession.selectRoute(id) }
+    }
+
+    fun clearRouteNotice() = audioSession.clearRouteNotice()
+
+    fun refreshRoutes() = audioSession.refreshRoutes()
 
     fun bargeIn() = onMain {
         tts?.stop()
@@ -277,7 +293,26 @@ class VoiceStreamEngine(
         onError(message)
     }
 
+    /**
+     * The system recogniser opens its own microphone, so a route change mid-listen (headset in or out) restarts
+     * it to pick up the new one. A turn already being transcribed is left alone.
+     */
+    private fun followRoute(epoch: Long) {
+        routeJob?.cancel()
+        routeJob = scope.launch(mainDispatcher) {
+            var last = audioSession.routes.value.active?.id
+            audioSession.routes.collect { now ->
+                val id = now.active?.id ?: return@collect
+                if (id == last) return@collect
+                val moved = last != null
+                last = id
+                if (moved && current(epoch) && !microphoneMuted && streamState == VoiceStreamState.LISTENING) startListeningLoop()
+            }
+        }
+    }
+
     private fun releaseResources() {
+        routeJob?.cancel(); routeJob = null
         inactivityJob?.cancel(); inactivityJob = null
         waitingForReply = false
         if (microphoneMuted) { microphoneMuted = false; onMutedChange(false) }

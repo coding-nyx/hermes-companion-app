@@ -29,14 +29,28 @@ import app.hermes.companion.VoiceStreamState
 import app.hermes.companion.design.*
 import app.hermes.companion.model.ProfileRef
 import app.hermes.companion.model.SessionRef
+import app.hermes.companion.voice.route.AudioRoute
+import app.hermes.companion.voice.route.RouteKind
+import app.hermes.companion.voice.route.RouteState
 
 /** Presentation-only fixtures. No permission, microphone, host or Hands callbacks are accepted. */
-internal fun sampleVoiceState(muted: Boolean, speaker: Boolean): CompanionState {
+internal const val SAMPLE_PHONE = 1
+internal const val SAMPLE_SPEAKER = 2
+internal const val SAMPLE_BUDS = 3
+
+/** The picker's sample routes: phone, speaker and a pair of buds, with [selected] in use. */
+internal fun sampleRoutes(selected: Int): RouteState {
+    val all = listOf(AudioRoute(SAMPLE_PHONE, RouteKind.EARPIECE), AudioRoute(SAMPLE_SPEAKER, RouteKind.SPEAKER),
+        AudioRoute(SAMPLE_BUDS, RouteKind.BLUETOOTH, "Galaxy Buds2"))
+    return RouteState(available = all, active = all.first { it.id == selected }, automatic = selected == SAMPLE_SPEAKER)
+}
+
+internal fun sampleVoiceState(muted: Boolean, route: Int): CompanionState {
     val session = SessionRef("sample-voice", "coder", "Coder", 0)
     return CompanionState(hostName = "Hermes · Lab", activeProfileId = "coder",
         profiles = listOf(ProfileRef("coder", "Coder", "C")), openSessionId = session.id, openSessionRef = session,
         voiceSessionTitle = "Coder", voiceStreamState = if (muted) VoiceStreamState.MUTED else VoiceStreamState.LISTENING,
-        voiceMicrophoneReady = true, voiceMicrophoneMuted = muted, voiceSpeaker = speaker,
+        voiceMicrophoneReady = true, voiceMicrophoneMuted = muted, voiceRoutes = sampleRoutes(route),
         voiceTranscript = listOf(VoiceCaption("user", "Check the Companion prototype."),
             VoiceCaption("assistant", "Ready to review: a compact bot roster, correct speaker names and explicit connection setup.")))
 }

@@ -182,7 +182,7 @@ fun CompanionShell(
     onStopVoicePlayback: () -> Unit = {},
     onVoiceClick: () -> Unit = {},
     onToggleVoiceStream: () -> Unit = {},
-    onToggleVoiceSpeaker: () -> Unit = {},
+    audioRoutes: AudioRouteActions = AudioRouteActions.None,
     onToggleVoiceMicrophone: () -> Unit = {},
     onStopVoiceStream: () -> Unit = {},
     onReturnToVoiceConversation: () -> Unit = {},
@@ -556,7 +556,7 @@ fun CompanionShell(
                 compactComposer = compactTyping,
                 composerBottomControls = if (state.isVoiceStreamActive) ({
                     Box(Modifier.background(CompanionColor.Void)) {
-                        VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
+                        VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping, routes = audioRoutes)
                     }
                 }) else null,
                 loading = state.transcriptLoading,
@@ -620,7 +620,7 @@ fun CompanionShell(
                     onRecover = botActions.recover, onSchedules = { onTab(MainTab.REMINDERS) },
                     onGateways = { onTab(MainTab.GATEWAY) }, modifier = body,
                     composerBottomControls = if (state.isVoiceStreamActive) ({
-                        VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
+                        VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping, routes = audioRoutes)
                     }) else null,
                     onProfiles = { showProfileSheet = true }, profilesEnabled = state.origin != null && !state.loading,
                     onHostSwitch = { showHostSheet = true }, onSettings = { showSettingsSheet = true }, onConnections = onBackendConnections,
@@ -891,7 +891,7 @@ fun CompanionShell(
         }
         }
         // In chat the dock shares the composer's single inset, so it also clears the keyboard.
-        if (state.isVoiceStreamActive && !inAnyChat) VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
+        if (state.isVoiceStreamActive && !inAnyChat) VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping, routes = audioRoutes)
         if (!imeVisible && !inAnyChat && !wideNavigation) {
             AppNavigationBar(state, inChat, onTab, { showMoreSheet = true }, openVoice, onDictate = {
                 if (!state.inRoom && !state.loading && !state.creatingThread && state.openSessionId != null && state.activeProfileId != null) {
@@ -902,7 +902,7 @@ fun CompanionShell(
     }
     if (showVoiceControls && state.isVoiceStreamActive) VoiceControlsSheet(state,
         onDismiss = { showVoiceControls = false }, onMute = onToggleVoiceMicrophone,
-        onSpeaker = onToggleVoiceSpeaker, onInterrupt = onStopVoicePlayback, onStop = { showVoiceControls = false; onStopVoiceStream() },
+        routes = audioRoutes, onInterrupt = onStopVoicePlayback, onStop = { showVoiceControls = false; onStopVoiceStream() },
         onConversation = { showVoiceControls = false; onReturnToVoiceConversation() })
     }
 }

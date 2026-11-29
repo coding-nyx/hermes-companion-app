@@ -60,6 +60,8 @@ class MainActivity : FragmentActivity() {
     /** Shared RequestPermission launcher — Activity-scoped to avoid Compose requestCode overflow. */
     private var pendingPermissionAction: (() -> Unit)? = null
     private var pendingPermissionDeny: (() -> Unit)? = null
+    /** Android will no longer show the nearby-devices prompt, so the picker sends the user to Settings instead. */
+    private var nearbyBlocked by mutableStateOf(false)
     private lateinit var permissionLauncher: ActivityResultLauncher<String>
     private lateinit var handsConnectLauncher: ActivityResultLauncher<Intent>
 
@@ -314,6 +316,24 @@ class MainActivity : FragmentActivity() {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
+                // Headsets: Android lists Bluetooth audio devices only to an app that holds the nearby-devices permission.
+                val audioRoutes = AudioRouteActions(
+                    onSelect = vm::selectVoiceRoute,
+                    onClearNotice = vm::clearVoiceRouteNotice,
+                    onAllowBluetooth = {
+                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                            vm.refreshVoiceRoutes()
+                        } else if (nearbyBlocked) {
+                            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                        } else {
+                            pendingPermissionAction = { nearbyBlocked = false; vm.refreshVoiceRoutes() }
+                            // After a refusal Android stops showing the prompt once it no longer offers a rationale.
+                            pendingPermissionDeny = { nearbyBlocked = !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT) }
+                            permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        }
+                    },
+                    nearbyBlocked = nearbyBlocked,
+                )
                 val withStudioMicrophonePermission: (() -> Unit) -> Unit = { action ->
                     val target = runCatching { studioVoiceTarget(vm.backendWorkspace.state.value) }
                         .onFailure { vm.noteError(it.message) }.getOrNull()
@@ -339,7 +359,7 @@ class MainActivity : FragmentActivity() {
                         if (vm.state.value.isVoiceStreamActive || !vm.speechBlocked()) withStudioMicrophonePermission { vm.startStudioVoice() }
                     },
                     onToggleVoiceMicrophone = vm::toggleVoiceMicrophone,
-                    onToggleVoiceSpeaker = vm::toggleVoiceSpeaker,
+                    audioRoutes = audioRoutes,
                     onStopVoiceStream = { vm.stopVoiceStream() },
                     onReturnToVoiceConversation = vm::returnToStudioVoiceConversation,
                     onStopVoicePlayback = vm::stopVoicePlayback,
@@ -547,7 +567,7 @@ class MainActivity : FragmentActivity() {
                     onVoicePacing = vm::setVoicePacing, onStopVoicePlayback = vm::stopVoicePlayback, onLoadVoiceOptions = vm::loadVoiceOptions,
                     onVoiceClick = dictate,
                     onToggleVoiceStream = toggleVoiceStream,
-                    onToggleVoiceSpeaker = vm::toggleVoiceSpeaker,
+                    audioRoutes = audioRoutes,
                     onToggleVoiceMicrophone = vm::toggleVoiceMicrophone,
                     onStopVoiceStream = { vm.stopVoiceStream() },
                     onReturnToVoiceConversation = vm::returnToVoiceConversation,
@@ -616,6 +636,12 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         reconnectNonce.value++
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from Settings after allowing nearby devices: list the Bluetooth headsets without another tap.
+        (application as CompanionApp).voiceController?.refreshRoutes()
     }
 
     private fun trusted(intent: Intent?, app: CompanionApp): Boolean =

@@ -210,7 +210,8 @@ data class CompanionState(
     /** One turn went wrong but the call continues, e.g. "Didn't catch that". Cleared by the next turn. */
     val voiceTurnNotice: String = "",
     val voiceSessionTitle: String = "",
-    val voiceSpeaker: Boolean = true,
+    /** Where call audio can go and where it goes now; empty outside a call. */
+    val voiceRoutes: app.hermes.companion.voice.route.RouteState = app.hermes.companion.voice.route.RouteState(),
     val speechBackend: app.hermes.companion.model.SpeechBackend = app.hermes.companion.model.SpeechBackend.HOST,
     /** Who transcribes the caller in Hermes voice. The phone unless the user picked the host. */
     val transcriptionSource: app.hermes.companion.model.TranscriptionSource = app.hermes.companion.model.TranscriptionSource.PHONE,

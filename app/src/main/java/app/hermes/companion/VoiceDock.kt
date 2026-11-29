@@ -14,6 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import kotlinx.coroutines.flow.collectLatest
@@ -116,7 +118,11 @@ internal fun voiceEmptyTranscriptPrompt(state: CompanionState): String = when {
 }
 
 @Composable
-internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> Unit, onStop: () -> Unit, compact: Boolean = false) {
+internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> Unit, onStop: () -> Unit, compact: Boolean = false,
+    routes: AudioRouteActions = AudioRouteActions.None) {
+    var choosingRoute by remember { mutableStateOf(false) }
+    RouteNoticeEffect(state.voiceRoutes, routes)
+    val routeNote = routeStatusText(state.voiceRoutes)
     val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.medium)
     val notice = voiceDockNotice(state)
     val stageColor = when {
@@ -129,25 +135,31 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
         Row(Modifier.weight(1f).heightIn(min = if (compact) 48.dp else 64.dp)
             .clickable(role = Role.Button, onClick = onOpen).testTag("voice.stage.open")
             .semantics(mergeDescendants = true) {
-                contentDescription = "Open voice controls for ${state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "this conversation" }}, ${voiceStageLabel(state)}"
+                contentDescription = "Open voice controls for ${state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "this conversation" }}, ${voiceStageLabel(state)}" +
+                    (routeNote?.let { ". $it" } ?: "")
                 liveRegion = LiveRegionMode.Polite
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             VoiceOrb(voiceOrbStage(state), 28.dp)
             Column(Modifier.weight(1f).padding(vertical = if (compact) 0.dp else 6.dp)) {
                 if (!compact) Text(state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "Voice conversation" },
                     style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(notice ?: voiceStageLabel(state).replace("Preparing microphone…", "Preparing mic…")
+                Text(notice ?: routeNote ?: voiceStageLabel(state).replace("Preparing microphone…", "Preparing mic…")
                     .replace("Microphone muted", "Mic muted"), color = stageColor, style = CompanionType.Meta,
-                    maxLines = if (compact && notice == null) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    maxLines = if (compact && notice == null && routeNote == null) 1 else 3, overflow = TextOverflow.Ellipsis)
             }
         }
         IconButton(onClick = onMute, modifier = Modifier.size(48.dp).testTag("voice.stage.mute")
             .semantics { contentDescription = if (state.voiceMicrophoneMuted) "Resume microphone" else "Mute microphone" }) {
             VoiceControlIcon(if (state.voiceMicrophoneMuted) VoiceControlGlyph.MUTED else VoiceControlGlyph.MIC, CompanionColor.Text)
         }
+        IconButton(onClick = { choosingRoute = true }, modifier = Modifier.size(48.dp).testTag("voice.stage.route")
+            .semantics { contentDescription = routeControlDescription(state.voiceRoutes) }) {
+            MaterialSymbol(routeSymbol(state.voiceRoutes.active?.kind), CompanionColor.Text)
+        }
         ActionButton("End", onStop, kind = ActionKind.DANGER, modifier = Modifier.padding(start = 4.dp, end = 4.dp)
             .testTag("voice.stage.stop").semantics { contentDescription = "End voice conversation" })
     }
+    if (choosingRoute) AudioRouteSheet(state.voiceRoutes, routes, onDismiss = { choosingRoute = false })
 }
 
 /** What the call is doing, as the orb shows it. */
@@ -234,7 +246,7 @@ private fun rememberOrbPulse(): State<Float> = rememberInfiniteTransition(label 
 
 /** A phone-call control: a 64 dp circle with its word under it. */
 @Composable
-private fun CallControl(symbol: String, label: String, active: Boolean, onClick: () -> Unit, description: String,
+internal fun CallControl(symbol: String, label: String, active: Boolean, onClick: () -> Unit, description: String,
     modifier: Modifier = Modifier, state: String? = null, danger: Boolean = false) {
     val fill = when {
         danger -> CompanionColor.Danger
@@ -261,9 +273,11 @@ private fun CallControl(symbol: String, label: String, active: Boolean, onClick:
 
 /** Full-screen voice surface; callbacks retain the existing call state machine. */
 @Composable
-internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, onMute: () -> Unit, onSpeaker: () -> Unit,
+internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, onMute: () -> Unit, routes: AudioRouteActions,
     onStop: () -> Unit, onConversation: () -> Unit, onInterrupt: () -> Unit = {}) {
     BackHandler(onBack = onDismiss)
+    var choosingRoute by remember { mutableStateOf(false) }
+    RouteNoticeEffect(state.voiceRoutes, routes)
     Surface(
         modifier = Modifier.fillMaxSize()
             .semantics { isTraversalGroup = true }
@@ -319,6 +333,7 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                     }
                     val hint = when {
                         state.voicePauseReason.isNotBlank() -> state.voicePauseReason
+                        routeStatusText(state.voiceRoutes) != null -> routeStatusText(state.voiceRoutes)
                         state.voiceTurnNotice.isNotBlank() && !state.voiceHearing -> state.voiceTurnNotice
                         muted -> "Listening resumes when you unmute."
                         state.approval != null -> "Open the chat to review the request."
@@ -344,11 +359,11 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                 CallControl(if (muted) "mic_off" else "mic", if (muted) "Unmute" else "Mute", muted, onMute,
                     if (muted) "Resume microphone" else "Mute microphone", Modifier.testTag("voice.controls.mute"),
                     state = if (muted) "Muted" else "On")
-                CallControl(if (state.voiceSpeaker) "volume_up" else "volume_off", "Speaker", state.voiceSpeaker, onSpeaker,
-                    "Loudspeaker", Modifier.testTag("voice.stage.speaker"), state = if (state.voiceSpeaker) "On" else "Off")
+                AudioRouteControl(state.voiceRoutes, { choosingRoute = true }, Modifier.testTag("voice.stage.speaker"))
                 CallControl("call_end", "End", false, onStop, "End voice conversation", Modifier.testTag("voice.controls.stop"), danger = true)
             }
         }
+        if (choosingRoute) AudioRouteOverlay(state.voiceRoutes, routes, onDismiss = { choosingRoute = false })
     }
 }
 

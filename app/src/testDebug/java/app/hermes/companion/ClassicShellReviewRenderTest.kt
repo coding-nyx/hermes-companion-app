@@ -81,7 +81,7 @@ class ClassicShellReviewRenderTest {
                         "settings" -> SettingsBottomSheet(screen, {}, { _, _ -> }, {}, {}, onToggleStay = {},
                             onNtfyTopicChange = {}, onSaveNtfy = {}, onDisconnect = {}, onDismiss = {})
                         "profiles" -> ProfileBottomSheet(profiles, "ash", {}, {}, {})
-                        "voice" -> VoiceControlsSheet(screen.copy(voiceStreamState = VoiceStreamState.LISTENING), {}, {}, {}, {}, {})
+                        "voice" -> VoiceControlsSheet(screen.copy(voiceStreamState = VoiceStreamState.LISTENING), {}, {}, AudioRouteActions.None, {}, {})
                         "appearance" -> AppearanceScreen(AppearancePreferences(), {}, {}, {}, {})
                         else -> CompanionShell(screen, onOriginChange = {}, onConnect = {}, onSelectProfile = {}, onTab = {},
                             onOpenSession = {}, onNewThread = {}, onCloseChat = {}, onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, imeVisible = false)
