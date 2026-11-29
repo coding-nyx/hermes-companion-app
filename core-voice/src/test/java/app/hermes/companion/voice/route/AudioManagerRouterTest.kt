@@ -131,6 +131,32 @@ class AudioManagerRouterTest {
         assertEquals("the call is put on the speaker, not left where Android re-picked it", SPEAKER.id, port.active?.id)
     }
 
+    @Test fun theRouteIsUncertainWhileAVanishedHeadsetIsBeingWaitedOnSoTheEchoGuardsComeBackOn() = runTest {
+        val port = phone().apply { communication += BUDS }; asynchronous(port); val router = router(port); router.start()
+        assertFalse(RouteRules.echoRisk(router.state.value))
+        port.unplug(BUDS.id)
+        advanceTimeBy(300)
+        assertTrue(router.state.value.settling)
+        assertEquals("still shown as the headset", RouteKind.BLUETOOTH, router.state.value.active?.kind)
+        assertTrue("Android already re-picked the earpiece, so Hermes may be audible to the mic", RouteRules.echoRisk(router.state.value))
+        port.plug(BUDS); advanceTimeBy(100)
+        assertFalse(router.state.value.settling)
+        assertFalse("the headset is back", RouteRules.echoRisk(router.state.value))
+        port.unplug(BUDS.id); advanceTimeBy(2_000)
+        assertFalse(router.state.value.settling)
+        assertTrue(RouteRules.echoRisk(router.state.value))
+    }
+
+    @Test fun aPendingSwitchKeepsTheGuardsOnUntilItConfirms() = runTest {
+        val port = phone().apply { communication += WIRED }; val router = router(port); router.start()
+        port.stallIds += BUDS.id
+        port.plug(BUDS)
+        assertNotNull(router.state.value.pending)
+        assertTrue(RouteRules.echoRisk(router.state.value))
+        port.stallIds.clear(); port.confirm(BUDS.id)
+        assertFalse(RouteRules.echoRisk(router.state.value))
+    }
+
     @Test fun aHeadsetThatDropsAndReturnsInsideTheGraceChangesNothing() = runTest {
         val port = phone().apply { communication += BUDS }; asynchronous(port); val router = router(port); router.start()
         val seen = history(router)
@@ -280,6 +306,17 @@ class AudioManagerRouterTest {
         assertEquals(RouteKind.BLUETOOTH, router.state.value.active?.kind)
         assertNull(router.state.value.pending)
         assertNull(router.state.value.problem)
+        assertEquals("the platform confirmed before the poll: the arrival is still announced", RouteNotice.HEADSET_CONNECTED, router.state.value.notice)
+    }
+
+    @Test fun aSwitchThatTheUserPickedIsNotAnnouncedAsAHeadsetArriving() = runTest {
+        val port = phone().apply { communication += BUDS }; val router = router(port); router.start()
+        router.select(SPEAKER.id)
+        port.stallIds += BUDS.id
+        router.select(BUDS.id)
+        port.stallIds.clear(); port.confirm(BUDS.id)
+        assertEquals(RouteKind.BLUETOOTH, router.state.value.active?.kind)
+        assertNull(router.state.value.notice)
     }
 
     // ---- headphones that are only an output ----

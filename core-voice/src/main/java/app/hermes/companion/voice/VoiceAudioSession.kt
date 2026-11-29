@@ -22,8 +22,9 @@ class VoiceAudioSession(private val context: Context, port: AudioPort? = null) :
     // The router confines itself to the main thread, so acquire/release may run on the realtime peer's worker.
     private val router by lazy { AudioManagerRouter(port ?: AndroidAudioPort(context)) }
     override val routes: StateFlow<RouteState> get() = router.state
-    private var request: AudioFocusRequest? = null
-    private var ownsMode = false
+    // Acquired and released on the realtime worker, read from main.
+    @Volatile private var request: AudioFocusRequest? = null
+    @Volatile private var ownsMode = false
 
     override fun acquire(onLost: () -> Unit): Boolean {
         if (request != null) return true
@@ -43,7 +44,8 @@ class VoiceAudioSession(private val context: Context, port: AudioPort? = null) :
             manager.mode = AudioManager.MODE_IN_COMMUNICATION
             ownsMode = true
             // Unplugging a headset reroutes a call; it does not end it. The router follows device changes itself.
-            router.start()
+            // A router that did not start (main never answered) must not leave a call with no routing.
+            check(router.start()) { "Call audio routing did not start" }
             return true
         } catch (e: RuntimeException) {
             android.util.Log.w("VoiceAudio", "Call audio setup failed: ${e.javaClass.simpleName}")

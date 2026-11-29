@@ -555,9 +555,11 @@ class VoiceSessionController(
             var lastActive: Int? = null
             routes.collect { now ->
                 update { it.copy(voiceRoutes = now) }
-                echoRisk = RouteRules.echoRisk(now.active)
+                echoRisk = RouteRules.echoRisk(now)
                 val active = now.active?.id
-                val moved = active != null && active != lastActive && lastActive != null
+                // The first confirmed route counts too: a Bluetooth link is normally still pending when capture opens,
+                // and the recorder is only rebuilt when the microphone really differs.
+                val moved = active != null && active != lastActive
                 capture?.let { mic ->
                     mic.echoRisk = echoRisk
                     // A recorder opened for the old device keeps hearing it; follow the route, never end the call.

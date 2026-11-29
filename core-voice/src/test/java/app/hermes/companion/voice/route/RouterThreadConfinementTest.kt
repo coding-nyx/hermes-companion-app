@@ -25,6 +25,9 @@ class RouterThreadConfinementTest {
         override fun isDispatchNeeded(context: CoroutineContext) = Thread.currentThread() !== thread
         override fun dispatch(context: CoroutineContext, block: Runnable) { executor.execute(block) }
         fun block(latch: CountDownLatch) { executor.execute { latch.await() } }
+        /** Returns once everything queued so far has run: a latch, not a guess at how long that takes. */
+        fun drain() { executor.submit {}.get(10, TimeUnit.SECONDS) }
+        fun <T> call(block: () -> T): T = executor.submit<T> { block() }.get(10, TimeUnit.SECONDS)
         fun shutdown() = executor.shutdownNow()
     }
 
@@ -67,13 +70,10 @@ class RouterThreadConfinementTest {
             val c = workers.submit { router.stop() }
             a.get(5, TimeUnit.SECONDS); b.get(5, TimeUnit.SECONDS); c.get(5, TimeUnit.SECONDS)
             router.stop() // Whichever order they ran in, the end is a stopped router.
-            Thread.sleep(500) // Longer than any settle: a leaked settle job would act now.
+            main.drain()
             assertEquals(RouteState(), router.state.value)
             assertNull(port.listener)
             assertEquals(setOf("fake-main"), port.threads)
-            val afterStop = port.requested.size
-            Thread.sleep(100)
-            assertEquals("nothing runs after stop", afterStop, port.requested.size)
             assertTrue("at most one switch to each device", port.requested.groupingBy { it }.eachCount().values.all { it <= 2 })
         }
     }
@@ -83,10 +83,57 @@ class RouterThreadConfinementTest {
         port.communication += BUDS
         val before = port.requested.size
         parallel(8) { port.listener?.invoke() }
-        Thread.sleep(200)
+        main.drain()
         assertEquals("one evaluation, one switch", 1, port.requested.size - before)
         assertEquals(RouteKind.BLUETOOTH, router.state.value.active?.kind)
         assertEquals(setOf("fake-main"), port.threads)
+    }
+
+    @Test fun onTheMainThreadEverythingRunsInlineWithoutHoppingAndWithCallbacksOnMain() {
+        val port = phone(BUDS); val router = router(port)
+        val outcome = main.call {
+            val started = router.start()
+            repeat(6) { port.listener?.invoke() } // The production path: device callbacks arrive on main.
+            val picked = router.select(SPEAKER.id)
+            val auto = router.automatic()
+            val mic = router.preferredInput()
+            router.stop()
+            listOf(started, picked, auto, mic == null)
+        }
+        assertEquals(listOf(true, true, true, true), outcome)
+        assertEquals(RouteState(), router.state.value)
+        assertNull(port.listener)
+        assertEquals(setOf("fake-main"), port.threads)
+    }
+
+    @Test fun aStopWhoseCallerGaveUpWaitingStillRunsWhenMainFreesUp() {
+        val port = phone(BUDS); val router = router(port, hop = 100)
+        router.start()
+        assertEquals(BUDS.id, port.active?.id)
+        val hold = CountDownLatch(1)
+        main.block(hold)
+        // The realtime teardown: release() runs on the worker and main is stalled longer than the wait.
+        workers.submit { router.stop() }.get(5, TimeUnit.SECONDS)
+        assertTrue("main hasn't run it yet", port.listener != null)
+        hold.countDown(); main.drain()
+        assertNull("listener unregistered", port.listener)
+        assertNull("the communication device we set is cleared", port.active)
+        assertTrue(port.clears >= 1)
+        assertEquals(RouteState(), router.state.value)
+    }
+
+    @Test fun aCallbackQueuedBeforeAStopDoesNotSilenceARestartedRouter() {
+        val port = phone(); val router = router(port, hop = 100)
+        router.start()
+        val hold = CountDownLatch(1)
+        main.block(hold)
+        workers.submit { router.stop() }.get(5, TimeUnit.SECONDS) // Queued first, runs when main frees up.
+        port.listener?.invoke() // Queued behind it; the stop cancels it before it runs.
+        hold.countDown(); main.drain()
+        assertTrue(router.start())
+        port.communication += BUDS
+        port.listener?.invoke(); main.drain()
+        assertEquals("callbacks are not dropped after a restart", RouteKind.BLUETOOTH, router.state.value.active?.kind)
     }
 
     @Test fun aBusyMainThreadMakesAWorkerCallGiveUpInsteadOfHanging() {

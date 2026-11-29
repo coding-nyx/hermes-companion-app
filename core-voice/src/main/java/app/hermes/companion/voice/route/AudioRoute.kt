@@ -60,6 +60,8 @@ data class RouteState(
     val notice: RouteNotice? = null,
     /** The "Nearby devices" permission isn't granted, so Android may hide Bluetooth devices from the list. */
     val needsBluetoothPermission: Boolean = false,
+    /** A headset just vanished and the call is waiting to see whether it returns: where audio goes is uncertain. */
+    val settling: Boolean = false,
 )
 
 /** A platform audio device reduced to what routing needs, so the rules run without Android objects. */
@@ -122,6 +124,12 @@ object RouteRules {
      * guards stay on rather than risk Hermes answering itself.
      */
     fun echoRisk(active: AudioRoute?): Boolean = active == null || !active.isHeadset || active.kind == RouteKind.HEADPHONES
+
+    /**
+     * [echoRisk] for the whole state: while a switch is pending or a vanished headset is being waited out, Android may
+     * already be playing through the speaker or earpiece, so the guards stay on until the route is known.
+     */
+    fun echoRisk(state: RouteState): Boolean = state.settling || state.pending != null || echoRisk(state.active)
 
     /** An output device that is Bluetooth: where "Headphones" audio is really going when the route is honest. */
     fun isBluetoothOutput(type: Int): Boolean = type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
