@@ -267,16 +267,29 @@ class VoiceSessionControllerTest {
         Fixture().use { f ->
             f.start()
             f.audio.route.value = RouteState(available = listOf(speaker), active = speaker)
-            assertEquals("the first route is not a change", 0, f.mic.routeChanges)
+            assertEquals("the first confirmed route reaches capture too; it skips the rebuild if the mic is the same", 1, f.mic.routeChanges)
             f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
-            assertEquals(1, f.mic.routeChanges)
-            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds, notice = RouteNotice.HEADSET_CONNECTED)
-            assertEquals("a notice alone is not a new route", 1, f.mic.routeChanges)
-            f.audio.route.value = RouteState(available = listOf(speaker), active = speaker, notice = RouteNotice.HEADSET_REMOVED)
             assertEquals(2, f.mic.routeChanges)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds, notice = RouteNotice.HEADSET_CONNECTED)
+            assertEquals("a notice alone is not a new route", 2, f.mic.routeChanges)
+            f.audio.route.value = RouteState(available = listOf(speaker), active = speaker, notice = RouteNotice.HEADSET_REMOVED)
+            assertEquals(3, f.mic.routeChanges)
             assertTrue(f.voice.isActive)
             assertNull(f.state.value.error)
             assertEquals(RouteNotice.HEADSET_REMOVED, f.state.value.voiceRoutes.notice)
+        }
+    }
+
+    @Test fun theMicrophoneMovesTheFirstTimeAPendingSwitchConfirms() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            // Bluetooth is normally still connecting when capture opens: nothing is active yet.
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = null, pending = buds)
+            assertEquals(0, f.mic.routeChanges)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            assertEquals("the first confirmation moves the microphone", 1, f.mic.routeChanges)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            assertEquals(1, f.mic.routeChanges)
         }
     }
 
@@ -285,9 +298,24 @@ class VoiceSessionControllerTest {
             f.start()
             f.audio.route.value = RouteState(available = listOf(speaker, buds), active = speaker)
             f.audio.route.value = RouteState(available = listOf(speaker, buds), active = speaker, pending = buds)
-            assertEquals(0, f.mic.routeChanges)
-            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
             assertEquals(1, f.mic.routeChanges)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            assertEquals(2, f.mic.routeChanges)
+        }
+    }
+
+    @Test fun theEchoGuardsStayOnWhileTheRouteIsUncertain() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            assertFalse(f.mic.echoRisk)
+            // The headset just vanished: Android already re-picked the earpiece, but the call is waiting to see.
+            f.audio.route.value = RouteState(available = listOf(speaker), active = buds, settling = true)
+            assertTrue("Hermes may already be coming out of the phone", f.mic.echoRisk)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = buds)
+            assertFalse(f.mic.echoRisk)
+            f.audio.route.value = RouteState(available = listOf(speaker, buds), active = speaker, pending = buds)
+            assertTrue(f.mic.echoRisk)
         }
     }
 

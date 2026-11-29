@@ -95,18 +95,19 @@ class VoiceAudioSessionRoutingTest {
         val worker = Thread { acquired = session.acquire {} }
         looper.pause()
         worker.start()
-        // The worker waits for main to run its request; let the main looper do so.
-        val deadline = System.currentTimeMillis() + 5_000
-        while (worker.isAlive && System.currentTimeMillis() < deadline) { looper.idle(); Thread.sleep(5) }
-        worker.join(1_000)
+        runMainUntilDone(looper, worker)
         assertTrue(acquired)
         assertEquals(RouteKind.SPEAKER, session.routes.value.active?.kind)
         val releaser = Thread { session.release() }
         releaser.start()
-        while (releaser.isAlive && System.currentTimeMillis() < deadline) { looper.idle(); Thread.sleep(5) }
-        releaser.join(1_000)
+        runMainUntilDone(looper, releaser)
         assertNull(session.routes.value.active)
         assertEquals(1, port.clears)
+    }
+
+    /** The worker waits for main to run its request; run main's queue each time the worker is still waiting. */
+    private fun runMainUntilDone(looper: org.robolectric.shadows.ShadowLooper, worker: Thread) {
+        while (worker.isAlive) { looper.idle(); worker.join(20) }
     }
 
     @Test fun anotherCallOwningAudioLeavesRoutingAlone() {
