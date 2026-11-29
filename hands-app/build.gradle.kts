@@ -22,6 +22,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
+    sourceSets.getByName("test").java.srcDir("../testsupport/insets")
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -43,6 +44,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.security.crypto)
+    implementation(libs.okhttp)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment.ktx)
     implementation("com.google.mlkit:text-recognition:16.0.1")

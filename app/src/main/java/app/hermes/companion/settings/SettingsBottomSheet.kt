@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hermes.companion.CompanionState
 import app.hermes.companion.MainTab
 import app.hermes.companion.design.*
@@ -64,7 +65,7 @@ fun SettingsBottomSheet(
     LaunchedEffect(page) {
         if (page == "Background connection") backgroundPolicy = BatteryBackgroundPolicy.status(context)
     }
-    ModalBottomSheet(onDismissRequest = { if (page == "Settings") onDismiss() else page = "Settings" }, sheetState = sheetState,
+    CompanionSheet(onDismissRequest = { if (page == "Settings") onDismiss() else page = "Settings" }, sheetState = sheetState,
         containerColor = CompanionColor.Void, contentColor = CompanionColor.Text,
         modifier = Modifier.testTag("settings.sheet")) {
         val scroll = remember(page) { androidx.compose.foundation.ScrollState(0) }
@@ -88,6 +89,9 @@ fun SettingsBottomSheet(
                     }
                     GroupedSection("App & privacy") {
                         PreferenceRow("Appearance", "Theme and Android text settings", onClick = { page = "Appearance" }, modifier = Modifier.testTag("settings.appearance"))
+                        val callsOn by app.hermes.companion.calls.LocalCallsSettings.current.ui.collectAsStateWithLifecycle()
+                        PreferenceRow("Incoming calls", "Let agents you choose ring you", value = if (callsOn.enabled) "On" else "Off",
+                            onClick = { page = "Incoming calls" }, modifier = Modifier.testTag("settings.calls.open"))
                         PreferenceRow("Background connection", if (state.stayConnected) "On" else "Off", onClick = { page = "Background connection" }, modifier = Modifier.testTag("settings.background.open"))
                         PreferenceRow("Privacy & phone access", "Hands phone control, notification sharing and app lock", onClick = { onTab(MainTab.DEVICE) })
                     }
@@ -174,6 +178,7 @@ fun SettingsBottomSheet(
                         ActionButton("Save", onSaveNtfy, modifier = Modifier.testTag("settings.ntfy.save"), kind = ActionKind.PRIMARY)
                     }
                 }
+                "Incoming calls" -> IncomingCallsPage()
                 "Appearance" -> {
                     // The sheet heading already says Appearance.
                     GroupedSection("Display") {
@@ -199,7 +204,6 @@ fun SettingsBottomSheet(
                         PreferenceRow("Live voice calls", state.nativeVoiceStatus?.reason?.takeIf { it.isNotBlank() } ?: "Talk with your agent in real time. Not turned on for this host yet.")
                     }
                     GroupedSection("Planned") {
-                        PreferenceRow("Incoming calls", "Agents calling you. Coming later.")
                         PreferenceRow("Managing your host", "Projects, skills, tools and connectors. Coming later.")
                     }
                     Text("If something here shows an error, check your sign-in or network first. It doesn’t always mean the feature is missing.", style = CompanionType.Caption)

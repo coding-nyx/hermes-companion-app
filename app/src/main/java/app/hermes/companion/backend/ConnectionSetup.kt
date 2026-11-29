@@ -23,14 +23,14 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
     var signIn by remember(state.runtime) { mutableStateOf(false) }
     val compactHeader = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp / androidx.compose.ui.platform.LocalDensity.current.fontScale < 540f
     val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding()
+    Column(Modifier.fillMaxSize().background(CompanionColor.Void).statusBarsPadding().displayCutoutPadding()
         .navigationBarsPadding().imePadding().testTag("backend.setup")) {
         Column(Modifier.fillMaxWidth().background(CompanionColor.Void)
             .padding(horizontal = CompanionSpace.Page).padding(top = if (largeText) 12.dp else 24.dp, bottom = if (largeText) 8.dp else 12.dp)
             .testTag("backend.setup.header")) {
             Row(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onExit)
                 .semantics { contentDescription = "Back to connections" },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                 RobotMark(size = 26.dp, awake = false)
                 Text("Companion", style = CompanionType.TitleSmall)
             }
@@ -126,7 +126,7 @@ fun SavedConnectionRows(state: BackendWorkspaceState,coordinator: BackendCoordin
     var forget by remember { mutableStateOf<AgentConnection?>(null) }
     state.connections.forEach { connection ->
         GroupSurface(padded=false) {
-            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable { onChangeConnection { coordinator.openConnection(connection) } }.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable { onChangeConnection { coordinator.openConnection(connection) } }.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(CompanionSpace.Sm)) {
                 RuntimeMark(connection.runtime,Modifier.size(24.dp))
                 Column(Modifier.weight(1f)) {
                     Text(connection.name,style=CompanionType.RowTitle)

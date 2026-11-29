@@ -58,7 +58,6 @@ class NativeWebRtcDeviceTest {
         val audio = object : VoiceAudioSessionControl {
             override fun acquire(onLost: () -> Unit): Boolean { acquired = true; return true }
             override fun release() = Unit
-            override fun useSpeaker(enabled: Boolean) = true
         }
         val p = NativeWebRtcPeer(denied, NativeCallContext("http://fixture", "test", "fixture", 3), audio)
         try { assertNotNull(runCatching { p.offer(true) }.exceptionOrNull()); assertFalse(acquired); assertEquals(NativeCallPhase.FAILED, p.phase.value) }

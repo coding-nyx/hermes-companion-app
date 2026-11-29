@@ -52,7 +52,7 @@ class OpenCanvasScreensRenderTest {
                         "context" -> SessionContextBottomSheet(SessionContextPanel("http://fixture", session, 1, false, error = "Connection lost. Refresh to try again."), {}, {})
                         "controls" -> SessionControlsBottomSheet(SessionControlsPanel(DraftOwner("http://fixture", "coder", session.id), session, 1, loading = false,
                             settings = NativeSessionSettings("fixture", "custom", "high", "normal")), {}, { _, _, _ -> }, {}, {}, {})
-                        "voice" -> VoiceControlsSheet(screen.copy(voiceStreamState = VoiceStreamState.MUTED, voiceMicrophoneMuted = true), {}, {}, {}, {}, {})
+                        "voice" -> VoiceControlsSheet(screen.copy(voiceStreamState = VoiceStreamState.MUTED, voiceMicrophoneMuted = true), {}, {}, AudioRouteActions.None, {}, {})
                         "lock" -> BiometricLockOverlay({})
                         else -> CompanionShell(screen, onOriginChange = {}, onConnect = {}, onSelectProfile = {}, onTab = {},
                             onOpenSession = {}, onNewThread = {}, onCloseChat = {}, onDraftChange = {}, onSend = {}, onInterrupt = {}, onApproval = {}, imeVisible = false)

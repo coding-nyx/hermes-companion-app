@@ -69,6 +69,6 @@ class MessageReadAloudTest {
         var granted = true; var held = false; var releases = 0; var lost: () -> Unit = {}
         override fun acquire(onLost: () -> Unit): Boolean { lost = onLost; held = granted; return granted }
         override fun release() { if (held) { held = false; releases++ } }
-        override fun useSpeaker(enabled: Boolean) = held
+        override fun autoRoute() = held
     }
 }

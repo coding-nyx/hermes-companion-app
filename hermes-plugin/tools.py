@@ -37,6 +37,19 @@ def _dump(payload: dict) -> str:
 
 
 ERROR_HINTS = {
+    "calls_disabled": "the host owner switched calls off; do not try to work around it, message the user in chat instead",
+    "consent_off": "the user has not turned on incoming calls on their phone; message them in chat instead and do not ask again soon",
+    "agent_not_allowed": "the user has not allowed calls from this agent on their phone; use chat instead",
+    "agent_paused": "calls from this agent are paused after missed calls; use chat until the user re-enables them",
+    "schedule_not_allowed": "this schedule is not marked 'may call me' on the user's phone; use chat instead",
+    "untrusted_trigger": "calls are only allowed while you answer the user in their own chat (or a schedule they allowed); never from rooms, notifications or webhooks",
+    "cooldown": "a call was just made or missed; wait for retry_after_s and prefer a chat message",
+    "rate_limited": "the call limit is reached; use chat, and do not retry until retry_after_s",
+    "quiet_hours": "the user's quiet hours are on; leave a chat message instead",
+    "dnd": "the phone is in Do Not Disturb; leave a chat message instead",
+    "busy": "the phone is ringing or in a call; do not call again, check companion_call_status",
+    "device_unreachable": "the phone is offline and has no push registered; leave a chat message",
+
     "observation_unavailable": "the current screen could not be observed; discard old refs, check mobile_power_state and take a new mobile_snapshot before another gesture; do not repeat the previous action blindly",
     "screen_off": "the display is off; ask the operator to wake the phone, then obtain a readable mobile_snapshot before another gesture",
     "screen_locked": "the phone is locked; ask the operator to unlock it, then obtain a readable mobile_snapshot before another gesture",
@@ -101,6 +114,7 @@ ERROR_HINTS = {
     "arm_failed": "the phone refused to arm; check mobile_status, unlock the phone and start the Hands service if needed",
     "hands_required": "install/open Hands and approve Companion as its client; no local Companion controller exists",
     "hands_unavailable": "open Hands and start its connection service; Companion never falls back to local controls",
+    "hands_version_mismatch": "Companion and Hands need matching updates; ask the user to update whichever app the message names, then retry",
     "permission_denied": "open Hands → Access; the operator approves the named Android permission locally, then call mobile_arm again. Companion cannot grant Hands permissions",
     "primary_handoff_required": "this tool opens the physical phone; use allow_primary_handoff=true only when the user explicitly requested that handoff, otherwise stay on the agent display",
     "pairing_active": "phone access is paused for local client approval; wait for the operator to finish, then request a new session",
@@ -416,6 +430,111 @@ def _room_guard() -> None:
     if isinstance(verdict, dict) and verdict.get("in_room_turn") and not verdict.get("allowed", True):
         holder = verdict.get("hands") or "nobody"
         raise BrokerError("room_hands", f"you are in a room turn; only {holder} may drive the phone here")
+
+
+def _calls_relay(method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
+    """Loopback call into the relay's incoming-calls routes (host-only, no credential)."""
+    import os
+    import urllib.error
+    import urllib.request
+
+    base = (os.environ.get("HERMES_COMPANION_RELAY_URL") or "http://127.0.0.1:9120").rstrip("/")
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(f"{base}{path}", data=data, method=method,
+                                 headers={"Content-Type": "application/json"} if data else {})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            return resp.status, json.loads(resp.read().decode() or "{}")
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.code, json.loads(exc.read().decode() or "{}")
+        except ValueError:
+            return exc.code, {"error": "relay_error"}
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise BrokerError("relay_unavailable", f"the companion relay is not reachable: {exc}") from exc
+
+
+def _calls_error(payload: dict) -> str:
+    code = str(payload.get("error") or "call_failed")
+    exc = BrokerError(code, str(payload.get("message") or code))
+    out = json.loads(_err(exc))
+    if payload.get("retry_after_s") is not None:
+        out["retry_after_s"] = payload["retry_after_s"]
+    return _dump(out)
+
+
+def make_call_handlers():
+    """companion_call_me / companion_call_status. A notification-class action, not a mobile_* control tool."""
+    import hashlib
+
+    try:
+        from .calls import classify_trigger
+    except ImportError:
+        from calls import classify_trigger
+
+    def _session(kwargs: dict) -> tuple[str, str]:
+        sid = str(kwargs.get("session_id") or "")
+        key = str(kwargs.get("session_key") or "")
+        if not key:
+            try:
+                from tools.approval_context import get_current_session_key  # type: ignore
+                key = str(get_current_session_key(default="") or "")
+            except (ImportError, AttributeError):
+                key = ""
+        return sid, key
+
+    def companion_call_me(params, **kwargs):
+        try:
+            args = dict(params or {})
+            reason = args.get("reason")
+            if not isinstance(reason, str) or not reason.strip():
+                raise BrokerError("invalid_args", "reason is required")
+            sid, key = _session(kwargs)
+            import os
+            trigger, schedule_id = classify_trigger(sid, key, os.environ.get("COMPANION_TURN_KIND", ""))
+            profile = _current_profile()
+            digest = hashlib.sha256(f"{sid}|{profile}|{reason.strip()[:140]}".encode()).hexdigest()[:32]
+            body = {
+                "profile": profile or "default", "agent": profile or "default", "session_id": sid,
+                "reason": reason, "context": args.get("context") or "", "urgency": args.get("urgency", "normal"),
+                "trigger": trigger, "idempotency_key": digest,
+            }
+            if schedule_id:
+                body["schedule_id"] = schedule_id
+                # Best effort: a readable name for the phone's switch, when the runtime exposes one. Display text only.
+                label = os.environ.get("HERMES_CRON_JOB_NAME", "").strip()
+                if label:
+                    body["schedule_name"] = label
+            if args.get("expires_in") is not None:
+                body["expires_in"] = args["expires_in"]
+            if args.get("device"):
+                body["device"] = str(args["device"])
+            status, payload = _calls_relay("POST", "/companion/calls/invite", body)
+            if status >= 400 or not payload.get("ok"):
+                return _calls_error(payload)
+            inv = payload.get("invitation") or {}
+            return _dump({
+                "ok": True, "invitation_id": inv.get("id"), "state": inv.get("state"),
+                "expires_at": inv.get("expires_at"), "duplicate": bool(payload.get("duplicate")),
+                "hint": "the call was sent to the phone; check companion_call_status once after the ring window, never loop",
+            })
+        except BrokerError as exc:
+            return _err(exc)
+
+    def companion_call_status(params, **kwargs):
+        del kwargs
+        try:
+            inv_id = str((params or {}).get("invitation_id") or "").strip()
+            if not re.fullmatch(r"inv_[0-9a-f]{24}", inv_id):
+                raise BrokerError("invalid_args", "invitation_id must come from companion_call_me")
+            status, payload = _calls_relay("GET", f"/companion/calls/status/{inv_id}")
+            if status >= 400 or not payload.get("ok"):
+                return _calls_error(payload)
+            return _dump(payload)
+        except BrokerError as exc:
+            return _err(exc)
+
+    return {"companion_call_me": companion_call_me, "companion_call_status": companion_call_status}
 
 
 def make_handlers(broker: Broker, working_lease=None):
@@ -1898,7 +2017,7 @@ def armed_hint(paired: bool, armed: bool) -> str | None:
             "Use Hands Access for local permission approval and Hands Alerts for one recipient client's notification scope. "
             "Permission-opening tools stop control and return local_approval_required; after the operator completes the Android grant, arm again. "
             "Accessibility ON can use Hands WRITE_SECURE_SETTINGS when already granted; otherwise it opens local approval. "
-            "Normal ARM may recover Hands Accessibility only for primary Accessibility, or Hybrid with Shizuku unavailable, "
+            "Normal ARM may recover Hands Accessibility only for primary Accessibility, or Automatic (`hybrid`) with Shizuku unavailable, "
             "when no OFF is saved; never for direct-only, agent-display or Shizuku-backed ARM. "
             "Separate agent-screen tools use Hands: inspect "
             "mobile_agent_screen_status, require target=agent and the Hands service running, "

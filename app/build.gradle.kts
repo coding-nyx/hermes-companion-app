@@ -112,6 +112,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
+    // The inset-safety harness is shared with hands-app, so both apps run the same checks.
+    sourceSets.getByName("testDebug").java.srcDir("../testsupport/insets")
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/9/previous-compilation-data.bin")
         // The APK stays universal. Only the speech libraries are arm64-only: skip sherpa-onnx's other CPUs (about 18 MB).
@@ -152,6 +154,12 @@ dependencies {
     implementation(project(":core-backend"))
     implementation(libs.androidx.security.crypto)
     implementation("com.google.firebase:firebase-messaging:25.0.1")
+    // Call push through the user's own ntfy server (UnifiedPush). 3.0.x is built with the Kotlin version this project uses; no Google service.
+    implementation("org.unifiedpush.android:connector:3.0.10") {
+        // The connector pulls the JVM build of Tink; security-crypto already brings the Android build, and the two share classes.
+        exclude(group = "com.google.crypto.tink", module = "tink")
+    }
+    implementation("com.google.crypto.tink:tink-android:1.17.0")
     implementation("io.github.webrtc-sdk:android:150.7871.01")
     implementation(project(":core-voice"))
     implementation(project(":core-model"))

@@ -91,7 +91,12 @@ class NativeWebRtcPeer(
     suspend fun mute(muted: Boolean) = withContext(worker) {
         checkOpen(); microphoneMuted = muted; track?.setEnabled(!muted); module?.setMicrophoneMute(muted)
     }
-    suspend fun speaker(enabled: Boolean): Boolean = withContext(worker) { checkOpen(); audio.useSpeaker(enabled) }
+    /** Call audio routing, main thread only. The peer joins the router's choice and never picks a device itself. */
+    val audioSession: VoiceAudioSessionControl get() = audio
+    /** The microphone that belongs to the call's route; the audio module restarts its recorder on it. Null leaves it to Android. */
+    suspend fun preferInput(device: android.media.AudioDeviceInfo?) = withContext(worker) {
+        if (!closed) runCatching { module?.setPreferredInputDevice(device) }
+    }
     suspend fun send(messages: List<String>) = withContext(worker) {
         checkOpen()
         val active = requireNotNull(channel) { "Live event channel is unavailable" }

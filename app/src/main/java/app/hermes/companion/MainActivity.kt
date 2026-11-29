@@ -1,5 +1,8 @@
 package app.hermes.companion
 
+import app.hermes.companion.calls.AppCallsSettings
+import app.hermes.companion.calls.IncomingCallActivity
+import app.hermes.companion.calls.LocalCallsSettings
 import app.hermes.companion.backend.BackendWorkspaceScreen
 import android.Manifest
 import android.app.KeyguardManager
@@ -60,6 +63,8 @@ class MainActivity : FragmentActivity() {
     /** Shared RequestPermission launcher — Activity-scoped to avoid Compose requestCode overflow. */
     private var pendingPermissionAction: (() -> Unit)? = null
     private var pendingPermissionDeny: (() -> Unit)? = null
+    /** Android will no longer show the nearby-devices prompt, so the picker sends the user to Settings instead. */
+    private var nearbyBlocked by mutableStateOf(false)
     private lateinit var permissionLauncher: ActivityResultLauncher<String>
     private lateinit var handsConnectLauncher: ActivityResultLauncher<Intent>
 
@@ -103,6 +108,8 @@ class MainActivity : FragmentActivity() {
         val autoConnect = intent.getBooleanExtra(EXTRA_AUTOCONNECT, originExtra != null)
         setContent {
             CompanionAppTheme {
+              androidx.compose.runtime.CompositionLocalProvider(
+                  LocalCallsSettings provides remember { AppCallsSettings(app, applicationContext, lifecycleScope) }) {
                 CompanionSystemBars(window)
                 val vm: CompanionViewModel = viewModel(factory = CompanionViewModel.factory(app))
                 val openHands: () -> Unit = {
@@ -195,6 +202,16 @@ class MainActivity : FragmentActivity() {
                         // Consume so a config change does not replay the request.
                         intent.data = null
                     }
+                }
+
+                // An incoming call was answered on its own screen: take the user into that call's conversation and start voice.
+                // The app lock still applies: voice never starts behind the lock overlay. The answer waits for the unlock, then continues.
+                LaunchedEffect(reconnect, intent.action, state.appLocked) {
+                    if (intent.action != IncomingCallActivity.ACTION_ANSWER_CALL || !trusted(intent, app)) return@LaunchedEffect
+                    if (state.appLocked) return@LaunchedEffect
+                    val id = intent.getStringExtra(IncomingCallActivity.EXTRA_ID).orEmpty()
+                    intent.action = null
+                    app.incomingCalls.answeredCall()?.takeIf { it.id == id }?.let { vm.answerCall(it) }
                 }
 
                 // Share-to-Companion: hold shared text until a conversation is open, then put it in
@@ -314,6 +331,24 @@ class MainActivity : FragmentActivity() {
                         permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
+                // Headsets: Android lists Bluetooth audio devices only to an app that holds the nearby-devices permission.
+                val audioRoutes = AudioRouteActions(
+                    onSelect = vm::selectVoiceRoute,
+                    onClearNotice = vm::clearVoiceRouteNotice,
+                    onAllowBluetooth = {
+                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                            vm.refreshVoiceRoutes()
+                        } else if (nearbyBlocked) {
+                            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                        } else {
+                            pendingPermissionAction = { nearbyBlocked = false; vm.refreshVoiceRoutes() }
+                            // After a refusal Android stops showing the prompt once it no longer offers a rationale.
+                            pendingPermissionDeny = { nearbyBlocked = !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT) }
+                            permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        }
+                    },
+                    nearbyBlocked = nearbyBlocked,
+                )
                 val withStudioMicrophonePermission: (() -> Unit) -> Unit = { action ->
                     val target = runCatching { studioVoiceTarget(vm.backendWorkspace.state.value) }
                         .onFailure { vm.noteError(it.message) }.getOrNull()
@@ -339,7 +374,7 @@ class MainActivity : FragmentActivity() {
                         if (vm.state.value.isVoiceStreamActive || !vm.speechBlocked()) withStudioMicrophonePermission { vm.startStudioVoice() }
                     },
                     onToggleVoiceMicrophone = vm::toggleVoiceMicrophone,
-                    onToggleVoiceSpeaker = vm::toggleVoiceSpeaker,
+                    audioRoutes = audioRoutes,
                     onStopVoiceStream = { vm.stopVoiceStream() },
                     onReturnToVoiceConversation = vm::returnToStudioVoiceConversation,
                     onStopVoicePlayback = vm::stopVoicePlayback,
@@ -547,7 +582,7 @@ class MainActivity : FragmentActivity() {
                     onVoicePacing = vm::setVoicePacing, onStopVoicePlayback = vm::stopVoicePlayback, onLoadVoiceOptions = vm::loadVoiceOptions,
                     onVoiceClick = dictate,
                     onToggleVoiceStream = toggleVoiceStream,
-                    onToggleVoiceSpeaker = vm::toggleVoiceSpeaker,
+                    audioRoutes = audioRoutes,
                     onToggleVoiceMicrophone = vm::toggleVoiceMicrophone,
                     onStopVoiceStream = { vm.stopVoiceStream() },
                     onReturnToVoiceConversation = vm::returnToVoiceConversation,
@@ -601,6 +636,7 @@ class MainActivity : FragmentActivity() {
                 if (state.speechModelPrompt && !state.appLocked) SpeechModelDialog(
                     state.speechModel, vm.speechModelActions, onDismiss = vm::dismissSpeechModelPrompt)
                 }
+              }
             }
         }
     }
@@ -616,6 +652,12 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         reconnectNonce.value++
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from Settings after allowing nearby devices: list the Bluetooth headsets without another tap.
+        (application as CompanionApp).voiceController?.refreshRoutes()
     }
 
     private fun trusted(intent: Intent?, app: CompanionApp): Boolean =

@@ -16,7 +16,7 @@ import app.hermes.companion.model.SavedGateway
 @Composable
 internal fun HostSwitchSheet(state: CompanionState, onSelect: (SavedGateway) -> Unit,
     onManage: () -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    CompanionSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)
             .testTag("context.host.sheet"), verticalArrangement = Arrangement.spacedBy(20.dp)) {

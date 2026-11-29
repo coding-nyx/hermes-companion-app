@@ -9,6 +9,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import app.hermes.companion.domain.DeviceLanePolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -20,7 +21,17 @@ internal class HandsPackageIntentTools(
     private val context: Context,
     private val isProtectedPackage: (String) -> Boolean,
     private val runShell: ((String) -> JSONObject)? = null,
+    /** Packages an implicit intent would open, as far as Android lets Hands see. Replaceable in tests. */
+    private val resolveTargets: (Intent) -> List<String> = { intent -> LaunchGuard.resolve(context, intent) },
 ) {
+    private fun refusedPackage(pkg: String) =
+        isProtectedPackage(pkg) || pkg == context.packageName || LaunchGuard.isGuardedPackage(pkg)
+
+    /** Refuses launches that explicitly or implicitly reach a protected app, Hands itself, Settings or the package installer. */
+    private fun requireLaunchAllowed(intent: Intent) {
+        if (LaunchGuard.reachesGuardedSurface(intent, ::refusedPackage, resolveTargets)) throw IllegalStateException("protected_package")
+    }
+
     fun execute(action: String, args: JSONObject, checkAllowed: () -> Unit): JSONObject? {
         if (action !in ACTIONS) return null
         checkAllowed()
@@ -37,10 +48,16 @@ internal class HandsPackageIntentTools(
         val uriText = args.getString("uri").trim()
         require(uriText.isNotEmpty()) { "uri is required" }
         val pkg = args.optString("package").takeIf { it.isNotBlank() }?.also {
-            if (isProtectedPackage(it)) throw IllegalStateException("protected_package")
+            if (refusedPackage(it)) throw IllegalStateException("protected_package")
         }
         val mime = args.optString("mime_type").takeIf { it.isNotBlank() }
         val displayId = args.optInt("display_id", 0)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            if (mime != null) setDataAndType(Uri.parse(uriText), mime) else data = Uri.parse(uriText)
+            if (pkg != null) setPackage(pkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        requireLaunchAllowed(intent)
         if (displayId > 0) {
             val cmdFn = runShell ?: throw IllegalStateException("shizuku_required")
             val pkgFlag = if (pkg != null) " -p ${shellQuote(pkg)}" else ""
@@ -51,11 +68,6 @@ internal class HandsPackageIntentTools(
             return JSONObject().put("opened", true).put("uri", uriText).put("display_id", displayId).put("source", "shizuku")
         }
 
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            if (mime != null) setDataAndType(Uri.parse(uriText), mime) else data = Uri.parse(uriText)
-            if (pkg != null) setPackage(pkg)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
         context.startActivity(intent)
         return JSONObject().put("opened", true).put("uri", uriText).put("display_id", 0)
     }
@@ -63,7 +75,7 @@ internal class HandsPackageIntentTools(
     private fun launchIntent(args: JSONObject): JSONObject {
         val actionName = args.optString("action").takeIf { it.isNotBlank() }
         val pkg = args.optString("package").takeIf { it.isNotBlank() }?.also {
-            if (isProtectedPackage(it)) throw IllegalStateException("protected_package")
+            if (refusedPackage(it)) throw IllegalStateException("protected_package")
         }
         val className = args.optString("class_name").takeIf { it.isNotBlank() }
         val dataUri = args.optString("data_uri").takeIf { it.isNotBlank() }
@@ -93,6 +105,7 @@ internal class HandsPackageIntentTools(
             }
             if (!broadcast) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        requireLaunchAllowed(intent)
 
         if (broadcast) {
             context.sendBroadcast(intent)
@@ -191,7 +204,7 @@ internal class HandsPackageIntentTools(
     private fun managePackage(args: JSONObject): JSONObject {
         val pkg = args.getString("package").trim()
         require(pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+"))) { "invalid_package" }
-        if (isProtectedPackage(pkg)) throw IllegalStateException("protected_package")
+        if (refusedPackage(pkg)) throw IllegalStateException("protected_package")
         val op = args.getString("operation").lowercase()
         val cmdFn = runShell ?: throw IllegalStateException("shizuku_required")
 
@@ -230,4 +243,100 @@ internal class HandsPackageIntentTools(
             "device.packages.manage",
         )
     }
+}
+
+/**
+ * Launch targets that stay off limits to agents whatever the owner's protected list says: Hands itself, Settings, the
+ * package installer and the permission screens. They are the screens that can grant access, install or remove apps, or
+ * change what Hands is allowed to do. Checked on the package, the component, the action, the data (an implicit intent can
+ * reach these without naming them), the selector, and on what the intent would resolve to.
+ *
+ * The resolve step only sees packages Hands may query: Android 11+ hides everything else, so the manifest lists every
+ * guarded package in `<queries>` (and there is deliberately no QUERY_ALL_PACKAGES). Apps on the owner's protected list
+ * are caught when named (package or component) but not by resolution, because they cannot be listed in advance.
+ * This guard is separate from the owner's protected apps, which the owner edits on the Control tab.
+ */
+internal object LaunchGuard {
+    /** Also declared in the manifest `<queries>`; a test keeps the two in step. */
+    val GUARDED_PACKAGES = listOf(
+        "com.android.settings", "com.samsung.android.settings",
+        "com.android.packageinstaller", "com.google.android.packageinstaller", "com.samsung.android.packageinstaller",
+        "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+    )
+    private val GUARDED_ACTION_PREFIXES = listOf(
+        "android.settings.", "com.android.settings.",
+        // Permission grants and reviews, default-app and role requests, device-admin and credential screens.
+        "android.content.pm.action.", "android.permission.", "com.android.permissioncontroller.",
+        "android.app.role.action.", "android.app.admin.action.",
+        "android.telecom.action.CHANGE_DEFAULT", "android.provider.Telephony.ACTION_CHANGE_DEFAULT",
+    )
+    private val GUARDED_ACTIONS = setOf(
+        Intent.ACTION_DELETE, Intent.ACTION_UNINSTALL_PACKAGE, Intent.ACTION_INSTALL_PACKAGE,
+        "android.intent.action.MANAGE_APP_PERMISSIONS", "android.intent.action.MANAGE_APP_PERMISSION",
+        "android.intent.action.MANAGE_PERMISSIONS", "android.intent.action.MANAGE_PERMISSION_APPS",
+        "android.intent.action.REVIEW_PERMISSIONS", "android.intent.action.AUTO_REVOKE_PERMISSIONS",
+        "android.intent.action.APPLICATION_PREFERENCES", "android.intent.action.MANAGE_PACKAGE_STORAGE",
+        "android.intent.action.VIEW_PERMISSION_USAGE", "android.intent.action.VIEW_PERMISSION_USAGE_FOR_PERIOD",
+        "android.intent.action.MANAGE_UNUSED_APPS", "android.intent.action.POWER_USAGE_SUMMARY",
+        "android.intent.action.MANAGE_DEFAULT_APP", "android.intent.action.SET_DEFAULT_APP",
+        "android.app.action.ADD_DEVICE_ADMIN", "android.app.action.SET_NEW_PASSWORD", "android.app.action.SET_NEW_PARENT_PROFILE_PASSWORD",
+        "android.app.action.START_ENCRYPTION", "android.app.action.PROVISION_MANAGED_DEVICE", "android.app.action.CONFIRM_DEVICE_CREDENTIAL",
+    )
+    private const val APK_MIME = "application/vnd.android.package-archive"
+
+    fun isGuardedPackage(pkg: String): Boolean {
+        val p = pkg.trim().lowercase()
+        return GUARDED_PACKAGES.any { p == it || p.startsWith("$it.") }
+    }
+
+    /** Packages no install, uninstall or launch may reach: the owner's protected apps, Hands, and the guarded system apps. */
+    fun denyRules(owner: Set<String>, self: String): List<String> = (owner + self + GUARDED_PACKAGES).toList()
+
+    /** Throws the typed `protected_package` error for an owner-protected app, Hands itself or a guarded system app. */
+    fun requireAllowed(pkg: String, owner: Set<String>, self: String) {
+        val p = pkg.trim()
+        if (p.isEmpty()) return
+        if (DeviceLanePolicy.isProtected(p, owner + self) || isGuardedPackage(p)) throw IllegalStateException("protected_package")
+    }
+
+    private fun isApkMime(type: String?) = type?.substringBefore(';')?.trim().equals(APK_MIME, ignoreCase = true)
+
+    /** A file or content address that names an APK, whatever mime type the caller claims (or omits). */
+    private fun looksLikeApk(uri: Uri?): Boolean {
+        if (uri == null) return false
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "content" && scheme != "file") return false
+        val path = (uri.path.orEmpty() + " " + uri.lastPathSegment.orEmpty()).lowercase()
+        return path.split(' ').any { it.endsWith(".apk") || it.endsWith(".apks") || it.endsWith(".xapk") || it.endsWith(".apkm") }
+    }
+
+    fun reachesGuardedSurface(intent: Intent, refusedPackage: (String) -> Boolean, resolve: (Intent) -> List<String>): Boolean {
+        val action = intent.action.orEmpty()
+        if (action in GUARDED_ACTIONS || GUARDED_ACTION_PREFIXES.any { action.startsWith(it) }) return true
+        if (isApkMime(intent.type) || looksLikeApk(intent.data) || intent.data?.scheme.equals("package", ignoreCase = true)) return true
+        intent.`package`?.let { if (refusedPackage(it)) return true }
+        intent.component?.packageName?.let { if (refusedPackage(it)) return true }
+        // A selector replaces the intent for resolution purposes, so it is judged on its own.
+        intent.selector?.let { if (reachesGuardedSurface(it, refusedPackage, resolve)) return true }
+        // Links that carry a whole intent: judge the intent inside.
+        val scheme = intent.data?.scheme?.lowercase()
+        if (scheme == "intent" || scheme == "android-app") {
+            val inner = runCatching { Intent.parseUri(intent.dataString!!, Intent.URI_INTENT_SCHEME or Intent.URI_ANDROID_APP_SCHEME) }.getOrNull()
+                ?: return true
+            return reachesGuardedSurface(inner, refusedPackage, resolve)
+        }
+        return resolve(intent).any(refusedPackage)
+    }
+
+    fun resolve(context: Context, intent: Intent): List<String> = runCatching {
+        val pm = context.packageManager
+        val matches = if (Build.VERSION.SDK_INT >= 33) {
+            val flags = PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+            pm.queryIntentActivities(intent, flags) + pm.queryBroadcastReceivers(intent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY) + pm.queryBroadcastReceivers(intent, 0)
+        }
+        matches.mapNotNull { it.activityInfo?.packageName ?: it.serviceInfo?.packageName }.distinct()
+    }.getOrDefault(emptyList())
 }

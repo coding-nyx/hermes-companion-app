@@ -74,3 +74,14 @@ All merged into `builder/release-revamp` (tip `1773215`), each reviewed independ
 Worktrees: only the main checkout (`builder/companion-studio`, `e689f17`, not merged with release-revamp) and `../hca-wt-revamp`. Four old `worktree/*` branches (unmerged commits from 20 Nov) were left untouched.
 
 Next: S22 install + checklist, live session-delete and update acceptance with Nyx present, the UI review Nyx asked for (layout breakages and design problems, from real S22 screenshots, classic shell first), then merge into `builder/companion-studio` and push.
+
+## 2026-11-29: layout, audio routing and Hands link merged
+
+All three merged into `builder/release-revamp` (tip `c77b3ff`) after the full suites, lint, debug and release builds, androidTest compile and the plugin and mock tests passed. Local only; origin is at `aa40bc6`.
+
+- **Layout and insets:** a shared inset harness found 21 bottom sheets under the status bar at 2x text, backend headers under the notch, the Hands pairing dialog under the nav bar and the deep-link prompt; all fixed. A new test (`sheetsUseTheSharedWrapper`) requires every sheet to use `CompanionSheet`, which also caught the audio route picker.
+- **Audio routing:** headset and Bluetooth auto-select, call speaker default, earpiece by hand, 1.2 s removal hysteresis, route picker, stop never skipped, mic follows the first confirmed route, echo guard while a route settles.
+- **Hands link (Companion side):** typed link errors, `unknown` control state (armed still sent false), capability parity 91 to 144, protocol negotiation, `/v1/events` stream with poll fallback. Hands-side hardening and the unattended re-arm default are still open (see `docs/design/hands-link-backlog.md`).
+- Hands `HandsHttpTransferBoundsTest` now tolerates the early-rejection connection reset the server can produce.
+
+Still open: voice conversation app side (A1 to A7, in review queue), host-side voice fixes (ash TTS provider, SOUL.md spoken section, `auxiliary.voice_chat`), calls feature, S22 install and UI review.

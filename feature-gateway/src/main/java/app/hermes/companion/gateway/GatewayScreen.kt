@@ -156,7 +156,7 @@ fun GatewayScreen(
             PreferenceRow("Background connection", if (stayConnected) "On" else "Off", onClick = { detail = "Background connection" }, modifier = Modifier.testTag("gateway.background.open"))
         }
     }
-    if (detail != null) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { detail = null },
+    if (detail != null) app.hermes.companion.design.CompanionSheet(onDismissRequest = { detail = null },
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(remember(detail) { androidx.compose.foundation.ScrollState(0) })
@@ -250,7 +250,7 @@ private fun HelpText(text: String, modifier: Modifier = Modifier) = Text(text, s
 @Composable
 private fun ServiceStatus(name: String, tag: String, state: HudState) {
     val color = when (state) { HudState.ON -> CompanionColor.Text; HudState.DEGRADED -> CompanionColor.Warn; HudState.OFF -> CompanionColor.TextMute }
-    Row(Modifier.heightIn(min = 32.dp).testTag("gateway.$tag"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.heightIn(min = 32.dp).testTag("gateway.$tag"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
         Text("•", color = color)
         Text("$name · ${hudLabel(state)}", style = CompanionType.Caption, color = color)
     }

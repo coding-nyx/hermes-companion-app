@@ -13,7 +13,8 @@ class MessageReadAloud(
         stop()
         val epoch = generation
         if (!audio.acquire { dispatch { if (epoch == generation) stop() } }) { onError(ACTIVE_CALL_READ_ALOUD_ERROR); return }
-        if (!audio.useSpeaker(true)) { stop(); onError("Speaker route unavailable"); return }
+        // Read-aloud follows the router: a connected headset, else the speaker.
+        if (!audio.autoRoute()) { stop(); onError("Audio output unavailable"); return }
         onPlaying(id)
         try {
             val created = factory(SpeechCallbacks(

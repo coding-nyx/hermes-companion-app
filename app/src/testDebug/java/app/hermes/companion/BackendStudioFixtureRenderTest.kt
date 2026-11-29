@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import app.companion.backend.*
 import app.hermes.companion.backend.BackendWorkspaceScreen
+import app.hermes.companion.backend.SAMPLE_PHONE
 import app.hermes.companion.design.CompanionTheme
 import app.hermes.companion.model.AppearanceMode
 import kotlinx.coroutines.*
@@ -143,8 +144,9 @@ class BackendStudioFixtureRenderTest {
         rule.onNodeWithTag("voice.controls.mute").performClick()
         assertTrue(rule.onAllNodesWithText("Mic muted", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         rule.onNodeWithTag("voice.stage.speaker").performClick()
-        rule.onNodeWithTag("voice.stage.speaker")
-            .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription, "Off"))
+        rule.onNodeWithTag("voice.route.row.$SAMPLE_PHONE").performClick()
+        rule.mainClock.advanceTimeBy(600); rule.waitForIdle()
+        rule.onNodeWithTag("voice.stage.speaker").assertContentDescriptionContains("Audio plays on Phone", substring = true)
         capture("voice-muted-${theme(dark)}-fs${(scale * 100).toInt()}")
         rule.onNodeWithTag("voice.controls.stop").performClick()
         rule.onNodeWithTag("voice.controls").assertDoesNotExist()

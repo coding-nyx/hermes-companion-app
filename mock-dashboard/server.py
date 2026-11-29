@@ -9,12 +9,20 @@ import json
 import os
 import secrets
 import struct
+import sys
 import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hermes-plugin"))
+from calls import CallError, CallService, default_push_post, lane_cancel_frame, lane_invite_frame, push_body, validate_push_endpoint  # noqa: E402  (the real host module, so the mock cannot drift)
+
+CALLS = CallService(None, None)
+LANES = {}  # device_id -> (wfile, write lock): the device lanes that are open
+PUSH_POST = default_push_post  # tests replace this; the mock never needs a real provider
 GATED = os.environ.get("MOCK_GATED") == "1"
 AUTO_PAIR = os.environ.get("MOCK_PAIR_AUTO") == "1"
 TICKETS = {}
@@ -478,6 +486,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/companion/device/pair/"):
             code = path.rsplit("/", 1)[-1]
             return self._pair_status(code)
+        if path.startswith("/companion/calls"):
+            return self._calls("GET", path, {})
         return self._json({"error": "not_found", "path": path}, 404)
 
     def do_POST(self):
@@ -541,6 +551,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._pair_approve(code)
         if path == "/companion/device/revoke":
             return self._pair_revoke(str(body.get("device_id") or ""))
+        if path.startswith("/companion/calls"):
+            return self._calls("POST", path, body)
         return self._json({"error": "not_found", "path": path}, 404)
 
     def do_DELETE(self):
@@ -595,6 +607,97 @@ class Handler(BaseHTTPRequestHandler):
                 {"id": f"apr-{prompt['request_id']}", "role": "assistant", "content": note}
             )
         return self._json({"ok": True, "decision": decision})
+
+    def _calls_device(self):
+        header = self.headers.get("Authorization") or ""
+        scheme, _, value = header.partition(" ")
+        if scheme.lower() != "companion" or ":" not in value:
+            return None
+        device_id, _, credential = value.strip().partition(":")
+        with LOCK:
+            device = PAIR_DEVICES.get(device_id)
+        return device_id if device and credential and device.get("credential") == credential else None
+
+    def _calls_host_only(self):
+        loop = (self.client_address[0] if self.client_address else "") in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+        return loop and not any(self.headers.get(h) for h in ("Authorization", "X-Forwarded-For", "Forwarded", "X-Real-IP"))
+
+    def _lane_send(self, device_id, frame):
+        with LOCK:
+            lane = LANES.get(device_id)
+        if lane is None:
+            return False
+        try:
+            with lane[1]:
+                lane[0].write(_ws_text(json.dumps(frame)))
+                lane[0].flush()
+        except OSError:
+            return False
+        return True
+
+    def _calls_deliver(self, device_id, inv):
+        endpoint = CALLS.push_endpoint(device_id)
+        delivery = {"lane": self._lane_send(device_id, lane_invite_frame(inv)), "push": "pending" if endpoint else "none"}
+        if endpoint:
+            def send():
+                try:
+                    CALLS.set_delivery(inv["id"], push="sent" if 200 <= int(PUSH_POST(endpoint, push_body(inv))) < 300 else "failed")
+                except Exception:
+                    CALLS.set_delivery(inv["id"], push="failed")
+            threading.Thread(target=send, daemon=True).start()
+        return delivery
+
+    def _calls(self, method, path, body):
+        """Mirror of the relay's incoming-calls routes (docs/protocol/calls.md), backed by the real CallService."""
+        parts = [p for p in path[len("/companion/calls"):].split("/") if p]
+        head = parts[0] if parts else ""
+        try:
+            if (head, method) in {("invite", "POST"), ("kill", "POST"), ("audit", "GET")} or (head == "status" and len(parts) == 2):
+                if not self._calls_host_only():
+                    return self._json({"ok": False, "error": "host_only"}, 403)
+                if head == "invite":
+                    with LOCK:
+                        ids = list(PAIR_DEVICES)
+                    device_id = str(body.get("device") or "") or (ids[0] if len(ids) == 1 else "")
+                    inv, dup = CALLS.create(body, device_id, reachable=device_id in LANES or CALLS.has_push(device_id))
+                    if not dup:
+                        inv["delivery"] = self._calls_deliver(device_id, inv)
+                    return self._json({"ok": True, "duplicate": dup, "invitation": inv}, 200 if dup else 201)
+                if head == "kill":
+                    for inv in CALLS.set_enabled(body.get("enabled") is True):
+                        self._lane_send(inv["device_id"], lane_cancel_frame(inv))
+                    return self._json({"ok": True, "enabled": CALLS.enabled})
+                if head == "audit":
+                    return self._json({"ok": True, "enabled": CALLS.enabled, "rows": CALLS.audit_tail(50)})
+                return self._json(CALLS.agent_view(parts[1]))
+            device_id = self._calls_device()
+            if device_id is None:
+                return self._json({"ok": False, "error": "device_only"}, 403)
+            if head == "history" and method == "GET":
+                return self._json(CALLS.history(device_id))
+            if head == "policy":
+                return self._json(CALLS.set_policy(device_id, body) if method == "POST" else CALLS.get_policy(device_id))
+            if head == "test" and method == "POST":
+                profile = PAIR_DEVICES[device_id].get("profile") or ""
+                inv, _ = CALLS.create({"trigger": "test", "profile": profile, "agent": "Companion", "reason": "Test call"}, device_id, allow_test=True)
+                inv["delivery"] = self._calls_deliver(device_id, inv)
+                return self._json({"ok": True, "invitation": inv}, 201)
+            if head == "push" and method == "POST":
+                if body.get("kind") == "none":
+                    CALLS.set_push(device_id, None)
+                    return self._json({"ok": True, "push": "none"})
+                if body.get("kind") != "unifiedpush":
+                    raise CallError("invalid_args", "kind must be unifiedpush or none")
+                CALLS.set_push(device_id, {"kind": "unifiedpush", "endpoint": validate_push_endpoint(body.get("endpoint"))})
+                return self._json({"ok": True, "push": "unifiedpush"})
+            if head.startswith("inv_"):
+                if len(parts) == 1 and method == "GET":
+                    return self._json({"ok": True, "invitation": CALLS.get_for_device(head, device_id), "now": int(CALLS.now() * 1000)})
+                if len(parts) == 2 and parts[1] == "state" and method == "POST":
+                    return self._json(CALLS.report_state(head, device_id, body))
+            return self._json({"ok": False, "error": "not_found"}, 404)
+        except CallError as exc:
+            return self._json(exc.payload(), exc.status)
 
     def _pair_expire(self):
         cutoff = time.time() - PAIR_TTL
@@ -724,12 +827,21 @@ class Handler(BaseHTTPRequestHandler):
             "device_id": device_id,
             "capabilities": caps,
         }
+        hello["server_features"] = ["incoming_calls_v1"]
         self.wfile.write(_ws_text(json.dumps(hello)))
         self.wfile.flush()
-        while True:
-            raw = _ws_recv(self.rfile, self.wfile)
-            if raw is None:
-                break
+        lane = (self.wfile, threading.Lock())
+        with LOCK:
+            LANES[device_id] = lane
+        try:
+            while True:
+                raw = _ws_recv(self.rfile, self.wfile)
+                if raw is None:
+                    break
+        finally:
+            with LOCK:
+                if LANES.get(device_id) is lane:
+                    del LANES[device_id]
         return None
 
     def _ws_hello(self, profile, qs=None):

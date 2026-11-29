@@ -142,7 +142,7 @@ fun AppearanceScreen(
                         if (mode == AppearanceMode.SYSTEM) "Appearance, System" else label) { onMode(mode) }
                 }
             }
-            Column(Modifier.padding(horizontal = inset), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(horizontal = inset), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                 Text("Preview", style = CompanionType.TitleSmall)
                 Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
                     .border(1.dp, CompanionColor.Line, MaterialTheme.shapes.medium)
@@ -151,7 +151,7 @@ fun AppearanceScreen(
                         color = CompanionColor.TextDim, modifier = Modifier.padding(14.dp))
                     Hairline()
                     // A small chat in the shipped style: your turn as a right-aligned bubble, the bot's as plain text.
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                             Text("Check the Companion prototype.", style = CompanionType.Transcript,
                                 modifier = Modifier.widthIn(max = 240.dp)
@@ -200,7 +200,7 @@ fun AppearanceScreen(
 @Composable
 private fun AppearanceChoice(label: String, selected: Boolean, tag: String, description: String, onClick: () -> Unit) {
     Column {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
             .selectable(selected, role = Role.RadioButton, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = description }
             .testTag(tag).padding(horizontal = CompanionSpace.Page, vertical = 12.dp),

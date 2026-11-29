@@ -156,6 +156,8 @@ class DashboardClient internal constructor(
     @Volatile private var rpc: GatewaySocket? = null
     @Volatile private var rpcKey: String? = null
     @Volatile private var deviceWs: DeviceSocket? = null
+    /** Set by the notification sender: run when the gateway accepts or rejects a delivery. Applies to every lane socket. */
+    @Volatile var notificationDispositionListener: (() -> Unit)? = null
     private val liveByStored = ConcurrentHashMap<String, String>()
     private val historyOffsets = ConcurrentHashMap<String, Int>()
     private val runtimeSnapshots = ConcurrentHashMap<String, SessionRuntimeSnapshot>()
@@ -576,6 +578,7 @@ class DashboardClient internal constructor(
             )
             if (ticket.ticket.isBlank()) throw DashboardException("device_ticket", "empty device ticket")
             val socket = DeviceSocket(wsHttp)
+            socket.onNotificationDisposition = { notificationDispositionListener?.invoke() }
             socket.connect(hostDeviceWs(origin), DeviceLanePolicy.protocolHeader(ticket.ticket))
             deviceWs = socket
         }
@@ -607,6 +610,30 @@ class DashboardClient internal constructor(
     }.flowOn(Dispatchers.IO)
 
     fun replyDevice(result: DeviceResult): Boolean = deviceWs?.send(result) == true
+
+    /** Incoming-call notices on the open device lane; completes when the lane closes. */
+    fun callEvents(): Flow<CallLaneEvent> = callbackFlow {
+        val socket = deviceWs
+        if (socket == null) {
+            close()
+            return@callbackFlow
+        }
+        val job = launch { socket.callEvents.collect { trySend(it) } }
+        val wait = launch {
+            socket.awaitDisconnect()
+            close()
+        }
+        awaitClose {
+            job.cancel()
+            wait.cancel()
+        }
+    }.flowOn(Dispatchers.IO)
+
+    fun incomingCallsSupported(): Boolean = deviceWs?.let { it.isOpen && it.incomingCalls } == true
+
+    /** Authenticated call to the host's incoming-call routes (`/companion/calls/...`); returns the JSON body. */
+    internal suspend fun callsGet(origin: String, path: String): String = get(hostMachine(origin, "/companion/calls$path")) { it }
+    internal suspend fun callsPost(origin: String, path: String, json: String): String = post(hostMachine(origin, "/companion/calls$path"), json) { it }
 
     fun sendDeviceEvent(
         event: String,

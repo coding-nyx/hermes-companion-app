@@ -44,7 +44,9 @@ class AgentScreenToolsTests(unittest.TestCase):
             with patch.dict(os.environ, {'HERMES_COMPANION_RELAY': '0', 'HERMES_COMPANION_MOBILE_ENABLED': '0'}), \
                     patch.object(plugin.working_lease, 'register') as lease:
                 plugin.register(Context())
-            self.assertEqual(calls, ['cli'])
+            # Incoming calls are a notification-class action, independent of Hands control, so the two call
+            # tools and their short prompt stay registered; no mobile tool or skill is.
+            self.assertEqual(calls, ['tool', 'tool', 'prompt', 'cli'])
             lease.assert_not_called()
             with tempfile.TemporaryDirectory() as directory, \
                     patch.object(plugin, '_MCP_ONLY_MARKER', Path(directory) / '.hands-mcp-only'), \

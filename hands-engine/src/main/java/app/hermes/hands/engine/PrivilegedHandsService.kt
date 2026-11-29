@@ -80,6 +80,7 @@ class PrivilegedHandsService @Keep constructor(context: Context) : IHandsService
     override fun status(): String = privileged {
         JSONObject().put("uid", Process.myUid()).put("sdk_int", Build.VERSION.SDK_INT)
             .put("agent_screen_supported", Build.VERSION.SDK_INT >= 34)
+            .put("package_guard", PackageDenyRules.GUARD_VERSION)
             .put("agent_display_id", agentDisplay?.display?.displayId ?: JSONObject.NULL).toString()
     }
 
@@ -342,31 +343,35 @@ class PrivilegedHandsService @Keep constructor(context: Context) : IHandsService
                     if (rawPath.isBlank() && url.isBlank()) {
                         throw Failure("invalid_arguments", "Supply either path or url to the APK")
                     }
-                    var tempFile: File? = null
-                    val apkFile = if (url.isNotBlank()) {
-                        val temp = File("/data/local/tmp", "install_${System.currentTimeMillis()}.apk")
-                        tempFile = temp
-                        downloadUrlToFile(url, temp)
-                        temp
-                    } else {
-                        File(rawPath)
-                    }
-                    if (!apkFile.exists() || !apkFile.isFile) {
-                        tempFile?.delete()
-                        throw Failure("file_not_found", "APK file does not exist at ${apkFile.absolutePath}")
-                    }
-                    val grant = args.optBoolean("grant_permissions", true)
-                    val downgrade = args.optBoolean("allow_downgrade", true)
-                    val reinstall = args.optBoolean("reinstall", true)
-                    val cmd = buildList {
-                        add("/system/bin/pm")
-                        add("install")
-                        if (reinstall) add("-r")
-                        if (downgrade) add("-d")
-                        if (grant) add("-g")
-                        add(apkFile.absolutePath)
-                    }
+                    // Fail closed: Hands always sends the list of packages that must never be installed over.
+                    val deny = PackageDenyRules.fromJson(args.optJSONArray("deny_packages"))
+                        ?: throw Failure("guard_required", "The install was refused because the protected-app list is missing")
+                    var staged: File? = null
                     try {
+                        // Work on a private copy (a download is already one) so the file cannot change between the
+                        // package-name check and the install.
+                        val apkFile = File("/data/local/tmp", "install_${System.nanoTime()}.apk").also { staged = it }
+                        if (url.isNotBlank()) downloadUrlToFile(url, apkFile)
+                        else {
+                            val source = File(rawPath)
+                            if (!source.exists() || !source.isFile) throw Failure("file_not_found", "APK file does not exist at ${source.absolutePath}")
+                            source.copyTo(apkFile, overwrite = false)
+                        }
+                        if (!apkFile.exists() || !apkFile.isFile) throw Failure("file_not_found", "APK file does not exist")
+                        val inside = shellContext.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)?.packageName
+                        if (inside.isNullOrBlank()) throw Failure("apk_unreadable", "The package name inside the APK could not be read")
+                        if (PackageDenyRules.matches(inside, deny)) throw Failure("protected_package", "The APK would replace a protected app")
+                        val grant = args.optBoolean("grant_permissions", true)
+                        val downgrade = args.optBoolean("allow_downgrade", true)
+                        val reinstall = args.optBoolean("reinstall", true)
+                        val cmd = buildList {
+                            add("/system/bin/pm")
+                            add("install")
+                            if (reinstall) add("-r")
+                            if (downgrade) add("-d")
+                            if (grant) add("-g")
+                            add(apkFile.absolutePath)
+                        }
                         val output = command(cmd)
                         if (!output.contains("Success")) {
                             throw Failure("install_failed", "Installation failed: ${output.trim()}")
@@ -382,12 +387,16 @@ class PrivilegedHandsService @Keep constructor(context: Context) : IHandsService
                             .put("version_code", code)
                             .put("output", output.trim())
                     } finally {
-                        tempFile?.delete()
+                        staged?.delete()
                     }
                 }
                 "device.apps.uninstall" -> {
                     val pkg = args.optString("package")
                     if (pkg.isBlank()) throw Failure("invalid_arguments", "package is required")
+                    // Fail closed, as for install.
+                    val deny = PackageDenyRules.fromJson(args.optJSONArray("deny_packages"))
+                        ?: throw Failure("guard_required", "The uninstall was refused because the protected-app list is missing")
+                    if (PackageDenyRules.matches(pkg, deny)) throw Failure("protected_package", "The target app is protected")
                     val keepData = args.optBoolean("keep_data", false)
                     val cmd = buildList {
                         add("/system/bin/pm")

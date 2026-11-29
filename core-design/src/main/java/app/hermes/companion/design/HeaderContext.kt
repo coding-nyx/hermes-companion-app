@@ -43,7 +43,7 @@ fun HeaderContext(status: ConnectionStatus, host: String, agent: String?,
         verticalArrangement = Arrangement.Center) {
         Row(Modifier.heightIn(min = 48.dp).padding(end = 4.dp).testTag("header.status")
             .semantics(mergeDescendants = true) { contentDescription = "Connection: ${status.label}" },
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
             val dot = when (status) {
                 ConnectionStatus.CONNECTED -> CompanionColor.Success
                 ConnectionStatus.CONNECTING -> CompanionColor.Warn
@@ -71,7 +71,7 @@ private fun HeaderChip(icon: String, text: String, description: String, tag: Str
         contentAlignment = Alignment.Center) {
         Row(Modifier.widthIn(max = 168.dp).clip(shape).background(CompanionColor.VoidSurface)
             .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
             MaterialSymbol(icon, if (enabled) CompanionColor.Text else CompanionColor.TextMute, size = 18.dp)
             Text(text, style = CompanionType.Caption, color = if (enabled) CompanionColor.Text else CompanionColor.TextMute,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

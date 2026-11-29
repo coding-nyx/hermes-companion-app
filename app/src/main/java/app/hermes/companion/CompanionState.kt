@@ -161,6 +161,10 @@ data class CompanionState(
     val externalHandsA11y: Boolean = false,
     val externalHandsPrivacy: Boolean = false,
     val externalHandsError: String? = null,
+    val externalHandsControlUnknown: Boolean = false,
+    /** Control the last time Hands answered: true on, false off, null never seen. */
+    val externalHandsLastKnownOn: Boolean? = null,
+    val externalHandsLastSeenAtMs: Long? = null,
     val a11yBound: Boolean = false,
     val a11yListed: Boolean? = null,
     val a11yOffRequested: Boolean = false,
@@ -210,7 +214,8 @@ data class CompanionState(
     /** One turn went wrong but the call continues, e.g. "Didn't catch that". Cleared by the next turn. */
     val voiceTurnNotice: String = "",
     val voiceSessionTitle: String = "",
-    val voiceSpeaker: Boolean = true,
+    /** Where call audio can go and where it goes now; empty outside a call. */
+    val voiceRoutes: app.hermes.companion.voice.route.RouteState = app.hermes.companion.voice.route.RouteState(),
     val speechBackend: app.hermes.companion.model.SpeechBackend = app.hermes.companion.model.SpeechBackend.HOST,
     /** Who transcribes the caller in Hermes voice. The phone unless the user picked the host. */
     val transcriptionSource: app.hermes.companion.model.TranscriptionSource = app.hermes.companion.model.TranscriptionSource.PHONE,
@@ -387,6 +392,13 @@ internal fun CompanionState.mirror(node: DeviceNodeState): CompanionState = copy
     externalHandsA11y = node.externalHandsA11y,
     externalHandsPrivacy = node.externalHandsPrivacy,
     externalHandsError = node.externalHandsError,
+    externalHandsControlUnknown = node.externalHandsControl == app.hermes.hands.client.HandsControl.UNKNOWN,
+    externalHandsLastKnownOn = when (node.externalHandsLastKnownControl) {
+        app.hermes.hands.client.HandsControl.ON -> true
+        app.hermes.hands.client.HandsControl.OFF -> false
+        else -> null
+    },
+    externalHandsLastSeenAtMs = node.externalHandsLastStatusAtMs,
     a11yBound = node.a11yBound,
     a11yListed = node.a11yListed,
     a11yOffRequested = node.a11yOffRequested,

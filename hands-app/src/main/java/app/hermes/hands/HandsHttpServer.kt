@@ -23,7 +23,8 @@ class HandsHttpServer(
     private val port: Int = 8765,
     private val remoteIdentity: TlsIdentity? = null,
     private val pair: ((JSONObject, String) -> JSONObject)? = null,
-    private val streamEvents: (((JSONObject) -> Unit) -> () -> Unit)? = null,
+    /** Subscribes one authenticated client to the event stream and returns the unsubscribe. Events are filtered per client by the owner. */
+    private val streamEvents: ((ClientTokens.Client, (JSONObject) -> Unit) -> () -> Unit)? = null,
 ) : AutoCloseable {
     @Volatile private var socket: ServerSocket? = null
     @Volatile private var closed = false
@@ -114,9 +115,11 @@ class HandsHttpServer(
             } ?: 0
             require(bodyLength in 0..393216)
             val isPair = remoteIdentity != null && pair != null && request[0] == "POST" && request[1] == "/v1/pair"
+            var bearer = ""
             val identity = if (!isPair) {
                 val auth = headers["authorization"].orEmpty()
-                val found = if (auth.startsWith("Bearer ")) authenticate(auth.removePrefix("Bearer ")) else null
+                bearer = auth.removePrefix("Bearer ")
+                val found = if (auth.startsWith("Bearer ")) authenticate(bearer) else null
                 if (found == null) { respond(client, 401, error("unauthorized", "A valid client token is required")); return }
                 found
             } else null
@@ -148,7 +151,8 @@ class HandsHttpServer(
                 request[0] == "GET" && (request[1] == "/v1/events" || request[1].startsWith("/v1/events?")) && bodyLength == 0 && streamEvents != null -> {
                     readDeadline.cancel(false)
                     client.soTimeout = 0
-                    serveEventStream(client, request[1])
+                    val reader = checkNotNull(identity)
+                    serveEventStream(client, request[1], reader) { authenticate(bearer)?.id == reader.id }
                     return
                 }
                 else -> { respond(client, 404, error("not_found", "Unknown API route")); return }
@@ -187,28 +191,34 @@ class HandsHttpServer(
         client.getOutputStream().apply { write(headers.toByteArray(Charsets.US_ASCII)); write(bytes); flush() }
     }
 
-    private fun serveEventStream(client: Socket, rawPath: String) {
+    /** Token-only by design: no lease is needed to listen, but a revoked token ends the stream within seconds. */
+    private fun serveEventStream(client: Socket, rawPath: String, reader: ClientTokens.Client, stillValid: () -> Boolean) {
         val queryTypes = rawPath.substringAfter("types=", "").substringBefore('&')
             .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val queue = java.util.concurrent.LinkedBlockingQueue<JSONObject>(128)
-        val unsubscribe = checkNotNull(streamEvents).invoke { ev -> queue.offer(ev) }
+        val unsubscribe = checkNotNull(streamEvents).invoke(reader) { ev -> queue.offer(ev) }
         try {
             val out = client.getOutputStream()
             val headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
             out.write(headers.toByteArray(Charsets.US_ASCII))
             out.write("event: ready\ndata: {\"ok\":true}\n\n".toByteArray(Charsets.UTF_8))
             out.flush()
+            var lastWrite = System.nanoTime()
             while (!closed && !client.isClosed && !Thread.currentThread().isInterrupted) {
-                val ev = queue.poll(20, TimeUnit.SECONDS)
+                val ev = queue.poll(2, TimeUnit.SECONDS)
+                if (!stillValid()) break
                 if (ev == null) {
+                    if (System.nanoTime() - lastWrite < 20_000_000_000L) continue
                     out.write(": heartbeat\n\n".toByteArray(Charsets.US_ASCII))
                     out.flush()
+                    lastWrite = System.nanoTime()
                 } else {
                     val evType = ev.optString("type")
                     if (queryTypes.isEmpty() || "*" in queryTypes || evType in queryTypes) {
                         val frame = "id: ${ev.optLong("seq")}\nevent: $evType\ndata: $ev\n\n"
                         out.write(frame.toByteArray(Charsets.UTF_8))
                         out.flush()
+                        lastWrite = System.nanoTime()
                     }
                 }
             }

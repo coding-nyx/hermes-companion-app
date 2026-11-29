@@ -13,6 +13,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.hermes.companion.design.CompanionTheme
 import app.hermes.hands.engine.ShizukuStatus
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -48,13 +49,17 @@ class HandsBehaviourTest {
         onStopSharing: () -> Unit = {},
         onShizuku: () -> Unit = {},
         onOpenShizuku: () -> Unit = {},
+        webhooks: List<WebhookDestination> = emptyList(),
+        onAllowWebhook: (String) -> Unit = {},
+        onRemoveWebhook: (String) -> Unit = {},
     ) {
         rule.setContent { CompanionTheme {
             HandsScreen(state, engine, agents, onStart = {}, onStopService = {}, onAllow = {}, onDisarm = {}, onBackend = {},
                 onTarget = {}, onShizuku = onShizuku, onOpenShizuku = onOpenShizuku, onAccessibility = {}, onOverlay = {},
                 onStartScreen = {}, onCreateToken = {}, onRevoke = onRevoke, onProtect = {}, remote = remote, onRemote = onRemote,
                 permissions = permissions, notificationSharing = sharing, onStopSharing = onStopSharing,
-                privacyActive = privacy, initialTab = tab)
+                privacyActive = privacy, initialTab = tab, webhooks = webhooks, onAllowWebhook = onAllowWebhook,
+                onRemoveWebhook = onRemoveWebhook)
         } }
     }
 
@@ -63,6 +68,51 @@ class HandsBehaviourTest {
         rule.onNode(isDialog()).assertExists()
         rule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
+    }
+
+    @Test fun eventDestinationsAreHiddenUntilAnAgentAsksForOne() {
+        screen(tab = 3)
+        rule.onNodeWithText("Event destinations").assertDoesNotExist()
+    }
+
+    @Test fun allowingAndRemovingAnEventDestinationReportsTheExactAddress() {
+        val allowed = mutableListOf<String>(); val removed = mutableListOf<String>()
+        screen(tab = 3, webhooks = listOf(WebhookDestination("https://hooks.example.com:443", approved = false, webhooks = 1),
+            WebhookDestination("http://192.168.1.5:80", approved = true, webhooks = 2)),
+            onAllowWebhook = { allowed += it }, onRemoveWebhook = { removed += it })
+        rule.onNodeWithText("Event destinations").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Waiting for your approval").assertIsDisplayed()
+        rule.onNodeWithText("Allowed").assertIsDisplayed()
+        // Only the waiting destination offers Allow.
+        rule.onAllNodesWithTag("hands.webhook.allow").assertCountEquals(1)
+        rule.onNodeWithTag("hands.webhook.allow").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(listOf("https://hooks.example.com:443"), allowed)
+        rule.onNodeWithContentDescription("Remove http://192.168.1.5:80").performScrollTo().performClick()
+        assertEquals(listOf("http://192.168.1.5:80"), removed)
+        assertEquals(emptyList<String>(), allowed.drop(1))
+    }
+
+    @Test fun aBlockedDestinationOffersOnlyRemove() {
+        val allowed = mutableListOf<String>(); val removed = mutableListOf<String>()
+        screen(tab = 3, webhooks = listOf(WebhookDestination("blocked:old", approved = false, webhooks = 1, blocked = true, label = "http://example.com")),
+            onAllowWebhook = { allowed += it }, onRemoveWebhook = { removed += it })
+        rule.onNodeWithText("http://example.com").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Blocked. Nothing is sent. Remove it to delete what Hands stored.").assertIsDisplayed()
+        rule.onAllNodesWithTag("hands.webhook.allow").assertCountEquals(0)
+        rule.onNodeWithTag("hands.webhook.remove").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(listOf("blocked:old"), removed); assertTrue(allowed.isEmpty())
+    }
+
+    @Test fun theApprovalScreenOnlyEverSaysVerifiedForTheProvenCompanionAndWarnsOtherwise() {
+        var verdict by mutableStateOf(CallerTrust.Verdict.VERIFIED_COMPANION)
+        rule.setContent { CompanionTheme { CallerTrustLine(verdict) } }
+        rule.onNodeWithText("Verified: this is the Hermes Companion app.").assertIsDisplayed()
+        verdict = CallerTrust.Verdict.UNVERIFIED_LOOKALIKE
+        rule.onNodeWithText("Verified: this is", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("test build", substring = true).assertDoesNotExist() // no reassurance for a different key
+        rule.onNodeWithText("Not verified. This app uses the Hermes name but could not be confirmed as the Hermes Companion app. Allow it only if you trust it.").assertIsDisplayed()
+        verdict = CallerTrust.Verdict.OTHER
+        rule.onNodeWithText("verified", substring = true, ignoreCase = true).assertDoesNotExist()
     }
 
     @Test fun removeAllCancelKeepsEveryAgent() {

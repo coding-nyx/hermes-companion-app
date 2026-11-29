@@ -13,7 +13,8 @@ need Python.
 The phone executes operations and owns Android permissions, service availability,
 protected applications, display selection and the exclusive controller lease.
 This adapter translates MCP tools to the phone's authenticated HTTP API. It does
-not run arbitrary shell commands.
+not run commands on your computer. `mobile_shell` asks the phone to run a command as the Android shell user through
+Shizuku; that action is not filtered, so only approve agents you would trust with adb.
 
 See the [complete generic HTTP API](../docs/protocol/hands-http-api.md) for client-independent pairing and command details.
 
@@ -245,6 +246,14 @@ The operator selects the recipient client, apps, content and retention locally.
 Remote stream changes can only narrow or disable that approved scope. Polling
 never wakes an agent, injects chat, enables sharing or changes recipients.
 
+Phone events (`battery`, `network`, `screen`, `scheduler`, `notification`) are available as the token-only
+`GET /v1/events` stream and as webhooks. Notification text reaches only the recipient the operator chose, and a new
+webhook destination sends nothing until the operator allows it in Hands (Alerts tab). See the
+[HTTP API](../docs/protocol/hands-http-api.md#event-stream). `device.open_uri` and `device.intent.launch` refuse
+protected apps, Hands itself, Settings, the package installer and permission screens (`protected_package`); so do
+`device.open_app`, `device.apps.uninstall` and `device.apps.install`. `mobile_shell` and `device.settings.open` are not covered
+(see the HTTP API for why).
+
 `mobile_files` supports list/stat/read/write/append/mkdir/copy/move/delete/hash.
 Chunks are limited to 196608 decoded bytes; append requires the expected byte
 offset and versioned reads reject source changes. `mobile_file_pull/push` require
@@ -265,7 +274,7 @@ recreate a holder.
 `mobile_arm` accepts `backend` (`accessibility`, `shizuku`, `hybrid`), `target`
 (`primary`, `agent`) and an optional `duration_seconds` between 30 and 7200 (default
 3600). Omitting
-backend and target keeps the phone's selection. Check `mobile_status` first and omit both fields by default. If specified, these fields assert the current selection; they do not switch it. For separate-screen work, verify `target=agent` first and ask the operator to select Agent screen in Hands if necessary. `target_mismatch` or `backend_mismatch` means the requested value differs from the selection, not that session approval is needed. With WRITE_SECURE_SETTINGS and no explicit Accessibility OFF, a screen-capable primary Accessibility or Hybrid holder can recover Hands Accessibility when required. Recovery never runs for direct-only holders, the agent display or the Shizuku backend. A direct-only holder stays direct-only; the same client can acquire a new holder after the service binds. Display dimensions are logical
+backend and target keeps the phone's selection. Check `mobile_status` first and omit both fields by default. If specified, these fields assert the current selection; they do not switch it. For separate-screen work, verify `target=agent` first and ask the operator to select Agent screen in Hands if necessary. `target_mismatch` or `backend_mismatch` means the requested value differs from the selection, not that session approval is needed. With WRITE_SECURE_SETTINGS and no explicit Accessibility OFF, a screen-capable primary Accessibility or Automatic (`hybrid`) holder can recover Hands Accessibility when required. Recovery never runs for direct-only holders, the agent display or the Shizuku backend. A direct-only holder stays direct-only; the same client can acquire a new holder after the service binds. Display dimensions are logical
 pixels and must come from the current observation, not a scaled image guess.
 
 Screenshots are MCP image content blocks with separate JSON metadata. Base64

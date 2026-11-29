@@ -182,7 +182,7 @@ fun CompanionShell(
     onStopVoicePlayback: () -> Unit = {},
     onVoiceClick: () -> Unit = {},
     onToggleVoiceStream: () -> Unit = {},
-    onToggleVoiceSpeaker: () -> Unit = {},
+    audioRoutes: AudioRouteActions = AudioRouteActions.None,
     onToggleVoiceMicrophone: () -> Unit = {},
     onStopVoiceStream: () -> Unit = {},
     onReturnToVoiceConversation: () -> Unit = {},
@@ -556,7 +556,7 @@ fun CompanionShell(
                 compactComposer = compactTyping,
                 composerBottomControls = if (state.isVoiceStreamActive) ({
                     Box(Modifier.background(CompanionColor.Void)) {
-                        VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
+                        VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping, routes = audioRoutes)
                     }
                 }) else null,
                 loading = state.transcriptLoading,
@@ -620,7 +620,7 @@ fun CompanionShell(
                     onRecover = botActions.recover, onSchedules = { onTab(MainTab.REMINDERS) },
                     onGateways = { onTab(MainTab.GATEWAY) }, modifier = body,
                     composerBottomControls = if (state.isVoiceStreamActive) ({
-                        VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
+                        VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping, routes = audioRoutes)
                     }) else null,
                     onProfiles = { showProfileSheet = true }, profilesEnabled = state.origin != null && !state.loading,
                     onHostSwitch = { showHostSheet = true }, onSettings = { showSettingsSheet = true }, onConnections = onBackendConnections,
@@ -799,6 +799,9 @@ fun CompanionShell(
                     externalHandsA11y = state.externalHandsA11y,
                     externalHandsPrivacy = state.externalHandsPrivacy,
                     externalHandsError = state.externalHandsError,
+                    externalHandsControlUnknown = state.externalHandsControlUnknown,
+                    externalHandsLastKnownOn = state.externalHandsLastKnownOn,
+                    externalHandsLastSeenMinutes = state.externalHandsLastSeenAtMs?.let { ((System.currentTimeMillis() - it) / 60_000L).coerceAtLeast(0) },
                     onConnectHands = onConnectHands, onDisconnectHands = onDisconnectHands, onOpenHands = onOpenHands,
                     onOpenHandsRecorder = onOpenHandsRecorder,
                     transcriptForwardingAvailable = false,
@@ -891,7 +894,7 @@ fun CompanionShell(
         }
         }
         // In chat the dock shares the composer's single inset, so it also clears the keyboard.
-        if (state.isVoiceStreamActive && !inAnyChat) VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping)
+        if (state.isVoiceStreamActive && !inAnyChat) VoiceDock(state, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, compact = compactTyping, routes = audioRoutes)
         if (!imeVisible && !inAnyChat && !wideNavigation) {
             AppNavigationBar(state, inChat, onTab, { showMoreSheet = true }, openVoice, onDictate = {
                 if (!state.inRoom && !state.loading && !state.creatingThread && state.openSessionId != null && state.activeProfileId != null) {
@@ -902,7 +905,7 @@ fun CompanionShell(
     }
     if (showVoiceControls && state.isVoiceStreamActive) VoiceControlsSheet(state,
         onDismiss = { showVoiceControls = false }, onMute = onToggleVoiceMicrophone,
-        onSpeaker = onToggleVoiceSpeaker, onInterrupt = onStopVoicePlayback, onStop = { showVoiceControls = false; onStopVoiceStream() },
+        routes = audioRoutes, onInterrupt = onStopVoicePlayback, onStop = { showVoiceControls = false; onStopVoiceStream() },
         onConversation = { showVoiceControls = false; onReturnToVoiceConversation() })
     }
 }
@@ -915,7 +918,7 @@ private fun ProfilePicker(state: CompanionState, onSelect: (String) -> Unit, onO
             .fillMaxWidth()
 
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm)
+            .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm)
             .testTag("header.profile.picker"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
@@ -960,7 +963,7 @@ private fun DeepLinkStrip(req: DeepLinkRequest, onConfirm: () -> Unit, onDismiss
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
+            .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xs)
             .clip(stripShape)
             .border(CompanionSpace.Hairline, CompanionColor.Warn.copy(alpha = 0.5f), stripShape)
 
@@ -973,7 +976,8 @@ private fun DeepLinkStrip(req: DeepLinkRequest, onConfirm: () -> Unit, onDismiss
             text = if (req.origin.isBlank()) "Open chat ${req.sessionId} with ${req.profileId}?"
             else "Open chat ${req.sessionId} with ${req.profileId} on ${req.origin.substringAfter("://")}?",
             style = CompanionType.Caption.copy(color = CompanionColor.Warn),
-            maxLines = 1,
+            // Which chat and which host: the part the person is confirming, so it wraps instead of being cut off.
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
@@ -1002,7 +1006,7 @@ private fun PairLinkStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Xs)
+            .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xs)
             .clip(stripShape)
             .border(CompanionSpace.Hairline, CompanionColor.Warn.copy(alpha = 0.5f), stripShape)
 
@@ -1061,7 +1065,7 @@ private fun Header(
     val avatarId = state.openRoom?.id ?: state.openSession?.profileId?.ifBlank { null } ?: state.activeProfileId ?: title
     val chatAvatar: @Composable () -> Unit = {
         app.hermes.companion.design.IdentityAvatar(avatarId, if (state.inRoom) title else state.chatAgentName.ifBlank { title },
-            Modifier.padding(end = 10.dp), size = 28.dp, group = state.inRoom)
+            Modifier.padding(end = CompanionSpace.Md), size = 28.dp, group = state.inRoom)
     }
     if (compact && inChat) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {

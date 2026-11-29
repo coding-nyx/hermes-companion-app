@@ -110,3 +110,5 @@ provides_tools:
   - mobile_power_wake
   - mobile_keyguard_dismiss
   - mobile_shizuku_connect
+  - companion_call_me
+  - companion_call_status

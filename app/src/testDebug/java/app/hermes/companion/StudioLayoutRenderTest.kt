@@ -40,7 +40,7 @@ class StudioLayoutRenderTest {
             activeProfileId = "coder", profiles = listOf(ProfileRef("coder", "Coder", "C")),
             openSessionId = session.id, openSessionRef = session,
             voiceStreamState = if (muted) VoiceStreamState.MUTED else VoiceStreamState.LISTENING,
-            voiceMicrophoneReady = true, voiceMicrophoneMuted = muted, voiceSpeaker = !muted,
+            voiceMicrophoneReady = true, voiceMicrophoneMuted = muted, voiceRoutes = app.hermes.companion.backend.sampleRoutes(if (muted) app.hermes.companion.backend.SAMPLE_PHONE else app.hermes.companion.backend.SAMPLE_SPEAKER),
             voiceHearing = hearing, voiceTurnNotice = notice,
             voiceTranscript = listOf(VoiceCaption("user", "Check the Companion prototype."),
                 VoiceCaption("assistant", "Ready to review: a compact bot roster, correct speaker names and explicit connection setup.")))
@@ -49,11 +49,17 @@ class StudioLayoutRenderTest {
         app.hermes.companion.voice.VoiceInputLevel.level.value = if (hearing) 0.8f else 0.1f
         rule.setContent { CompanionTheme(mode = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
             CompositionLocalProvider(LocalDensity provides Density(2f, scale)) {
-                VoiceControlsSheet(state, {}, { mute++ }, { speaker++ }, { end++ }, {})
+                VoiceControlsSheet(state, {}, { mute++ }, AudioRouteActions(onSelect = { speaker++ }), { end++ }, {})
             }
         } }
         rule.onNodeWithTag("voice.controls.mute").assertHeightIsAtLeast(48.dp).performClick()
+        // The route control opens the picker; choosing a row is what changes the route.
         rule.onNodeWithTag("voice.stage.speaker").assertHeightIsAtLeast(48.dp).performClick()
+        rule.onNodeWithTag("voice.route.panel").assertIsDisplayed()
+        rule.onNodeWithTag("voice.route.row.${app.hermes.companion.backend.SAMPLE_BUDS}").assertHeightIsAtLeast(48.dp).performClick()
+        // This fixture's route never changes, so the picker closes by its own time limit.
+        rule.mainClock.advanceTimeBy(9_000); rule.waitForIdle()
+        rule.onNodeWithTag("voice.route.panel").assertDoesNotExist()
         rule.onNodeWithTag("voice.controls.stop").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals(listOf(1, 1, 1), listOf(mute, speaker, end))
         capture("voice-${if (dark) "dark" else "light"}-${if (muted) "muted" else if (hearing) "hearing" else if (notice.isNotBlank()) "notice" else "on"}-fs${(scale * 100).toInt()}")

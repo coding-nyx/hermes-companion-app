@@ -31,6 +31,77 @@ class VoiceStreamEngineTest {
             assertEquals(listOf("A real thought"), f.prompts)
         }
     }
+    @Test fun theCallStartsOnTheAutomaticRoute() = runTest {
+        Fixture(this).use { f ->
+            f.engine.startStream(); runCurrent()
+            assertEquals(1, f.audio.autos)
+            assertTrue(f.audio.picks.isEmpty())
+        }
+    }
+
+    private fun routeTo(id: Int) = app.hermes.companion.voice.route.RouteState(
+        active = app.hermes.companion.voice.route.AudioRoute(id, app.hermes.companion.voice.route.RouteKind.BLUETOOTH, "Buds $id"))
+
+    @Test fun aRouteChangeWhileListeningRestartsTheRecogniserOnTheNewMicrophone() = runTest {
+        Fixture(this).use { f ->
+            f.engine.startStream(); runCurrent()
+            f.audio.route.value = routeTo(1); runCurrent()
+            assertEquals("the first route is not a change", 1, f.input.starts)
+            f.audio.route.value = routeTo(2); runCurrent()
+            assertEquals(2, f.input.starts)
+            assertEquals(VoiceStreamState.LISTENING, f.engine.state)
+            assertTrue(f.errors.isEmpty())
+        }
+    }
+
+    @Test fun aRouteChangeWhileTranscribingOrMutedLeavesTheRecogniserAlone() = runTest {
+        Fixture(this).use { f ->
+            f.engine.startStream(); runCurrent()
+            f.audio.route.value = routeTo(1); runCurrent()
+            f.input.processing(); runCurrent()
+            assertEquals(VoiceStreamState.TRANSCRIBING, f.engine.state)
+            f.audio.route.value = routeTo(2); runCurrent()
+            assertEquals("a phrase being understood is not cut off", 1, f.input.starts)
+            f.engine.setMicrophoneMuted(true); runCurrent()
+            f.audio.route.value = routeTo(3); runCurrent()
+            assertEquals(1, f.input.starts)
+        }
+    }
+
+    @Test fun aRoutePickedBeforeStartIsApplied() = runTest {
+        Fixture(this).use { f ->
+            f.engine.selectRoute(4)
+            f.engine.startStream(); runCurrent()
+            assertEquals(listOf(4), f.audio.picks)
+            assertEquals(0, f.audio.autos)
+            assertTrue(f.errors.isEmpty())
+        }
+    }
+
+    @Test fun aPickedRouteThatIsGoneFallsBackToAutomaticInsteadOfEndingTheCall() = runTest {
+        Fixture(this).use { f ->
+            f.audio.accepts = { false }
+            f.engine.selectRoute(4)
+            f.engine.startStream(); runCurrent()
+            assertEquals(1, f.audio.autos)
+            assertTrue(f.errors.isEmpty())
+            assertEquals(VoiceStreamState.LISTENING, f.engine.state)
+        }
+    }
+
+    @Test fun pickingAndClearingWhileActiveReachTheSessionAndAutomaticForgetsThePick() = runTest {
+        Fixture(this).use { f ->
+            f.engine.startStream(); runCurrent()
+            f.engine.selectRoute(7); runCurrent()
+            assertEquals(listOf(7), f.audio.picks)
+            f.engine.autoRoute(); runCurrent()
+            assertEquals(2, f.audio.autos)
+            f.engine.stopStream(); runCurrent()
+            f.engine.startStream(); runCurrent()
+            assertEquals("the earlier pick is not replayed", listOf(7), f.audio.picks)
+        }
+    }
+
     @Test fun aDuplicateTranscriptFromThePreviousTurnCannotSubmitANewPrompt() = runTest {
         Fixture(this).use { f ->
             f.engine.startStream(); runCurrent()
@@ -345,6 +416,12 @@ class VoiceStreamEngineTest {
         var lost: () -> Unit = {}
         override fun acquire(onLost: () -> Unit): Boolean { lost = onLost; held = granted; return granted }
         override fun release() { if (held) { releases++; held = false } }
-        override fun useSpeaker(enabled: Boolean) = held
+        val route = kotlinx.coroutines.flow.MutableStateFlow(app.hermes.companion.voice.route.RouteState())
+        override val routes: kotlinx.coroutines.flow.StateFlow<app.hermes.companion.voice.route.RouteState> get() = route
+        val picks = mutableListOf<Int>()
+        var autos = 0
+        var accepts: (Int) -> Boolean = { true }
+        override fun autoRoute(): Boolean { autos++; return held }
+        override fun selectRoute(id: Int): Boolean { picks += id; return held && accepts(id) }
     }
 }

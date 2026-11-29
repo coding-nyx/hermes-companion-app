@@ -165,7 +165,7 @@ fun AgentConsoleScreen(
             Hairline()
         }
         if (newOpen) {
-            androidx.compose.material3.ModalBottomSheet(onDismissRequest = { onToggleNew(false) },
+            app.hermes.companion.design.CompanionSheet(onDismissRequest = { onToggleNew(false) },
                 sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -696,7 +696,7 @@ private fun TranscriptUserRow(m: ChatMessage) {
     Row(Modifier.fillMaxWidth().testTag("agents.chat.user")) {
         Spacer(Modifier.width(CompanionSpace.Xxl))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-            Text(text = "You", style = CompanionType.Caption.copy(color = CompanionColor.TextDim), modifier = Modifier.padding(end = 2.dp, bottom = 3.dp))
+            Text(text = "You", style = CompanionType.Caption.copy(color = CompanionColor.TextDim), modifier = Modifier.padding(end = CompanionSpace.Xs, bottom = CompanionSpace.Xs))
             SelectionContainer {
                 Text(
                     text = m.text,
@@ -711,7 +711,7 @@ private fun TranscriptUserRow(m: ChatMessage) {
 @Composable
 private fun TranscriptAssistantRow(m: ChatMessage, tool: String) {
     Column(Modifier.fillMaxWidth().testTag("agents.chat.assistant")) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm), modifier = Modifier.padding(bottom = 3.dp)) {
             Text(text = tool.replaceFirstChar(Char::titlecase), style = CompanionType.Caption.copy(color = CompanionColor.Text))
             if (m.streaming) LiveDot(size = 5.dp)
         }
@@ -851,7 +851,7 @@ private fun DirPicker(
                 }
                 listing.dirs.forEach { d ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onNavigate(d.path) }.padding(horizontal = CompanionSpace.Xs, vertical = 7.dp).testTag("agents.dirs.row.${d.name}"),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onNavigate(d.path) }.padding(horizontal = CompanionSpace.Xs, vertical = CompanionSpace.Sm).testTag("agents.dirs.row.${d.name}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
                     ) {

@@ -47,6 +47,60 @@ class HandsNotificationRelayTest {
     private fun add(row: JSONObject = event()): String { phone.events += row; return row.getString("delivery_id") }
     private suspend fun tick() { relay.pollOnce() }
 
+    private suspend fun awaitUntil(what: String, limitMs: Long = 5_000, check: () -> Boolean) {
+        val until = System.nanoTime() + limitMs * 1_000_000
+        while (!check()) { check(System.nanoTime() < until) { "Timed out waiting for $what" }; kotlinx.coroutines.delay(10) }
+    }
+
+    @Test fun anEventNudgeRunsTheNextCycleWithoutWaitingForTheSafetyPoll() = runBlocking {
+        relay.pollIntervalMs = { 60_000 }
+        relay.start()
+        awaitUntil("first poll") { "device.notifications.list" in phone.commands }
+        kotlinx.coroutines.delay(300)
+        val id = add()
+        kotlinx.coroutines.delay(300)
+        assertTrue("nothing should be sent before the nudge", gateway.sent.isEmpty())
+        relay.nudge()
+        awaitUntil("delivery after nudge") { gateway.sent.isNotEmpty() }
+        assertEquals(id, gateway.sent.first().id)
+    }
+
+    @Test fun forwardingHoldsWithTheUpdateNoticeWhileAnUpdateIsNeeded() = runBlocking {
+        add()
+        relay.holdWhen = { "Update Companion to keep using phone control." }
+        tick()
+        assertTrue(phone.commands.isEmpty()); assertTrue(gateway.sent.isEmpty())
+        assertEquals("Update Companion to keep using phone control.", status.message)
+        relay.holdWhen = { null }
+        tick()
+        assertEquals(1, gateway.sent.size)
+    }
+
+    @Test fun pollingStaysFastWhenNothingSaysTheStreamIsLive() {
+        assertEquals(2_000L, relay.pollIntervalMs())
+    }
+
+    @Test fun anUnreachableHandsIsExplainedInPlainWords() = runBlocking {
+        val broken = HandsNotificationRelay({ _, _, _ -> HandsReply(false, errorCode = "hands_unavailable") }, { route }, { gateway },
+            store, { localPause }, scope, clock::get, { status = it })
+        broken.pollIntervalMs = { 60_000 }
+        broken.start()
+        awaitUntil("status message") { status.message != HandsNotificationRelay.RelayState().message }
+        assertEquals("Companion can't reach Hands. Open Hands to start it.", status.message)
+        assertFalse(status.message.contains("hands_"))
+        broken.close()
+    }
+
+    @Test fun aRefusedRequestKeepsTheGeneralWaitingMessage() = runBlocking {
+        val refused = HandsNotificationRelay({ _, _, _ -> HandsReply(false, errorCode = "consent_required") }, { route }, { gateway },
+            store, { localPause }, scope, clock::get, { status = it })
+        refused.pollIntervalMs = { 60_000 }
+        refused.start()
+        awaitUntil("status message") { status.message != HandsNotificationRelay.RelayState().message }
+        assertEquals("Waiting for Hands notification access.", status.message)
+        refused.close()
+    }
+
     @Test fun requiresBothLocalRouteAndPhoneConsentAndNeverArmsOrCaptures() = runBlocking {
         route = null; tick(); assertTrue(phone.commands.isEmpty()); assertTrue(gateway.sent.isEmpty())
         route = baseRoute(); phone.enabled = false; tick(); assertTrue(gateway.sent.isEmpty())

@@ -1,5 +1,6 @@
 package app.hermes.companion.voice
 
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -14,6 +15,15 @@ interface CallSpeechCapture {
     /** Hermes speech is audible; the capture raises its onset bar against echo residual. */
     var outputAudible: Boolean
     /**
+     * Hermes' own voice can leak back into the microphone: true on the loudspeaker and earpiece, false on a headset.
+     * The echo guards (the raised onset bar while Hermes talks) apply only while this is true.
+     */
+    var echoRisk: Boolean get() = true; set(_) {}
+    /** The microphone that belongs to the call's route, read each time the recorder is built; null leaves it to Android. */
+    var inputDevice: () -> AudioDeviceInfo? get() = { null }; set(_) {}
+    /** The call moved to another route (headset in or out): rebuild the recorder on [inputDevice] and relearn the room. */
+    fun routeChanged() {}
+    /**
      * [onSpeech] fires at a credible onset. Exactly one of [onUtterance] or [onNoise] follows it
      * unless the capture stops first. [onLevel] reports a 0..1 input level about ten times a second.
      */
@@ -27,7 +37,14 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
     @Volatile private var recorder: AudioRecord? = null
     @Volatile override var muted: Boolean = false
     @Volatile override var outputAudible: Boolean = false
+    @Volatile override var echoRisk: Boolean = true
+    @Volatile override var inputDevice: () -> AudioDeviceInfo? = { null }
+    @Volatile private var rebuild = false
+    /** The microphone the recorder was built for; a route change that keeps it needs no new recorder. */
+    @Volatile private var builtFor: Int? = null
     private var job: Job? = null
+
+    override fun routeChanged() { rebuild = true }
 
     override fun start(scope: CoroutineScope, onReady: (Boolean) -> Unit, onSpeech: () -> Unit,
         onUtterance: (ByteArray) -> Unit, onError: (String) -> Unit, onNoise: () -> Unit, onLevel: (Float) -> Unit) {
@@ -46,6 +63,8 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
                 val next = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum * 2, 32000))
                 if (next.state != AudioRecord.STATE_INITIALIZED) { next.release(); error("Microphone unavailable") }
+                // Follow the call's route (a headset's own microphone). A device that refuses leaves Android's choice.
+                builtFor = runCatching { inputDevice()?.also { next.setPreferredDevice(it) } }.getOrNull()?.id
                 try {
                     if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(next.audioSessionId)?.also { it.enabled = true }
                     if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(next.audioSessionId)?.also { it.enabled = true }
@@ -82,6 +101,19 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
                         if (inUtterance) { inUtterance = false; post { onNoise() } }
                         detector.reset(); delay(50); continue
                     }
+                    if (rebuild) {
+                        rebuild = false
+                        // Speaker to earpiece keeps the same microphone: nothing to rebuild.
+                        if (runCatching { inputDevice()?.id }.getOrNull() != builtFor) {
+                            // The route changed to another microphone: a recorder opened for the old one keeps hearing it.
+                            close(); detector.reset(); detector.forgetRoom()
+                            // Nothing restarted the audio server, so there is no reason to wait before opening again.
+                            audio = try { open() } catch (e: CancellationException) { throw e } catch (e: Exception) { reopen() }
+                            audio!!.startRecording(); recording = true
+                            if (inUtterance) { inUtterance = false; post { onNoise() } }
+                            continue
+                        }
+                    }
                     if (!recording) { mic.startRecording(); recording = true; post { onReady(true) } }
                     val n = mic.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
                     ensureActive()
@@ -101,6 +133,7 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
                     }
                     if (muted) { detector.reset(); continue }
                     detector.outputAudible = outputAudible
+                    detector.echoRisk = echoRisk
                     val frame = detector.feed(samples, n)
                     if (frames % 5 == 0) { val level = frame.level; post { onLevel(level) } }
                     if (frame.started) { inUtterance = true; post { if (!muted) onSpeech() } }
@@ -175,11 +208,13 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
     private var current: ClearedPcmBuffer? = null
     /** While Hermes is audible, echo residual must not count as the caller barging in. */
     @Volatile var outputAudible = false
+    /** False on a headset: Hermes' voice cannot reach the microphone, so [outputAudible] changes nothing. */
+    @Volatile var echoRisk = true
 
     fun feed(samples: ShortArray, count: Int = samples.size): CaptureFrame {
         require(count in 1..samples.size)
         val rms = sqrt((0 until count).sumOf { samples[it].toDouble() * samples[it] } / count)
-        val audible = outputAudible
+        val audible = outputAudible && echoRisk
         if (current == null && !audible) learnFloor(rms)
         val start = maxOf(MIN_START, floor * START_RATIO) * (if (audible) AUDIBLE_RATIO else 1.0)
         val keep = maxOf(MIN_CONTINUE, floor * CONTINUE_RATIO, ambient * AMBIENT_RATIO, speechLevel * SPEECH_TAIL_RATIO) *
@@ -237,6 +272,11 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
 
     private fun seedFloor(rms: Double) {
         history.fill(rms); historyCount = history.size; historyHead = 0; floor = rms; ambient = rms
+    }
+
+    /** A new microphone hears a different room: forget the learned floor so onset is judged afresh. */
+    fun forgetRoom() {
+        history.fill(0.0); historyCount = 0; historyHead = 0; floor = 0.0; ambient = 0.0
     }
 
     /** Clears any utterance in progress; the learned room floor survives. */
