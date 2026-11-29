@@ -280,15 +280,21 @@ armed holder like other commands) reads the same ring with the same rules.
 | `battery` | `level_pct`, `charging`, `reason` (`power_state` or `low_battery`) |
 | `network` | `connected`, `transports` (`wifi`, `cellular`, `vpn`, joined with `+`) |
 | `screen` | `state`: `screen_on`, `screen_off` or `unlocked` |
-| `scheduler` | `id`, `action`, `args` of a scheduled run, as the agent supplied them (`args` only for the chosen client, see below) |
+| `scheduler` | `id`, `action`, `args` of a scheduled run, as the agent supplied them (`args` only for the client that scheduled the run, see below) |
 | `notification` | see below |
 | `webhook_test` | `message` |
 | `arm_state` | accepted as a type but **not emitted by any current Hands**; keep reading `/v1/status` |
 
-**Two event types can hold personal or agent-written text: notifications and scheduled runs.** Scheduled-run `args`
-can contain anything an agent put there (a message body, a number), so they follow the same rule as notification
-text, described next for notifications. Everyone but the chosen client, and every webhook, gets a scheduled run as
-`{"id":...,"action":...,"content_mode":"redacted"}` with no `args`. The notification payload (`delivery_id`,
+**Two event types can hold personal or agent-written text: notifications and scheduled runs.**
+
+*Scheduled runs.* `device.scheduler.set` records which client created the schedule. When the run fires, only that
+client sees its `args` (in the stream and in `device.events.poll`), whatever the notification-sharing setting is.
+Everyone else, every webhook, and a run whose creator is unknown (a schedule saved by an older build) gets
+`{"id":...,"action":...,"content_mode":"redacted"}` with no `args`. `device.scheduler.list` follows the same rule: another
+client's tasks appear without `args` and with `content_mode: "redacted"`, and no creator id is ever shown. The arguments
+are removed from the phone once the run has fired.
+
+*Notifications.* The notification payload (`delivery_id`,
 `package`, `title`, `text`, `category`, `content_mode`, `captured_at_ms`) is already limited by the owner's
 notification-sharing choices (selected apps, content level, protected apps, private entry). On top of that,
 **only the client the owner chose as the recipient for notification sharing** (Hands, Alerts tab) receives

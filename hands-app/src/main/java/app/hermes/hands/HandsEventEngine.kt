@@ -185,20 +185,22 @@ internal class HandsEventEngine(
 
     /** The stream as [clientId] is allowed to see it (see [mayReadNotificationContent]). */
     fun addClientStreamListener(clientId: String, listener: (JSONObject) -> Unit): () -> Unit =
-        addStreamListener { ev -> listener(forReader(ev, mayReadNotificationContent(clientId))) }
+        addStreamListener { ev -> listener(forReader(ev, clientId, mayReadNotificationContent(clientId))) }
 
-    fun emit(type: String, payload: JSONObject) {
+    /** [owner] is the client an event belongs to (the one that scheduled a run); only it may read that event's content. */
+    fun emit(type: String, payload: JSONObject, owner: String? = null) {
         val event = JSONObject()
             .put("seq", seq.incrementAndGet())
             .put("type", type)
             .put("timestamp_ms", System.currentTimeMillis())
             .put("payload", payload)
+            .apply { owner?.let { put(OWNER_KEY, it) } }
         synchronized(lock) {
             if (ring.size >= MAX_EVENTS) ring.removeFirst()
             ring.addLast(event)
         }
         streamListeners.forEach { listener -> runCatching { listener(event) } }
-        dispatchWebhooks(type, forReader(event, mayReadContent = false))
+        dispatchWebhooks(type, forReader(event, readerClientId = null, mayReadNotifications = false))
     }
 
     fun poll(afterSeq: Long = 0L, limit: Int = 50, types: Set<String> = emptySet()): List<JSONObject> {
@@ -248,7 +250,7 @@ internal class HandsEventEngine(
                 val filterRaw = args.optJSONArray("types")
                 val types = if (filterRaw == null) emptySet() else (0 until filterRaw.length()).map { filterRaw.getString(it) }.toSet()
                 val mayRead = mayReadNotificationContent(clientId)
-                val items = poll(after, limit, types).map { forReader(it, mayRead) }
+                val items = poll(after, limit, types).map { forReader(it, clientId, mayRead) }
                 JSONObject()
                     .put("events", JSONArray(items))
                     .put("count", items.size)
@@ -495,19 +497,28 @@ internal class HandsEventEngine(
     }
 
     companion object {
+        /** Internal marker on a stored event: the client it belongs to. Never leaves the engine. */
+        private const val OWNER_KEY = "_owner"
+
         /**
-         * Events that can carry someone's text lose it for readers the owner did not choose: a notification keeps only its
-         * time, a scheduled run keeps its id and action name but not the arguments the agent gave it.
+         * Events that can carry someone's text lose it for readers who may not see it.
+         *  - A notification keeps only its time unless the reader is the client chosen for notification sharing.
+         *  - A scheduled run keeps its id and action name, but its arguments only for the client that scheduled it (and
+         *    for nobody when the owner is unknown): they are agent-written and are deleted from the store after the run.
+         * Webhooks are never a reader ([readerClientId] null, no notification access).
          */
-        internal fun forReader(event: JSONObject, mayReadContent: Boolean): JSONObject {
-            if (mayReadContent) return event
+        internal fun forReader(event: JSONObject, readerClientId: String?, mayReadNotifications: Boolean): JSONObject {
+            val owner = event.optString(OWNER_KEY)
             val payload = event.optJSONObject("payload") ?: JSONObject()
-            val redacted = when (event.optString("type")) {
-                "notification" -> JSONObject().put("content_mode", "redacted").put("captured_at_ms", payload.optLong("captured_at_ms"))
-                "scheduler" -> JSONObject().put("id", payload.optString("id")).put("action", payload.optString("action")).put("content_mode", "redacted")
-                else -> return event
+            val redacted: JSONObject? = when (event.optString("type")) {
+                "notification" -> if (mayReadNotifications) null
+                    else JSONObject().put("content_mode", "redacted").put("captured_at_ms", payload.optLong("captured_at_ms"))
+                "scheduler" -> if (readerClientId != null && owner.isNotEmpty() && owner == readerClientId) null
+                    else JSONObject().put("id", payload.optString("id")).put("action", payload.optString("action")).put("content_mode", "redacted")
+                else -> null
             }
-            return JSONObject(event.toString()).put("payload", redacted)
+            if (redacted == null && !event.has(OWNER_KEY)) return event
+            return JSONObject(event.toString()).apply { remove(OWNER_KEY); redacted?.let { put("payload", it) } }
         }
 
         const val PREFS_WEBHOOKS_LEGACY = "hands.webhooks"

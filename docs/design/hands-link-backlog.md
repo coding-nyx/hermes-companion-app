@@ -44,8 +44,9 @@ Companion cannot fix these; they are in the Hands app and its HTTP server. Statu
    and its secret. Webhook bodies carry notification and scheduler events in the redacted form only.
 4. **`/v1/events` needs only a token.** Decided and done: token-only is intended (no lease), revocation ends an
    open stream within about two seconds, and notification package/title/text reach only the client the owner chose
-   for notification sharing (this also covers scheduled-run arguments); everyone else, in the stream and in
-   `device.events.poll`, gets a redacted marker.
+   for notification sharing; everyone else, in the stream and in `device.events.poll`, gets a redacted marker.
+   Scheduled-run arguments are keyed differently: the schedule records its creating client and only that client sees the
+   arguments (in the stream, in polling and in `device.scheduler.list`); webhooks and everyone else get the redacted form.
 5. **Port squatting.** Partly. While Hands is not running, any app can bind `127.0.0.1:8765` and receives Companion's
    Bearer token on the next request. Hands already reports a failed bind in plain words ("Another app may be using
    its local port"), but that does not help while Hands is off. A real fix needs Hands to prove who it is before

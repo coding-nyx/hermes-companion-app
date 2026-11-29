@@ -165,13 +165,15 @@ class HandsRuntime(
         return reply.getJSONObject("result")
     }
 
-    fun executeScheduled(id: String, action: String, args: JSONObject) {
+    /** [owner] is the client that scheduled the run; only it is shown the arguments. */
+    fun executeScheduled(id: String, action: String, args: JSONObject, owner: String? = null) {
         eventEngine.emit(
             "scheduler",
             JSONObject()
                 .put("id", id)
                 .put("action", action)
                 .put("args", args),
+            owner,
         )
     }
 
@@ -831,7 +833,7 @@ class HandsRuntime(
                 action in HandsSecureSettingsTools.ACTIONS -> checkNotNull(secureSettingsTools.execute(action, args) { executionPermit() })
                 action in HandsDeviceTools.ACTIONS -> checkNotNull(deviceTools.execute(action, args) { executionPermit() })
                 action in HandsConnectivityTools.ACTIONS -> ok(checkNotNull(connectivityTools.execute(action, args) { executionPermit() }))
-                action in HandsPimTelephonyTools.ACTIONS -> ok(checkNotNull(pimTelephonyTools.execute(action, args) { executionPermit() }))
+                action in HandsPimTelephonyTools.ACTIONS -> ok(checkNotNull(pimTelephonyTools.execute(action, args, client.id) { executionPermit() }))
                 action in HandsPackageIntentTools.ACTIONS -> ok(checkNotNull(packageIntentTools.execute(action, args) { executionPermit() }))
                 action in HandsCameraOcrTools.ACTIONS -> ok(checkNotNull(cameraOcrTools.execute(action, args) { executionPermit() }))
                 action in HandsEventEngine.ACTIONS -> ok(checkNotNull(eventEngine.execute(action, client.id, args) { executionPermit() }))

@@ -133,33 +133,55 @@ class HandsEventsAccessTest {
     private val scheduled = JSONObject().put("id", "job-1").put("action", "device.sms.send")
         .put("args", JSONObject().put("address", "+15550100").put("body", "Meet me at 6"))
 
-    @Test fun scheduledRunArgumentsFollowTheSameRuleAsNotificationText() {
-        val engine = engine()
-        engine.mayReadNotificationContent = { it == "chosen" }
-        val chosen = CopyOnWriteArrayList<JSONObject>(); val other = CopyOnWriteArrayList<JSONObject>()
-        val a = engine.addClientStreamListener("chosen") { chosen += it }
+    @Test fun aScheduledRunsArgumentsAreShownOnlyToTheClientThatScheduledItEvenWithSharingOff() {
+        val engine = engine() // notification sharing is off by default: nobody is the chosen client
+        val creator = CopyOnWriteArrayList<JSONObject>(); val other = CopyOnWriteArrayList<JSONObject>(); val sharing = CopyOnWriteArrayList<JSONObject>()
+        engine.mayReadNotificationContent = { it == "sharing-client" }
+        val a = engine.addClientStreamListener("creator") { creator += it }
         val b = engine.addClientStreamListener("someone-else") { other += it }
-        engine.emit("scheduler", scheduled)
-        a(); b()
-        assertEquals("+15550100", chosen.single().getJSONObject("payload").getJSONObject("args").getString("address"))
-        val redacted = other.single().getJSONObject("payload")
-        assertEquals(setOf("id", "action", "content_mode"), redacted.keys().asSequence().toSet())
-        assertEquals("job-1", redacted.getString("id")); assertEquals("redacted", redacted.getString("content_mode"))
-        assertFalse(other.single().toString().contains("15550100") || other.single().toString().contains("Meet me"))
+        val c = engine.addClientStreamListener("sharing-client") { sharing += it }
+        engine.emit("scheduler", scheduled, owner = "creator")
+        a(); b(); c()
+        assertEquals("+15550100", creator.single().getJSONObject("payload").getJSONObject("args").getString("address"))
+        for (seen in listOf(other.single(), sharing.single())) {
+            val redacted = seen.getJSONObject("payload")
+            assertEquals(setOf("id", "action", "content_mode"), redacted.keys().asSequence().toSet())
+            assertEquals("job-1", redacted.getString("id"))
+            assertFalse(seen.toString().contains("15550100") || seen.toString().contains("Meet me"))
+        }
+        // The internal owner marker never reaches any reader, the creator included.
+        for (seen in creator + other + sharing) assertFalse(seen.toString(), seen.toString().contains("_owner") || seen.toString().contains("creator"))
     }
 
-    @Test fun pollingRedactsScheduledArgumentsForEveryoneButTheChosenClient() {
+    @Test fun pollingAppliesTheSameOwnerRule() {
         val engine = engine()
-        engine.mayReadNotificationContent = { it == "chosen" }
-        engine.emit("scheduler", scheduled)
+        engine.emit("scheduler", scheduled, owner = "creator")
         fun polled(client: String) = engine.execute("device.events.poll", client, JSONObject().put("types", JSONArray().put("scheduler"))) {}!!
-            .getJSONArray("events").getJSONObject(0).getJSONObject("payload")
-        assertTrue(polled("chosen").has("args"))
-        assertFalse(polled("someone-else").has("args"))
+            .getJSONArray("events").getJSONObject(0)
+        assertTrue(polled("creator").getJSONObject("payload").has("args"))
+        assertFalse(polled("someone-else").getJSONObject("payload").has("args"))
+        assertFalse(polled("someone-else").toString().contains("_owner"))
     }
 
-    @Test fun otherEventTypesAreNeverChanged() {
+    @Test fun aRunWhoseCreatorIsUnknownIsShownToNobody() {
+        val engine = engine()
+        engine.mayReadNotificationContent = { true }
+        val seen = CopyOnWriteArrayList<JSONObject>()
+        val off = engine.addClientStreamListener("anyone") { seen += it }
+        engine.emit("scheduler", scheduled) // an older record with no creator
+        off()
+        assertFalse(seen.single().getJSONObject("payload").has("args"))
+    }
+
+    @Test fun otherEventTypesAreNeverChangedAndNeverCarryAnOwnerMarker() {
         val battery = JSONObject().put("type", "battery").put("payload", JSONObject().put("level_pct", 9))
-        assertSame(battery, HandsEventEngine.forReader(battery, mayReadContent = false))
+        assertSame(battery, HandsEventEngine.forReader(battery, readerClientId = null, mayReadNotifications = false))
+        val engine = engine()
+        val seen = CopyOnWriteArrayList<JSONObject>()
+        val off = engine.addClientStreamListener("anyone") { seen += it }
+        engine.emit("battery", JSONObject().put("level_pct", 9), owner = "creator")
+        off()
+        assertEquals(9, seen.single().getJSONObject("payload").getInt("level_pct"))
+        assertFalse(seen.single().has("_owner"))
     }
 }

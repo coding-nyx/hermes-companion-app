@@ -35,7 +35,8 @@ import java.util.concurrent.TimeUnit
 internal class HandsPimTelephonyTools(
     private val context: Context,
 ) {
-    fun execute(action: String, args: JSONObject, checkAllowed: () -> Unit): JSONObject? {
+    /** [clientId] is the client making the call; a schedule remembers who created it. */
+    fun execute(action: String, args: JSONObject, clientId: String? = null, checkAllowed: () -> Unit): JSONObject? {
         if (action !in ACTIONS) return null
         checkAllowed()
         return when (action) {
@@ -48,8 +49,8 @@ internal class HandsPimTelephonyTools(
             "device.contacts.update" -> contactUpdate(args)
             "device.contacts.delete" -> contactDelete(args)
             "device.mediastore.recent" -> mediaRecent(args)
-            "device.scheduler.set" -> schedulerSet(args)
-            "device.scheduler.list" -> schedulerList()
+            "device.scheduler.set" -> schedulerSet(args, clientId)
+            "device.scheduler.list" -> schedulerList(clientId)
             "device.scheduler.cancel" -> schedulerCancel(args)
             else -> null
         }
@@ -334,7 +335,7 @@ internal class HandsPimTelephonyTools(
         return JSONObject().put("type", kind).put("items", rows).put("count", rows.length())
     }
 
-    private fun schedulerSet(args: JSONObject): JSONObject {
+    private fun schedulerSet(args: JSONObject, clientId: String?): JSONObject {
         val id = args.optString("id").takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val actionName = args.getString("action")
         val actionArgs = args.optJSONObject("args")?.toString() ?: "{}"
@@ -348,6 +349,8 @@ internal class HandsPimTelephonyTools(
             .put("delay_ms", delayMs)
             .put("trigger_at_ms", triggerAtMs)
             .put("created_at_ms", System.currentTimeMillis())
+        // Who made the schedule: only that client ever sees the arguments again (in the list and in the event when it runs).
+        clientId?.let { record.put(KEY_OWNER, it) }
 
         val prefs = context.getSharedPreferences(PREFS_SCHEDULER, Context.MODE_PRIVATE)
         prefs.edit().putString(id, record.toString()).apply()
@@ -356,6 +359,7 @@ internal class HandsPimTelephonyTools(
             .putString(HandsScheduledTaskWorker.KEY_TASK_ID, id)
             .putString(HandsScheduledTaskWorker.KEY_ACTION, actionName)
             .putString(HandsScheduledTaskWorker.KEY_ARGS, actionArgs)
+            .apply { clientId?.let { putString(HandsScheduledTaskWorker.KEY_OWNER, it) } }
             .build()
         val request = OneTimeWorkRequestBuilder<HandsScheduledTaskWorker>()
             .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
@@ -365,14 +369,20 @@ internal class HandsPimTelephonyTools(
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniqueWork("hands_sched_$id", ExistingWorkPolicy.REPLACE, request)
 
-        return record.put("scheduled", true)
+        return JSONObject(record.toString()).apply { remove(KEY_OWNER) }.put("scheduled", true)
     }
 
-    private fun schedulerList(): JSONObject {
+    private fun schedulerList(clientId: String?): JSONObject {
         val prefs = context.getSharedPreferences(PREFS_SCHEDULER, Context.MODE_PRIVATE)
         val tasks = JSONArray()
         prefs.all.values.forEach { raw ->
-            runCatching { JSONObject(raw as String) }.getOrNull()?.let { tasks.put(it) }
+            runCatching { JSONObject(raw as String) }.getOrNull()?.let { task ->
+                val mine = clientId != null && task.optString(KEY_OWNER) == clientId
+                task.remove(KEY_OWNER)
+                // Arguments can hold anything an agent put there: only the client that scheduled the run sees them.
+                if (!mine) task.remove("args").also { task.put("content_mode", "redacted") }
+                tasks.put(task)
+            }
         }
         return JSONObject().put("tasks", tasks).put("count", tasks.length())
     }
@@ -388,6 +398,7 @@ internal class HandsPimTelephonyTools(
 
     companion object {
         internal const val PREFS_SCHEDULER = "hands.scheduler"
+        internal const val KEY_OWNER = "client_id"
         private const val WORK_TAG = "hands_scheduled_task"
 
         val ACTIONS = setOf(
@@ -415,8 +426,9 @@ class HandsScheduledTaskWorker(
         val id = inputData.getString(KEY_TASK_ID) ?: return Result.failure()
         val action = inputData.getString(KEY_ACTION) ?: return Result.failure()
         val rawArgs = inputData.getString(KEY_ARGS) ?: "{}"
+        val owner = inputData.getString(KEY_OWNER)
         val app = applicationContext as? HandsApplication ?: return Result.failure()
-        app.runtime.executeScheduled(id, action, JSONObject(rawArgs))
+        app.runtime.executeScheduled(id, action, JSONObject(rawArgs), owner)
         applicationContext.getSharedPreferences(HandsPimTelephonyTools.PREFS_SCHEDULER, Context.MODE_PRIVATE)
             .edit().remove(id).apply()
         return Result.success()
@@ -426,5 +438,6 @@ class HandsScheduledTaskWorker(
         const val KEY_TASK_ID = "task_id"
         const val KEY_ACTION = "action"
         const val KEY_ARGS = "args"
+        const val KEY_OWNER = "owner_client_id"
     }
 }

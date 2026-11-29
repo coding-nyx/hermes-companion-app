@@ -256,11 +256,11 @@ class HandsWebhookTest {
             engine.mayReadNotificationContent = { true }
             set(engine, "http://127.0.0.1:${target.port}/hook")
             engine.approveDestination("http://127.0.0.1:${target.port}")
-            engine.emit("scheduler", JSONObject().put("id", "job-1").put("action", "device.sms.send").put("args", JSONObject().put("body", "Meet me at 6")))
+            engine.emit("scheduler", JSONObject().put("id", "job-1").put("action", "device.sms.send").put("args", JSONObject().put("body", "Meet me at 6")), owner = "creator")
             assertTrue(target.got.await(5, TimeUnit.SECONDS))
             val sent = target.request.toString()
             assertTrue(sent, sent.contains("\"id\":\"job-1\""))
-            assertFalse(sent, sent.contains("Meet me"))
+            assertFalse(sent, sent.contains("Meet me") || sent.contains("creator"))
         } finally { target.server.close() }
     }
 
