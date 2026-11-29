@@ -14,6 +14,8 @@ internal class VoiceTimings(
 ) {
     private var callStart = 0L
     private var turnStart = 0L
+    private var sttStart = 0L
+    private var pendingWaitMs = 0L
     private var endpointWaitMs = 0L
     private var firstText = false
     private var firstAudio = false
@@ -24,20 +26,26 @@ internal class VoiceTimings(
     private var merged = 0
     private var expired = 0
 
-    fun start() {
+    @Synchronized fun start() {
         callStart = clock(); turnStart = callStart
         endToAudio.clear(); gaps.clear(); underruns = 0; replies = 0; merged = 0; expired = 0
     }
-    fun ready() = record("capture_ready_ms", callStart)
+    @Synchronized fun ready() = record("capture_ready_ms", callStart)
 
-    /** [waitedMs] is how long the capture waited after the last word before calling it the end of the utterance. */
-    fun utterance(waitedMs: Long = 0) {
-        turnStart = clock(); endpointWaitMs = waitedMs; firstText = false; firstAudio = false
+    /**
+     * An utterance reached transcription. [waitedMs] is how long the capture waited after the last word before calling
+     * it finished. This does not start a turn: a cough or echo that transcribes to nothing leaves the turn alone.
+     */
+    @Synchronized fun utterance(waitedMs: Long = 0) { sttStart = clock(); pendingWaitMs = waitedMs }
+
+    /** The latest utterance became a request to Hermes: measure the turn from where that utterance began. */
+    @Synchronized fun turnSubmitted() {
+        turnStart = sttStart; endpointWaitMs = pendingWaitMs; firstText = false; firstAudio = false
     }
-    fun transcribed() = record("stt_ms", turnStart)
-    fun text() { if (!firstText) { firstText = true; record("first_hermes_text_ms", turnStart) } }
+    @Synchronized fun transcribed() = record("stt_ms", sttStart)
+    @Synchronized fun text() { if (!firstText) { firstText = true; record("first_hermes_text_ms", turnStart) } }
 
-    fun audio() {
+    @Synchronized fun audio() {
         if (firstAudio) return
         firstAudio = true
         record("first_playback_callback_ms", turnStart)
@@ -47,7 +55,7 @@ internal class VoiceTimings(
     }
 
     /** One reply finished playing. */
-    fun playback(report: PcmPlaybackReport) {
+    @Synchronized fun playback(report: PcmPlaybackReport) {
         replies++
         underruns += report.underruns
         gaps += report.gapsMs
@@ -56,15 +64,15 @@ internal class VoiceTimings(
     }
 
     /** Fragments joined into one turn before sending. */
-    fun heldAndMerged(parts: Int) { merged++; log("held_merged_parts=$parts") }
+    @Synchronized fun heldAndMerged(parts: Int) { merged++; log("held_merged_parts=$parts") }
 
     /** A held fragment got no continuation and went out as it was. */
-    fun holdExpired() { expired++; log("hold_expired") }
+    @Synchronized fun holdExpired() { expired++; log("hold_expired") }
 
     fun stopping(): Long = clock()
-    fun stopped(since: Long) = record("playback_stop_call_ms", since)
+    @Synchronized fun stopped(since: Long) = record("playback_stop_call_ms", since)
 
-    fun summary() {
+    @Synchronized fun summary() {
         log("summary turns=${endToAudio.size} replies=$replies merged=$merged expired=$expired underruns=$underruns " +
             "end_to_audio_p50=${percentile(endToAudio, 50)} end_to_audio_p90=${percentile(endToAudio, 90)} " +
             "gap_count=${gaps.size} gap_p50=${percentile(gaps, 50)} gap_p90=${percentile(gaps, 90)}")

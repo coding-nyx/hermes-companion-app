@@ -1,6 +1,7 @@
 package app.hermes.companion.voice
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,7 +21,7 @@ class VoiceTimingsTest {
     @Test fun endOfSpeechToFirstAudioIncludesTheEndpointWait() {
         timings.start()
         now += 100
-        timings.utterance(waitedMs = 900)
+        timings.utterance(waitedMs = 900); timings.turnSubmitted()
         now += 400; timings.transcribed()
         now += 1_200; timings.text()
         now += 800; timings.audio()
@@ -35,7 +36,7 @@ class VoiceTimingsTest {
     @Test fun summaryReportsPercentilesGapsAndUnderrunsForTheCall() {
         timings.start()
         for (audioMs in listOf(1_000L, 2_000L, 3_000L)) {
-            timings.utterance(waitedMs = 500); now += audioMs; timings.audio()
+            timings.utterance(waitedMs = 500); timings.turnSubmitted(); now += audioMs; timings.audio()
         }
         timings.playback(PcmPlaybackReport(underruns = 1, prebufferMs = 200, gapsMs = listOf(100L, 400L)))
         timings.playback(PcmPlaybackReport(underruns = 0, prebufferMs = 180, gapsMs = listOf(300L)))
@@ -50,8 +51,37 @@ class VoiceTimingsTest {
     }
 
     @Test fun aNewCallStartsFromZero() {
-        timings.start(); timings.utterance(100); now += 10; timings.audio()
+        timings.start(); timings.utterance(100); timings.turnSubmitted(); now += 10; timings.audio()
         timings.start(); timings.summary()
         assertTrue(lines.last().startsWith("summary turns=0 replies=0 merged=0 expired=0 underruns=0 "))
+    }
+
+    @Test fun aBlankOrEchoUtteranceDuringATurnDoesNotStartItOver() {
+        timings.start()
+        timings.utterance(waitedMs = 100); timings.turnSubmitted()
+        now += 500; timings.audio()
+        assertEquals(1, lines.count { it.startsWith("end_of_speech_to_first_audio_ms=") })
+        // A cough or the speaker's own echo is transcribed to nothing while Hermes is still talking.
+        timings.utterance(waitedMs = 50); now += 30; timings.transcribed()
+        now += 200; timings.audio()
+        assertEquals("the turn's first audio is not counted twice", 1, lines.count { it.startsWith("end_of_speech_to_first_audio_ms=") })
+        timings.utterance(waitedMs = 100); timings.turnSubmitted(); now += 700; timings.audio()
+        assertEquals("the next real turn is measured", 2, lines.count { it.startsWith("end_of_speech_to_first_audio_ms=") })
+        assertTrue(lines.contains("end_of_speech_to_first_audio_ms=800"))
+    }
+
+    @Test fun playbackReportsFromTheAudioThreadAndTheMainThreadDoNotLoseCounts() {
+        val sync = VoiceTimings(clock = { 0L }, log = {})
+        val out = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val counting = VoiceTimings(clock = { 0L }, log = { out += it })
+        val threads = (1..4).map {
+            Thread { repeat(1_000) { counting.playback(PcmPlaybackReport(1, 0, listOf(10L, 20L))) } }.also(Thread::start)
+        }
+        val reader = Thread { repeat(200) { counting.summary() } }.also(Thread::start)
+        (threads + reader).forEach { it.join(20_000); assertFalse("a worker hung", it.isAlive) }
+        counting.summary()
+        val summary = out.last { it.startsWith("summary ") }
+        assertTrue(summary, "replies=4000 " in summary && "underruns=4000 " in summary && "gap_count=8000 " in summary)
+        sync.summary()
     }
 }

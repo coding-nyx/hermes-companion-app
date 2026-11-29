@@ -496,11 +496,12 @@ class VoiceSessionController(
         if (earlier != null) {
             holdJob?.cancel(); holdJob = null; held = null
             timings.heldAndMerged(2)
+            timings.turnSubmitted()
             submit(TurnMerge.merge(earlier, text))
             return
         }
         val scope = callScope
-        if (scope == null || !TurnMerge.looksIncomplete(text)) { submit(text); return }
+        if (scope == null || !TurnMerge.looksIncomplete(text)) { timings.turnSubmitted(); submit(text); return }
         held = text
         holdJob = scope.launch {
             // Only quiet time counts toward the hold: while the caller is speaking or a transcription is pending the
@@ -517,6 +518,7 @@ class VoiceSessionController(
             }
             held = null; holdJob = null
             timings.holdExpired()
+            timings.turnSubmitted()
             submit(text)
         }
     }
@@ -675,7 +677,6 @@ class VoiceSessionController(
     fun refreshRoutes() { system?.refreshRoutes(); routing()?.refreshRoutes() }
     fun stopStream() {
         if (!isActive && capture == null && peer == null && output == null && system == null) return
-        timings.summary()
         generation++
         inputGeneration++
         speechLease?.let { (origin, profile, token) -> scope.launch {
@@ -700,6 +701,8 @@ class VoiceSessionController(
         liveText.clear()
         update { it.copy(voiceStreamState = VoiceStreamState.IDLE, voiceCallPhase = NativeCallPhase.ENDED,
             voiceMicrophoneReady = false, voiceMicrophoneMuted = false, voiceHearing = false, voiceRoutes = RouteState()) }
+        // Last, and guarded: a logging problem must never skip any of the cleanup above.
+        runCatching { timings.summary() }
     }
     /** Main-thread callers can wait for capture, peer and the exclusive audio lease to close. */
     suspend fun awaitReleased() { releaseJob?.join() }
