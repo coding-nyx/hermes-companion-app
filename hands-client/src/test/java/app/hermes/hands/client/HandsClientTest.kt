@@ -295,6 +295,19 @@ class HandsClientTest {
         assertNotNull(store.load())
     }
 
+    @Test fun theHttpStatusTravelsInTheReplyNotInSharedState() = runTest {
+        server.enqueue(ok("{}"))
+        assertEquals(200, client.command("device.snapshot", "{}", "controller").httpStatus)
+        server.enqueue(MockResponse().setBody("""{"ok":false,"error":{"code":"stale_ref","message":"x"}}"""))
+        val refused = client.command("device.snapshot", "{}", "controller")
+        assertEquals("stale_ref", refused.errorCode); assertEquals(200, refused.httpStatus)
+        server.enqueue(forbidden())
+        assertEquals(403, client.command("device.snapshot", "{}", "controller").httpStatus)
+        server.enqueue(unauthorized())
+        assertEquals(401, client.command("device.snapshot", "{}", "controller").httpStatus)
+        assertEquals("no answer, no status", 0, HandsReply(false, errorCode = "hands_unavailable").httpStatus)
+    }
+
     @Test fun aForbiddenAnswerToTheRevokeIsTheWarningNotASuccess() = runTest {
         server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":false}""")); server.enqueue(forbidden())
         assertEquals(HandsClient.DisconnectOutcome.NOT_REACHED, client.disconnectCompletely())
