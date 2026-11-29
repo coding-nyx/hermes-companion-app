@@ -243,6 +243,55 @@ class HandsClientTest {
         assertFalse(client.lastDisconnectRevokedAccess)
     }
 
+    private fun unauthorized() = MockResponse().setResponseCode(401).setBody("""{"ok":false,"error":{"code":"unauthorized","message":"x"}}""")
+
+    @Test fun disconnectCompletelyStopsControlReleasesThenRevokesAndForgets() = runTest {
+        server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"revoked":true}"""))
+        assertEquals(HandsClient.DisconnectOutcome.REVOKED, client.disconnectCompletely())
+        assertEquals("device.disarm", JSONObject(takeRequest().body.readUtf8()).getString("action"))
+        assertEquals("/v1/status", takeRequest().path)
+        assertEquals("device.client.revoke_self", JSONObject(takeRequest().body.readUtf8()).getString("action"))
+        assertNull(store.load()); assertFalse(client.state.value.configured)
+    }
+
+    @Test fun disconnectWhenHandsAlreadyRemovedTheCredentialIsASuccessAndSaysSo() = runTest {
+        server.enqueue(unauthorized())
+        assertEquals(HandsClient.DisconnectOutcome.ALREADY_REMOVED, client.disconnectCompletely())
+        assertEquals("nothing else is asked of a Hands that does not know us", 1, server.requestCount)
+        assertNull(store.load()); assertFalse(client.state.value.configured)
+        assertTrue(client.lastDisconnectRevokedAccess)
+        assertEquals("Disconnected. Hands had already removed this phone's access.", HandsLinkCopy.DISCONNECT_ALREADY_REMOVED)
+    }
+
+    @Test fun aCredentialRemovedBetweenTheStopAndTheRevokeIsAlsoDone() = runTest {
+        server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":false}""")); server.enqueue(unauthorized())
+        assertEquals(HandsClient.DisconnectOutcome.ALREADY_REMOVED, client.disconnectCompletely())
+        assertNull(store.load())
+    }
+
+    @Test fun disconnectWhenHandsCannotBeReachedStillForgetsHereAndWarns() = runTest {
+        server.shutdown()
+        assertEquals(HandsClient.DisconnectOutcome.NOT_REACHED, client.disconnectCompletely())
+        assertNull("the local copy is gone", store.load()); assertFalse(client.state.value.configured)
+        assertFalse(client.lastDisconnectRevokedAccess)
+    }
+
+    @Test fun anOlderHandsThatDoesNotKnowRevokeSelfGetsTheSameWarning() = runTest {
+        server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":false}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":false,"error":{"code":"unsupported_action","message":"x"}}"""))
+        assertEquals(HandsClient.DisconnectOutcome.NOT_REACHED, client.disconnectCompletely())
+        assertNull(store.load())
+    }
+
+    @Test fun disconnectStaysBlockedWhileControlIsStillOnOrHandsAnswersBadly() = runTest {
+        server.enqueue(ok("""{"armed":false}""")); server.enqueue(ok("""{"armed":true}"""))
+        assertEquals(HandsClient.DisconnectOutcome.BLOCKED, client.disconnectCompletely())
+        assertNotNull(store.load()); assertTrue(client.state.value.configured)
+        server.enqueue(MockResponse().setResponseCode(500).setBody("oops"))
+        assertEquals(HandsClient.DisconnectOutcome.BLOCKED, client.disconnectCompletely())
+        assertNotNull(store.load())
+    }
+
     @Test fun restrictsHandoffEndpointAndSeparatesOriginsAndProfiles() {
         assertTrue(HandsClient.isHandsEndpoint("http://127.0.0.1:8765"))
         for (endpoint in listOf("http://evil.test:8765", "http://127.0.0.1:8766", "http://token@127.0.0.1:8765", "http://127.0.0.1:8765/redirect")) {

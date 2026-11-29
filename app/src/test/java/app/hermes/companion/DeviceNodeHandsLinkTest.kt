@@ -267,6 +267,37 @@ class DeviceNodeHandsLinkTest {
         assertFalse(snakeCase.containsMatchIn(notice.getCompleted()))
     }
 
+    private suspend fun TestScope.disconnectNotice(prepare: () -> Unit): String {
+        val node = node(this)
+        val notice = kotlinx.coroutines.CompletableDeferred<String>()
+        backgroundScope.launch(Dispatchers.Unconfined) { notice.complete(node.errors.first()) }
+        prepare()
+        node.disconnectExternalHands()
+        return withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeout(8_000) { notice.await() } }
+    }
+
+    @Test fun `disconnect says so plainly when Hands had already removed this phone`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(401)
+                .setBody("""{"ok":false,"error":{"code":"unauthorized","message":"x"}}""")
+        }
+        val text = disconnectNotice {}
+        assertEquals(HandsLinkCopy.DISCONNECT_ALREADY_REMOVED, text)
+        assertFalse(snakeCase.containsMatchIn(text))
+    }
+
+    @Test fun `disconnect warns when Hands cannot be reached to remove access`() = runTest {
+        val text = disconnectNotice { server.shutdown() }
+        assertEquals(HandsLinkCopy.DISCONNECT_LEFT_ACCESS, text)
+    }
+
+    @Test fun `disconnect refuses, with its own copy, while control is still on`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500).setBody("oops")
+        }
+        assertEquals(HandsLinkCopy.DISCONNECT_BLOCKED, disconnectNotice {})
+    }
+
     private suspend fun awaitHealth(expected: StreamHealth) {
         val until = System.nanoTime() + 8_000_000_000
         while (events.health.value != expected) {

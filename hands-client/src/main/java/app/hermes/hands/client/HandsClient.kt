@@ -211,30 +211,74 @@ class HandsClient(
         true
     }
 
-    /**
-     * False after a [disconnect] that could not remove this phone's access on the Hands side (Hands was not reachable, or
-     * is too old to know the command). Companion's own copy of the token is gone either way.
-     */
-    @Volatile var lastDisconnectRevokedAccess: Boolean = true
+    /** How a disconnect ended. Companion's own copy of the credential is cleared in every case except [BLOCKED]. */
+    enum class DisconnectOutcome {
+        /** Hands confirmed control is off and deleted this phone's credential. */
+        REVOKED,
+        /** Hands no longer recognised the credential (401): it had already been removed there. */
+        ALREADY_REMOVED,
+        /** Hands could not be reached, or does not know the command: the credential may still be valid there. */
+        NOT_REACHED,
+        /** Control is still on (or being used) in Hands, or the credential could not be read: nothing was changed. */
+        BLOCKED,
+    }
+
+    /** The outcome of the last [disconnect] or [disconnectCompletely]. */
+    @Volatile var lastDisconnect: DisconnectOutcome = DisconnectOutcome.REVOKED
         private set
 
+    /** False after a disconnect that could not remove this phone's access on the Hands side. */
+    val lastDisconnectRevokedAccess: Boolean get() = lastDisconnect != DisconnectOutcome.NOT_REACHED
+
     /** An uncertain release keeps external mode selected; the operator can stop it in Hands. */
-    suspend fun disconnect(): Boolean = lock.withLock {
-        if (!releaseAll()) return@withLock false
-        // Ask Hands to delete this client's credential so Disconnect leaves no valid token behind.
-        lastDisconnectRevokedAccess = store.load()?.let { connection ->
+    suspend fun disconnect(): Boolean = lock.withLock { disconnectUnlocked(stopFirst = false) != DisconnectOutcome.BLOCKED }
+
+    /** Stop control, release this phone's holders, delete its credential in Hands, then forget it here. */
+    suspend fun disconnectCompletely(): DisconnectOutcome = lock.withLock { disconnectUnlocked(stopFirst = true) }
+
+    private fun unreadableOutcome(wire: String?): DisconnectOutcome? = when (wire) {
+        HandsLinkError.UNAUTHORIZED.wire -> DisconnectOutcome.ALREADY_REMOVED
+        HandsLinkError.UNREACHABLE.wire -> DisconnectOutcome.NOT_REACHED
+        else -> null
+    }
+
+    private suspend fun disconnectUnlocked(stopFirst: Boolean): DisconnectOutcome {
+        var outcome = DisconnectOutcome.REVOKED
+        val connection = store.load()
+        // A Hands that no longer knows our token (401) or cannot be reached cannot be told to stop anything; the first
+        // is a finished job, the second is reported. Any other failure means control may still be on: keep everything.
+        if (stopFirst && connection != null) {
+            val reply = request(connection, "/v1/commands", JSONObject().put("action", "device.disarm")
+                .put("arguments", JSONObject()).put("controller_id", "companion-local-ui"))
+            if (reply.ok) {
+                controlEpoch++; leases.clear(); snapshots.clear(); observationEpochs.clear()
+            } else outcome = unreadableOutcome(reply.errorCode) ?: return recordBlocked()
+        }
+        if (outcome == DisconnectOutcome.REVOKED) {
+            mutable.value = mutable.value.copy(linkError = null)
+            if (!releaseAll()) outcome = unreadableOutcome(mutable.value.linkError?.wire) ?: return recordBlocked()
+        }
+        if (outcome == DisconnectOutcome.REVOKED && connection != null) {
+            // Ask Hands to delete this client's credential so Disconnect leaves no valid token behind.
             val reply = request(connection, "/v1/commands", JSONObject().put("action", REVOKE_SELF)
                 .put("arguments", JSONObject()).put("controller_id", "companion-local-ui"))
-            // A 401 means Hands already dropped the credential.
-            reply.ok || reply.errorCode == HandsLinkError.UNAUTHORIZED.wire
-        } ?: true
+            outcome = when {
+                reply.ok -> DisconnectOutcome.REVOKED
+                reply.errorCode == HandsLinkError.UNAUTHORIZED.wire -> DisconnectOutcome.ALREADY_REMOVED
+                else -> DisconnectOutcome.NOT_REACHED
+            }
+        }
+        leases.clear()
         store.clear()
         controlEpoch++
         snapshots.clear()
         observationEpochs.clear()
         mutable.value = HandsClientState()
-        true
+        lastDisconnect = outcome
+        return outcome
     }
+
+    private fun recordBlocked(): DisconnectOutcome = DisconnectOutcome.BLOCKED.also { lastDisconnect = it }
 
     /** Release only holders issued to this controller; lane cleanup is never a global stop. */
     suspend fun releaseController(controllerId: String): Boolean = lock.withLock {

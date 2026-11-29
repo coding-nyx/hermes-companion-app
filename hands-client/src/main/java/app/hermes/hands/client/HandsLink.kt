@@ -167,6 +167,7 @@ object HandsLinkCopy {
     const val CONNECT_FAILED = "Open Hands and approve Companion again."
     const val CONNECT_BLOCKED_BY_ACTIVE_CONTROL = "Phone control is still on in Hands. Stop it there, then connect again."
     const val DISCONNECT_BLOCKED = "Stop phone control in Hands before disconnecting."
+    const val DISCONNECT_ALREADY_REMOVED = "Disconnected. Hands had already removed this phone's access."
     const val DISCONNECT_LEFT_ACCESS = "Disconnected here, but Hands could not be reached to remove access. Remove Companion under Approved agents in Hands."
     const val STOP_BLOCKED = "Open Hands to stop phone control."
     const val NOT_INSTALLED = "Install Hands, then open it."
