@@ -34,6 +34,7 @@ class CallScreenInsetSafetyTest {
     private fun mount(font: Float) = rule.mountEdgeToEdge(font) {
         when (view) {
             "call" -> IncomingCallScreen(ring, {}, {}, {}, {})
+            "call-locked" -> IncomingCallScreen(ring.copy(concealed = true), {}, {}, {}, {})
             "call-test" -> IncomingCallScreen(ring.copy(test = true, reason = ""), {}, {}, {}, {})
             "call-mic" -> IncomingCallScreen(ring.copy(needsMicrophone = true), {}, {}, {}, {})
             "call-connecting" -> IncomingCallScreen(ring.copy(connecting = true), {}, {}, {}, {})
@@ -48,7 +49,7 @@ class CallScreenInsetSafetyTest {
     private fun sweep(font: Float, theme: String) {
         mount(font)
         val run = InsetRun(rule, "call-screen", "$theme-${font}x")
-        listOf("call", "call-test", "call-mic", "call-connecting", "call-ended", "call-long").forEach { show(it); run.check(it) }
+        listOf("call", "call-locked", "call-test", "call-mic", "call-connecting", "call-ended", "call-long").forEach { show(it); run.check(it) }
         run.finish()
     }
 

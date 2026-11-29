@@ -98,6 +98,17 @@ class CallNotifierTest {
         }
     }
 
+    @Test fun aBlockedRingChannelOrDisabledNotificationsMeanACallCannotBeShown() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        assertTrue(notifier.notificationsAllowed())
+        // The user switched off just the "Incoming calls" channel in Android's settings.
+        manager.deleteNotificationChannel(AndroidCallNotifier.CHANNEL_RINGING)
+        manager.createNotificationChannel(android.app.NotificationChannel(AndroidCallNotifier.CHANNEL_RINGING, "Incoming calls", NotificationManager.IMPORTANCE_NONE))
+        assertFalse("importance NONE on the ring channel", notifier.notificationsAllowed())
+        shadowOf(manager).setNotificationsEnabled(false)
+        assertFalse("notifications switched off for the app", notifier.notificationsAllowed())
+    }
+
     @Test fun theMissedCallLockScreenVersionSaysNothingAboutWhoCalledOrWhy() {
         val n = notifier.buildMissed(invitation)
         assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)

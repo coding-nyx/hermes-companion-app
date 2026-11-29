@@ -18,15 +18,17 @@ internal suspend fun startAnsweredCall(
     startVoice: () -> Unit,
     showReason: (String) -> Unit,
 ) {
-    fun fail(reason: String) { calls.abortAnswer(invitation, reason); showReason(reason) }
+    fun fail(reason: String) { calls.setStarting(false); calls.abortAnswer(invitation, reason); showReason(reason) }
+    calls.setStarting(true)
     try {
         if (!prepare()) return fail("That call's conversation isn't available on this phone.")
         if (voiceActive()) return fail("You're already in a voice conversation.")
         if (speechBlocked()) return fail("The call couldn't start because speech isn't ready on this phone yet.")
         calls.armAnswer(invitation)
         startVoice()
+        calls.setStarting(false)  // handed to the voice session: from here the usual 20 s clock applies unless it reports it is still connecting
     } catch (e: CancellationException) {
-        calls.abortAnswer(invitation, "cancelled"); throw e
+        calls.setStarting(false); calls.abortAnswer(invitation, "cancelled"); throw e
     } catch (e: Exception) {
         fail(e.message?.takeIf { it.isNotBlank() } ?: "The call couldn't start.")
     }

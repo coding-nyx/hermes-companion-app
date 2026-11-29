@@ -616,8 +616,10 @@ class CallService:
                 if trigger == "schedule":
                     sched = dev["known_schedules"].setdefault(schedule_id, {"profile": profile, "attempts": 0})
                     sched.update(profile=profile, last_attempt_ms=now_ms)
+                    # The name is fixed at first sight: it is display text from the host, and the user's consent is to the job id, so
+                    # a later attempt can never relabel a schedule the user already switched on. Only the job id is its identity.
                     name = clean_text(body.get("schedule_name"), 60)
-                    if name:
+                    if name and "name" not in sched:
                         sched["name"] = name
                     sched["attempts"] = int(sched.get("attempts") or 0) + 1
                 self._cap_known(dev)
@@ -738,7 +740,9 @@ def validate_push_endpoint(raw: Any) -> str:
         blocked = _address_blocked(ip)
     except ValueError:
         # Not a canonical address. Numeric-looking names (127.1, 2130706433, 0x7f.1, 0177.0.0.1, 1.2.3) are other spellings of one: refuse.
-        blocked = bool(re.fullmatch(r"[0-9a-fx.]+", host)) or host == "localhost" or host.endswith(".localhost")
+        # Only true numeric spellings: every dot-separated part is decimal/octal digits or 0x-hex. A name such as dead.beef is a hostname.
+        numeric = all(re.fullmatch(r"[0-9]+|0x[0-9a-f]+", part) for part in host.split("."))
+        blocked = numeric or host == "localhost" or host.endswith(".localhost")
     if blocked:
         raise CallError("invalid_args", "endpoint host is not allowed")
     allowed = [h.strip().lower() for h in (os.environ.get("HERMES_COMPANION_PUSH_HOSTS") or "").split(",") if h.strip()]
