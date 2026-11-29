@@ -36,6 +36,7 @@ class ConnectActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val caller = callingPackage ?: run { setResult(Activity.RESULT_CANCELED); finish(); return }
         val label = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(caller, 0)).toString() }.getOrDefault(caller)
+        val trust = CallerTrust.evaluate(caller, label, CallerTrust.sameSigner(packageManager, packageName, caller))
         approvalId = savedInstanceState?.getString("local_approval_id")
         val incomingProtection = intent.getStringArrayListExtra("hands_protected_packages").orEmpty().toSet()
         setContent { HandsTheme {
@@ -73,6 +74,13 @@ class ConnectActivity : ComponentActivity() {
                             Text("Allow $label to connect?", style = CompanionType.TitleSmall)
                             Text("It gets its own key that you can remove at any time, and can ask for control only while Hands is running.", style = CompanionType.Body)
                             Text(caller, style = CompanionType.Meta)
+                            when (trust) {
+                                CallerTrust.Verdict.VERIFIED_COMPANION -> Text("Verified: this is the Hermes Companion app.", style = CompanionType.Body)
+                                CallerTrust.Verdict.LOOKALIKE -> Text(
+                                    "Not verified. This app uses the Hermes name but was not signed by the same developer as Hands. Allow it only if you trust it.",
+                                    style = CompanionType.Body.copy(color = CompanionColor.Danger))
+                                CallerTrust.Verdict.OTHER -> Unit
+                            }
                             if (incomingProtection.isNotEmpty()) Text("It also adds ${incomingProtection.size} protected ${if (incomingProtection.size == 1) "app" else "apps"}. Your existing protected apps stay.", style = CompanionType.Body)
                         }
                     }
