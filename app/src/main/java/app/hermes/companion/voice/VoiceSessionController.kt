@@ -29,10 +29,17 @@ class VoiceSessionController(
     private val speechOutputFactory: ((CoroutineScope, StreamingSpeechTransport, SpeechCallbacks, Boolean) -> SpeechOutput)? = null,
     /** How this call turns the caller's speech into text. Resolved when a call starts, never per turn. */
     private val transcribers: TranscriberProvider = TranscriberProvider { source, host -> app.speechModels.open(source, host) },
+    /** How long a transcript that reads as unfinished waits for its continuation. */
+    private val holdMs: Long = 1_500L,
+    /** Waits out a hold; tests swap in a clock that is not the test dispatcher's virtual one. */
+    private val holdDelay: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val scope = app.appScope
     private data class Request(val text: String, val turn: String, val context: String, val inputEpoch: Long)
-    private class Utterance(val inputEpoch: Long, val wav: ByteArray, val overAudio: Boolean, val echoRisk: Boolean)
+    private class Utterance(val inputEpoch: Long, val wav: ByteArray, val overAudio: Boolean, val echoRisk: Boolean, val endpointMs: Int = 0)
+    /** A transcript that reads as unfinished, waiting briefly for what comes next. */
+    private var held: String? = null
+    private var holdJob: Job? = null
     private var requests: Channel<Request>? = null
     private var generation = 0L
     private var callJob: Job? = null
@@ -278,7 +285,7 @@ class VoiceSessionController(
                     val wav = utterance.wav
                     if (utterance.inputEpoch != inputGeneration || isMicrophoneMuted) { wav.fill(0); continue }
                     try {
-                        timings.utterance()
+                        timings.utterance(utterance.endpointMs.toLong())
                         update { it.copy(voiceStreamState = VoiceStreamState.TRANSCRIBING, voiceHearing = false) }
                         val text = transcribe(opened, wav)
                         timings.transcribed()
@@ -293,7 +300,7 @@ class VoiceSessionController(
                             else -> {
                                 // Barge-in commits only once real words arrive; a cough no longer drops the reply.
                                 if (waiting || audible) stopPlayback()
-                                submit(text)
+                                holdOrSubmit(text, epoch)
                             }
                         }
                     } finally {
@@ -321,7 +328,7 @@ class VoiceSessionController(
             { wav -> if (generation == epoch) {
                 hearing = false
                 update { it.copy(voiceHearing = false) }
-                utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio, utteranceEchoRisk))
+                utterances.trySend(Utterance(inputGeneration, wav, utteranceOverAudio, utteranceEchoRisk, capture?.lastEndpointSilenceMs ?: 0))
             } else wav.fill(0) },
             { error -> if (generation == epoch) fail(error) },
             onNoise = { if (generation == epoch) { hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } } },
@@ -470,6 +477,32 @@ class VoiceSessionController(
         live.acceptAnswer(answer.sdp)
     }
 
+    /**
+     * A transcript that reads as cut off waits up to [holdMs] for the next utterance and goes out joined with it; a
+     * continuation that arrives sooner is sent at once. Everything else is sent as it is.
+     */
+    private fun holdOrSubmit(text: String, epoch: Long) {
+        val earlier = held
+        if (earlier != null) {
+            holdJob?.cancel(); holdJob = null; held = null
+            timings.heldAndMerged(2)
+            submit(TurnMerge.merge(earlier, text))
+            return
+        }
+        val scope = callScope
+        if (scope == null || !TurnMerge.looksIncomplete(text)) { submit(text); return }
+        held = text
+        holdJob = scope.launch {
+            holdDelay(holdMs)
+            if (generation == epoch && held == text && !isMicrophoneMuted) {
+                held = null; holdJob = null
+                timings.holdExpired()
+                submit(text)
+            }
+        }
+    }
+    private fun dropHeld() { holdJob?.cancel(); holdJob = null; held = null }
+
     private fun submit(text: String, turn: String = UUID.randomUUID().toString(), context: String = "") {
         val accepted = requests?.trySend(Request(text, turn, context, inputGeneration))?.isSuccess == true
         if (!accepted && isActive) update { it.copy(voiceTurnNotice = "Too many requests are waiting. Let Hermes finish, then try again.") }
@@ -560,7 +593,7 @@ class VoiceSessionController(
         inputGeneration++
         update { it.copy(voiceMicrophoneMuted = muted, voiceStreamState = if (muted) VoiceStreamState.MUTED else VoiceStreamState.LISTENING) }
         capture?.muted = muted
-        if (muted) { hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } }
+        if (muted) { dropHeld(); hearing = false; output?.duck(false); update { it.copy(voiceHearing = false) } }
         system?.setMicrophoneMuted(muted)
         peer?.let { live -> callScope?.launch { live.mute(muted) } }
     }
@@ -605,6 +638,7 @@ class VoiceSessionController(
             try { withTimeout(5000) { app.clientFor(origin).endSpeechSnapshot(origin, profile, token) } }
             catch (e: Exception) { android.util.Log.w("VoiceCall", "Speech snapshot release unavailable") }
         } }; speechLease = null
+        dropHeld()
         requests?.cancel(); requests = null
         callJob?.cancel(); callJob = null; callScope = null
         val stoppedInput = capture?.stop(); capture = null

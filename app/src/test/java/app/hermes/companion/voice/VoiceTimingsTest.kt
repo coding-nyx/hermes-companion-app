@@ -42,7 +42,7 @@ class VoiceTimingsTest {
         timings.heldAndMerged(2)
         timings.summary()
         val summary = lines.last()
-        assertTrue(summary, summary.startsWith("summary turns=3 replies=2 merged=1 underruns=1 "))
+        assertTrue(summary, summary.startsWith("summary turns=3 replies=2 merged=1 expired=0 underruns=1 "))
         assertTrue(summary, "end_to_audio_p50=2500" in summary && "end_to_audio_p90=3500" in summary)
         assertTrue(summary, "gap_count=3 gap_p50=300 gap_p90=400" in summary)
         assertTrue(lines.contains("inter_chunk_gap_ms=400"))
@@ -52,6 +52,6 @@ class VoiceTimingsTest {
     @Test fun aNewCallStartsFromZero() {
         timings.start(); timings.utterance(100); now += 10; timings.audio()
         timings.start(); timings.summary()
-        assertTrue(lines.last().startsWith("summary turns=0 replies=0 merged=0 underruns=0 "))
+        assertTrue(lines.last().startsWith("summary turns=0 replies=0 merged=0 expired=0 underruns=0 "))
     }
 }

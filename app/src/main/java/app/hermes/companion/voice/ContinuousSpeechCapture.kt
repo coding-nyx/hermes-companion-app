@@ -23,6 +23,8 @@ interface CallSpeechCapture {
     var inputDevice: () -> AudioDeviceInfo? get() = { null }; set(_) {}
     /** The call moved to another route (headset in or out): rebuild the recorder on [inputDevice] and relearn the room. */
     fun routeChanged() {}
+    /** How long the capture waited after the last word before it ended the latest utterance; 0 before the first one. */
+    val lastEndpointSilenceMs: Int get() = 0
     /**
      * [onSpeech] fires at a credible onset. Exactly one of [onUtterance] or [onNoise] follows it
      * unless the capture stops first. [onLevel] reports a 0..1 input level about ten times a second.
@@ -39,6 +41,7 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
     @Volatile override var outputAudible: Boolean = false
     @Volatile override var echoRisk: Boolean = true
     @Volatile override var inputDevice: () -> AudioDeviceInfo? = { null }
+    @Volatile override var lastEndpointSilenceMs: Int = 0
     @Volatile private var rebuild = false
     /** The microphone the recorder was built for; a route change that keeps it needs no new recorder. */
     @Volatile private var builtFor: Int? = null
@@ -140,6 +143,7 @@ class ContinuousSpeechCapture(private val pacingMs: Int = 900) : CallSpeechCaptu
                     if (frame.discarded) { inUtterance = false; post { onNoise() } }
                     frame.pcm?.let { pcm ->
                         inUtterance = false
+                        lastEndpointSilenceMs = frame.endpointSilenceMs
                         android.util.Log.i("VoiceTiming", "endpoint_silence_ms=${frame.endpointSilenceMs} bytes=${pcm.size}")
                         val wav = wavPcm16(pcm)
                         pcm.fill(0)
@@ -183,8 +187,8 @@ internal data class CaptureFrame(
  * needs 120 ms of loud frames within 240 ms rather than strictly consecutive frames, and a lower
  * continue threshold keeps soft passages inside one utterance.
  */
-internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
-    private val quietLimit = 16 * pacingMs.also { require(it in setOf(600, 900, 1400)) }
+internal class ContinuousUtteranceDetector(private val pacingMs: Int = 900) {
+    init { require(pacingMs in setOf(600, 900, 1400)) }
     private val preRoll = ByteArray(9600)
     private var preCount = 0
     private var preHead = 0
@@ -249,7 +253,7 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
         val output = current ?: return CaptureFrame(started, level = level)
         // Speech always dips between words; four seconds without one is noise that arrived mid-utterance.
         val stationary = sinceDip >= 16000 * 4
-        if (quiet >= quietLimit || stationary || output.size >= MAX_UTTERANCE_BYTES) {
+        if (quiet >= 16 * adaptiveQuietMs(pacingMs, voicedFrames * 20) || stationary || output.size >= MAX_UTTERANCE_BYTES) {
             val endpointSilenceMs = quiet / 16
             val speech = voicedFrames >= MIN_VOICED_FRAMES
             val pcm = if (speech) output.toByteArray() else null
@@ -303,6 +307,20 @@ internal class ContinuousUtteranceDetector(pacingMs: Int = 900) {
         /** One spoken turn; longer monologues are split rather than uploaded as minutes of audio. */
         const val MAX_UTTERANCE_BYTES = 16000 * 2 * 30
     }
+}
+
+/**
+ * How long to wait after the last word before calling the utterance finished. The setting is the base; a fragment
+ * under a second is likely a hesitation so it waits up to 300 ms longer, and a long run of speech usually ends
+ * decisively so it waits up to 200 ms less. Never outside 600..1,400 ms, and never further than that from the setting.
+ */
+internal fun adaptiveQuietMs(baseMs: Int, voicedMs: Int): Int {
+    val adjusted = when {
+        voicedMs < 1_000 -> baseMs + 300
+        voicedMs > 4_000 -> baseMs - 200
+        else -> baseMs
+    }
+    return adjusted.coerceIn(maxOf(600, baseMs - 200), minOf(1_400, baseMs + 300))
 }
 
 internal fun wavPcm16(pcm: ByteArray): ByteArray = java.nio.ByteBuffer.allocate(44 + pcm.size)

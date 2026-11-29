@@ -22,10 +22,11 @@ internal class VoiceTimings(
     private var underruns = 0
     private var replies = 0
     private var merged = 0
+    private var expired = 0
 
     fun start() {
         callStart = clock(); turnStart = callStart
-        endToAudio.clear(); gaps.clear(); underruns = 0; replies = 0; merged = 0
+        endToAudio.clear(); gaps.clear(); underruns = 0; replies = 0; merged = 0; expired = 0
     }
     fun ready() = record("capture_ready_ms", callStart)
 
@@ -57,11 +58,14 @@ internal class VoiceTimings(
     /** Fragments joined into one turn before sending. */
     fun heldAndMerged(parts: Int) { merged++; log("held_merged_parts=$parts") }
 
+    /** A held fragment got no continuation and went out as it was. */
+    fun holdExpired() { expired++; log("hold_expired") }
+
     fun stopping(): Long = clock()
     fun stopped(since: Long) = record("playback_stop_call_ms", since)
 
     fun summary() {
-        log("summary turns=${endToAudio.size} replies=$replies merged=$merged underruns=$underruns " +
+        log("summary turns=${endToAudio.size} replies=$replies merged=$merged expired=$expired underruns=$underruns " +
             "end_to_audio_p50=${percentile(endToAudio, 50)} end_to_audio_p90=${percentile(endToAudio, 90)} " +
             "gap_count=${gaps.size} gap_p50=${percentile(gaps, 50)} gap_p90=${percentile(gaps, 90)}")
     }

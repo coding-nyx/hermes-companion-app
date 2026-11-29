@@ -214,6 +214,59 @@ class VoiceSessionControllerTest {
         }
     }
 
+    @Test fun aCutOffThoughtWaitsForItsContinuationAndGoesOutAsOneTurn() = runBlocking {
+        Fixture().use { f ->
+            f.start()
+            f.queued += "Um, I was going to ask about"
+            f.mic.utterance(byteArrayOf(7))
+            withTimeout(10000) { while (f.queued.isNotEmpty()) delay(10) }
+            delay(200)
+            assertTrue("the fragment is held, not sent", f.chat.sent.isEmpty())
+            f.queued += "tomorrow's weather."
+            f.mic.utterance(byteArrayOf(7))
+            withTimeout(10000) { while (f.chat.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("Um, I was going to ask about, tomorrow's weather."), f.chat.texts)
+            delay(200)
+            assertEquals("the merge is sent once", 1, f.chat.sent.size)
+        }
+    }
+
+    @Test fun aFragmentThatNeverContinuesIsSentAfterTheHold() = runBlocking {
+        Fixture(holdMs = 300).use { f ->
+            f.start()
+            f.queued += "So, I was thinking about"
+            f.mic.utterance(byteArrayOf(7))
+            withTimeout(10000) { while (f.queued.isNotEmpty()) delay(10) }
+            delay(100)
+            assertTrue(f.chat.sent.isEmpty())
+            withTimeout(10000) { while (f.chat.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("So, I was thinking about"), f.chat.texts)
+        }
+    }
+
+    @Test fun aFinishedSentenceIsNeverHeld() = runBlocking {
+        Fixture(holdMs = 5_000).use { f ->
+            f.start()
+            f.queued += "What time is it?"
+            f.mic.utterance(byteArrayOf(7))
+            withTimeout(2_000) { while (f.chat.sent.isEmpty()) delay(10) }
+            assertEquals(listOf("What time is it?"), f.chat.texts)
+        }
+    }
+
+    @Test fun mutingWhileAFragmentIsHeldDropsIt() = runBlocking {
+        Fixture(holdMs = 300).use { f ->
+            f.start()
+            f.queued += "Um, so"
+            f.mic.utterance(byteArrayOf(7))
+            withTimeout(10000) { while (f.queued.isNotEmpty()) delay(10) }
+            delay(50)
+            f.voice.setMicrophoneMuted(true)
+            delay(600)
+            assertTrue("a muted caller's held words are not sent", f.chat.sent.isEmpty())
+        }
+    }
+
     @Test fun theAssistantsOwnWordsPickedUpBySpeakerEchoAreIgnored() = runBlocking {
         Fixture(transcript = "once upon a time there was a dragon").use { f ->
             f.start()
@@ -741,7 +794,7 @@ class VoiceSessionControllerTest {
     private class Fixture(transcriptionDelay: Long = 0, settingsDelay: Long = 0, transcript: String = "hello",
         transcriptionStatus: Int = 200, source: TranscriptionSource = TranscriptionSource.HOST,
         transcriber: UtteranceTranscriber? = null, speechAvailable: Boolean? = null, openError: Throwable? = null,
-        realtimeHost: Boolean = false) : AutoCloseable {
+        realtimeHost: Boolean = false, holdMs: Long = 1_500) : AutoCloseable {
         val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
         /** A host whose voice chat mode is realtime: the chained path is not what it advertises. */
         private val realtimeField = if (realtimeHost) """{"key":"voice.voice_chat_mode","value":"gpt-live","type":"string"}""" else ""
@@ -781,7 +834,8 @@ class VoiceSessionControllerTest {
                 if (chosen == TranscriptionSource.HOST) HostTranscriber(host) else transcriber
             }
             voice = VoiceSessionController(app, state, chat, audioFactory = { audio }, captureFactory = { mic },
-                speechOutputFactory = { _, _, cb, _ -> Output(cb).also(outputs::add) }, transcribers = provider)
+                speechOutputFactory = { _, _, cb, _ -> Output(cb).also(outputs::add) }, transcribers = provider, holdMs = holdMs,
+                holdDelay = { ms -> withContext(Dispatchers.Default) { delay(ms) } })
         }
         suspend fun start() { voice.start(); withTimeout(10000) { state.first { it.voiceMicrophoneReady } } }
         /** A spoken request reaching Hermes, without going through transcription. */
