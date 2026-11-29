@@ -128,6 +128,8 @@ internal class HandsEventEngine(
         runCatching { context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback) }
     }
 
+    fun onClientRevoked(clientId: String) { synchronized(lock) { subscriptions.remove(clientId) } }
+
     fun addStreamListener(listener: (JSONObject) -> Unit): () -> Unit {
         streamListeners.add(listener)
         return { streamListeners.remove(listener) }

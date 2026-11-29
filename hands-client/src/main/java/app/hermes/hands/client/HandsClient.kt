@@ -211,9 +211,23 @@ class HandsClient(
         true
     }
 
+    /**
+     * False after a [disconnect] that could not remove this phone's access on the Hands side (Hands was not reachable, or
+     * is too old to know the command). Companion's own copy of the token is gone either way.
+     */
+    @Volatile var lastDisconnectRevokedAccess: Boolean = true
+        private set
+
     /** An uncertain release keeps external mode selected; the operator can stop it in Hands. */
     suspend fun disconnect(): Boolean = lock.withLock {
         if (!releaseAll()) return@withLock false
+        // Ask Hands to delete this client's credential so Disconnect leaves no valid token behind.
+        lastDisconnectRevokedAccess = store.load()?.let { connection ->
+            val reply = request(connection, "/v1/commands", JSONObject().put("action", REVOKE_SELF)
+                .put("arguments", JSONObject()).put("controller_id", "companion-local-ui"))
+            // A 401 means Hands already dropped the credential.
+            reply.ok || reply.errorCode == HandsLinkError.UNAUTHORIZED.wire
+        } ?: true
         store.clear()
         controlEpoch++
         snapshots.clear()
@@ -388,6 +402,8 @@ class HandsClient(
         mutable.value.copy(error = wire, linkError = HandsLinkError.fromWire(wire) ?: HandsLinkError.COMMAND_FAILED)
 
     companion object {
+        /** Hands command that ends the calling client's own credential. */
+        const val REVOKE_SELF = "device.client.revoke_self"
         private const val KEEP_AWAKE_OFF = """{"enabled":false,"available":false}"""
         private val PROTECTED_RULE = Regex("^[a-z_][a-z0-9_]*(\\.[a-z0-9_]+)+(\\.\\*)?$")
         private val INVALIDATE_OBSERVATION = setOf("device.arm", "device.disarm", "device.click", "device.long_press", "device.double_tap", "device.pinch", "device.type", "device.swipe",

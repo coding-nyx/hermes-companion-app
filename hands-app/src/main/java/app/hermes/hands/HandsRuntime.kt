@@ -185,9 +185,15 @@ class HandsRuntime(
     }
 
     fun revokeClient(id: String) {
-        if (activeClientId == id) disarmControl()
-        notifications.onClientRevoked(id)
+        forgetClient(id)
         tokens.revoke(id)
+    }
+
+    /** Ends everything a client held (control, notification scope, event subscriptions). The token itself is removed separately. */
+    private fun forgetClient(id: String) {
+        if (activeClientId == id || lease.holders().any { it.owner.startsWith("$id:") }) disarmControl()
+        notifications.onClientRevoked(id)
+        eventEngine.onClientRevoked(id)
     }
 
     fun configureNotifications(enabled: Boolean, clientId: String?, packages: Set<String>, content: String,
@@ -224,7 +230,8 @@ class HandsRuntime(
         notifications.refresh()
     }
 
-    fun issueLocalClient(label: String, approvalId: String, protectedAdditions: Set<String> = emptySet()): Pair<ClientTokens.Client, String> {
+    fun issueLocalClient(label: String, approvalId: String, protectedAdditions: Set<String> = emptySet(),
+        callerPackage: String? = null): Pair<ClientTokens.Client, String> {
         check(_localAuthorization.value == approvalId) { "approval_cancelled" }
         requireLocalAuthorizationReady()
         if (protectedAdditions.isNotEmpty()) {
@@ -233,12 +240,14 @@ class HandsRuntime(
             preferences.edit().putStringSet("protected", combined).apply()
             _state.value = state.value.copy(protectedPackages = combined)
         }
-        val issued = tokens.issue(label)
+        val issued = tokens.issueFor(label, callerPackage)
+        // Re-approving an app replaces its old access; drop whatever the old clients still held.
+        issued.replaced.forEach { forgetClient(it.id) }
         if (_localAuthorization.value != approvalId) {
-            tokens.revoke(issued.first.id)
+            tokens.revoke(issued.client.id)
             throw IllegalStateException("approval_cancelled")
         }
-        return issued
+        return issued.client to issued.token
     }
 
     private fun requireLocalAuthorizationReady() {
@@ -507,6 +516,11 @@ class HandsRuntime(
         if (!controller.matches(Regex("[A-Za-z0-9_.:-]{1,128}"))) return error("bad_args", "A controller_id is required")
         val owner = client.id + ":" + controller
         if (action == "device.status" || action == "device.agent_screen.status") return status()
+        // A client can always withdraw its own access, even while control is paused for private entry or pairing.
+        if (action == REVOKE_SELF) return try {
+            revokeClient(client.id)
+            ok(JSONObject().put("revoked", true))
+        } catch (failure: Exception) { failure(failure) }
         if (action == "device.agent_screen.stop") { disarm(); return status() }
         if (action == "device.disarm") {
             if (request.has("lease_id")) try {
@@ -1258,6 +1272,8 @@ class HandsRuntime(
             "device.recorder.call_sync",
             "device.recorder.audio.pull",
         )
+        /** Not advertised to agents: it ends the calling client's own credential (Companion uses it on Disconnect). */
+        const val REVOKE_SELF = "device.client.revoke_self"
         val CAPABILITIES = SCREEN_ACTIONS +
             HandsDeviceTools.ACTIONS +
             HandsNotifications.ACTIONS +

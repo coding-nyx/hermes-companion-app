@@ -193,12 +193,54 @@ class HandsClientTest {
         takeRequest()
         server.enqueue(ok("""{"armed":false}"""))
         server.enqueue(ok("""{"armed":false}"""))
+        server.enqueue(ok("""{"revoked":true}"""))
         assertTrue(client.disconnect())
         val stop = JSONObject(takeRequest().body.readUtf8())
         assertEquals("device.disarm", stop.getString("action"))
         assertEquals("owned", stop.getString("lease_id"))
+        takeRequest() // status
+        assertEquals("device.client.revoke_self", JSONObject(takeRequest().body.readUtf8()).getString("action"))
         assertNull(store.load())
         assertFalse(client.state.value.configured)
+        assertTrue(client.lastDisconnectRevokedAccess)
+    }
+
+    @Test fun disconnectAsksHandsToRevokeItsOwnCredentialAfterConfirmingControlIsOff() = runTest {
+        server.enqueue(ok("""{"armed":false}"""))
+        server.enqueue(ok("""{"revoked":true}"""))
+        assertTrue(client.disconnect())
+        assertEquals("/v1/status", takeRequest().path)
+        val revoke = takeRequest()
+        assertEquals("Bearer approved-secret", revoke.getHeader("Authorization"))
+        assertEquals("/v1/commands", revoke.path)
+        assertEquals("device.client.revoke_self", JSONObject(revoke.body.readUtf8()).getString("action"))
+        assertNull(store.load())
+        assertTrue(client.lastDisconnectRevokedAccess)
+    }
+
+    @Test fun disconnectNeverRevokesWhileControlIsStillOn() = runTest {
+        server.enqueue(ok("""{"armed":true}"""))
+        assertFalse(client.disconnect())
+        assertEquals("/v1/status", takeRequest().path)
+        assertEquals(1, server.requestCount)
+        assertNotNull(store.load())
+    }
+
+    @Test fun disconnectTreatsAnAlreadyRevokedCredentialAsDone() = runTest {
+        server.enqueue(ok("""{"armed":false}"""))
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"ok":false,"error":{"code":"unauthorized","message":"x"}}"""))
+        assertTrue(client.disconnect())
+        assertNull(store.load())
+        assertTrue(client.lastDisconnectRevokedAccess)
+    }
+
+    @Test fun disconnectStillClearsTheLocalCopyButReportsWhenHandsCouldNotRevoke() = runTest {
+        server.enqueue(ok("""{"armed":false}"""))
+        // An older Hands that does not know the command answers with an error.
+        server.enqueue(MockResponse().setBody("""{"ok":false,"error":{"code":"unsupported_action","message":"x"}}"""))
+        assertTrue(client.disconnect())
+        assertNull(store.load())
+        assertFalse(client.lastDisconnectRevokedAccess)
     }
 
     @Test fun restrictsHandoffEndpointAndSeparatesOriginsAndProfiles() {

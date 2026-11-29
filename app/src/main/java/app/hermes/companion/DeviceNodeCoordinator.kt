@@ -192,7 +192,10 @@ class DeviceNodeCoordinator(
     }
     fun disconnectExternalHands() { scope.launch {
         if (!handsClient.stopAll() || !handsClient.disconnect()) _errors.tryEmit(HandsLinkCopy.DISCONNECT_BLOCKED)
-        else { eventBridge.reset(); notifications.invalidateRoute(); transcripts.invalidateRoute(); refreshLaneRegistrations() }
+        else {
+            eventBridge.reset(); notifications.invalidateRoute(); transcripts.invalidateRoute(); refreshLaneRegistrations()
+            if (!handsClient.lastDisconnectRevokedAccess) _errors.tryEmit(HandsLinkCopy.DISCONNECT_LEFT_ACCESS)
+        }
     } }
     fun refreshExternalHands() { if (handsClient.state.value.configured) scope.launch { handsClient.refresh() } }
 

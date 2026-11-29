@@ -81,7 +81,7 @@ class ConnectActivity : ComponentActivity() {
                         var issuedClientId: String? = null
                         runCatching {
                             val id = checkNotNull(approvalId) { "approval_cancelled" }
-                            val (client, token) = runtime.issueLocalClient(label, id, incomingProtection)
+                            val (client, token) = runtime.issueLocalClient(label, id, incomingProtection, callerPackage = caller)
                             issuedClientId = client.id
                             ContextCompat.startForegroundService(this@ConnectActivity, Intent(this@ConnectActivity, HandsHostService::class.java))
                             setResult(Activity.RESULT_OK, Intent().putExtra("hands_token", token).putExtra("hands_endpoint", "http://127.0.0.1:8765"))
