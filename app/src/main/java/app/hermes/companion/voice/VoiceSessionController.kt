@@ -250,7 +250,7 @@ class VoiceSessionController(
         output = speechOutputFactory?.invoke(call, transport, callbacks, settings.streaming) ?: HostReplySpeechOutput(
             call,
             host = { events ->
-                if (settings.streaming) StreamingHostSpeechOutput(call, transport, AndroidPcmSpeechPlayer(call), AndroidSpeechPlayer(), events)
+                if (settings.streaming) StreamingHostSpeechOutput(call, transport, AndroidPcmSpeechPlayer(call, onReport = { timings.playback(it) }), AndroidSpeechPlayer(), events)
                 else HostSpeechOutput(call, transport, AndroidSpeechPlayer(), events)
             },
             offline = { events ->
@@ -598,6 +598,7 @@ class VoiceSessionController(
     fun refreshRoutes() { system?.refreshRoutes(); routing()?.refreshRoutes() }
     fun stopStream() {
         if (!isActive && capture == null && peer == null && output == null && system == null) return
+        timings.summary()
         generation++
         inputGeneration++
         speechLease?.let { (origin, profile, token) -> scope.launch {
