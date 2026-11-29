@@ -1484,7 +1484,8 @@ class CompanionHandler(BaseHTTPRequestHandler):
                 import agent_wake
             return bool(profile) and profile in agent_wake._inflight
         except Exception:
-            return False
+            # Defense in depth must fail CLOSED: if the check itself breaks, a wake might be running, so refuse the call.
+            return True
 
     def _calls_pick_device(self, hint: str) -> str:
         pairing = self.state.pairing
