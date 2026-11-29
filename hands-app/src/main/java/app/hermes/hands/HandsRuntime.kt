@@ -197,7 +197,7 @@ class HandsRuntime(
 
     fun revokeClient(id: String) {
         // The credential goes first: even if stopping what the client held fails, the token no longer works.
-        try { tokens.revoke(id) } finally { forgetClient(id) }
+        try { tokens.revoke(id) } finally { forgetClientImpl(id) }
     }
 
     /**
@@ -208,16 +208,39 @@ class HandsRuntime(
     private fun forgetClient(id: String) {
         try {
             if (activeClientId == id || lease.holders().any { it.owner.startsWith("$id:") }) {
-                try { disarmControl() }
+                try { stopControlForRemovedClient() }
                 catch (failure: Exception) {
-                    android.util.Log.w("HandsRuntime", "Stopping control for a removed client failed; revoking its lease directly", failure)
-                    synchronized(holderClassification) { lease.revoke(); directOnlyHolders.clear() }
+                    android.util.Log.w("HandsRuntime", "Stopping control for a removed client failed; stopping it directly", failure)
+                    emergencyStop()
                 }
             }
         } finally {
             try { notifications.onClientRevoked(id) } catch (failure: Exception) { android.util.Log.w("HandsRuntime", "Could not end a removed client's notification sharing", failure) }
             try { eventEngine.onClientRevoked(id) } catch (failure: Exception) { android.util.Log.w("HandsRuntime", "Could not end a removed client's event subscriptions", failure) }
         }
+    }
+
+    /** Replaceable in tests: ends everything a removed client held. */
+    internal var forgetClientImpl: (String) -> Unit = ::forgetClient
+    /** Replaceable in tests: the normal way control is stopped for a removed client. */
+    internal var stopControlForRemovedClient: () -> Unit = ::disarmControl
+
+    /**
+     * Last resort when [disarmControl] itself fails: every step is tried on its own, so one failure cannot leave the lease,
+     * the agent screen or the privileged session running. Mirrors [revokeControl] without anything that could throw again.
+     */
+    internal fun emergencyStop() {
+        fun step(name: String, block: () -> Unit) { try { block() } catch (failure: Throwable) { android.util.Log.w("HandsRuntime", "Emergency stop: $name failed", failure) } }
+        step("lease") { synchronized(holderClassification) { lease.revoke(); directOnlyHolders.clear() } }
+        approvedPermissions = null
+        privilegedSession = 0
+        activeClientId = null
+        step("privileged session") { shizuku.cancelAsync() }
+        step("agent screen") { screenHost?.closeScreen() }
+        step("screen hold") { physicalHold.release(); standaloneHold.release() }
+        step("private entry") { secureEntry.cancelPending() }
+        step("speech") { SpeechToolbox.stop() }
+        step("state") { _state.value = state.value.copy(consent = false, armed = false, displayId = -1, client = "No active controller", message = "Control is off.") }
     }
 
     fun configureNotifications(enabled: Boolean, clientId: String?, packages: Set<String>, content: String,
@@ -270,15 +293,16 @@ class HandsRuntime(
             tokens.revoke(issued.client.id)
             throw IllegalStateException("approval_cancelled")
         }
-        // Re-approving an app replaces its old access. Remove the old tokens first, then what they held. If removing
-        // them fails, the new credential is withdrawn too, so the outcome is all or nothing.
+        // Re-approving an app replaces its old access. Remove the old tokens first, then what they held. Anything that
+        // fails from here on withdraws the new credential too, so the outcome is all or nothing and no slot (of 32) leaks
+        // behind a credential the caller never received.
         try {
             if (issued.replaced.isNotEmpty()) tokens.revokeAll(issued.replaced.map { it.id })
-        } catch (failure: Exception) {
+            issued.replaced.forEach { forgetClientImpl(it.id) }
+        } catch (failure: Throwable) {
             runCatching { tokens.revoke(issued.client.id) }
             throw failure
         }
-        issued.replaced.forEach { forgetClient(it.id) }
         return issued.client to issued.token
     }
 
