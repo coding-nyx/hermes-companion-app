@@ -1,6 +1,8 @@
 package app.hermes.companion
 
+import app.hermes.companion.calls.AppCallsSettings
 import app.hermes.companion.calls.IncomingCallActivity
+import app.hermes.companion.calls.LocalCallsSettings
 import app.hermes.companion.backend.BackendWorkspaceScreen
 import android.Manifest
 import android.app.KeyguardManager
@@ -106,6 +108,8 @@ class MainActivity : FragmentActivity() {
         val autoConnect = intent.getBooleanExtra(EXTRA_AUTOCONNECT, originExtra != null)
         setContent {
             CompanionAppTheme {
+              androidx.compose.runtime.CompositionLocalProvider(
+                  LocalCallsSettings provides remember { AppCallsSettings(app, applicationContext, lifecycleScope) }) {
                 CompanionSystemBars(window)
                 val vm: CompanionViewModel = viewModel(factory = CompanionViewModel.factory(app))
                 val openHands: () -> Unit = {
@@ -630,6 +634,7 @@ class MainActivity : FragmentActivity() {
                 if (state.speechModelPrompt && !state.appLocked) SpeechModelDialog(
                     state.speechModel, vm.speechModelActions, onDismiss = vm::dismissSpeechModelPrompt)
                 }
+              }
             }
         }
     }
