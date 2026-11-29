@@ -1,0 +1,26 @@
+package app.hermes.hands.engine
+
+/**
+ * Packages the privileged service must never install over, uninstall or replace. The list arrives with the command from
+ * Hands (the owner's protected apps, Hands itself and the guarded system apps) and is re-checked here, against the
+ * package name inside the APK the service is about to install, because Hands cannot always read that file itself.
+ * A rule matches the package and anything below it (`com.android.settings` also covers `com.android.settings.intelligence`);
+ * a rule ending in `.*` is a prefix.
+ */
+object PackageDenyRules {
+    fun matches(pkg: String, rules: Collection<String>): Boolean {
+        val p = pkg.trim().lowercase()
+        if (p.isEmpty()) return false
+        return rules.any { raw ->
+            val rule = raw.trim().lowercase()
+            when {
+                rule.isEmpty() -> false
+                rule.endsWith(".*") -> p.startsWith(rule.removeSuffix("*")) || p == rule.removeSuffix(".*")
+                else -> p == rule || p.startsWith("$rule.")
+            }
+        }
+    }
+
+    fun fromJson(array: org.json.JSONArray?): List<String>? =
+        array?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).takeIf(String::isNotBlank) } }
+}

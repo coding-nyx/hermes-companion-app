@@ -355,6 +355,19 @@ class PrivilegedHandsService @Keep constructor(context: Context) : IHandsService
                         tempFile?.delete()
                         throw Failure("file_not_found", "APK file does not exist at ${apkFile.absolutePath}")
                     }
+                    // Hands sends the packages that must never be installed over; check the name inside the APK itself.
+                    val deny = PackageDenyRules.fromJson(args.optJSONArray("deny_packages"))
+                    if (deny != null) {
+                        val inside = shellContext.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)?.packageName
+                        if (inside.isNullOrBlank()) {
+                            tempFile?.delete()
+                            throw Failure("apk_unreadable", "The package name inside the APK could not be read")
+                        }
+                        if (PackageDenyRules.matches(inside, deny)) {
+                            tempFile?.delete()
+                            throw Failure("protected_package", "The APK would replace a protected app")
+                        }
+                    }
                     val grant = args.optBoolean("grant_permissions", true)
                     val downgrade = args.optBoolean("allow_downgrade", true)
                     val reinstall = args.optBoolean("reinstall", true)
@@ -388,6 +401,9 @@ class PrivilegedHandsService @Keep constructor(context: Context) : IHandsService
                 "device.apps.uninstall" -> {
                     val pkg = args.optString("package")
                     if (pkg.isBlank()) throw Failure("invalid_arguments", "package is required")
+                    PackageDenyRules.fromJson(args.optJSONArray("deny_packages"))?.let {
+                        if (PackageDenyRules.matches(pkg, it)) throw Failure("protected_package", "The target app is protected")
+                    }
                     val keepData = args.optBoolean("keep_data", false)
                     val cmd = buildList {
                         add("/system/bin/pm")

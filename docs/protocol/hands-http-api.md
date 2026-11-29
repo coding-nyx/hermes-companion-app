@@ -128,8 +128,9 @@ still lasts at most one hour). With it off, the operator must tap **Allow sessio
 
 Read the returned `capabilities` before using additional direct device APIs.
 Unsupported actions return an error and never fall back to another controller.
-The API exposes no arbitrary shell command, silent permission grant or remote pairing
-approval operation. It refuses browser Origin headers, redirects, chunked bodies,
+The API exposes no silent permission grant or remote pairing approval operation. It does
+expose `device.shell.exec` (see [Launching apps and links](#launching-apps-and-links)): a command run as
+the Android shell user through Shizuku, only while Shizuku is bound and a holder is armed. It refuses browser Origin headers, redirects, chunked bodies,
 duplicate headers and oversized/malformed requests. Use ordinary HTTP clients
 that can pin TLS before sending secrets.
 
@@ -349,16 +350,41 @@ the `capabilities` Hands reports change (for example after a Hands update).
 
 ## Launching apps and links
 
-`device.open_uri`, `device.intent.launch` and `device.packages.manage` refuse, with the typed error
-`protected_package`, anything that reaches: an app on the owner's protected list, Hands itself, Settings
-(`com.android.settings`, `com.samsung.android.settings`), the package installers (`com.android.packageinstaller`,
-`com.google.android.packageinstaller`, `com.samsung.android.packageinstaller`) or the permission screens
-(`com.android.permissioncontroller`, `com.google.android.permissioncontroller`). The check does not depend on
-naming a package: it also refuses the `android.settings.*` actions, `ACTION_DELETE`, install, uninstall and
-permission-management actions, `package:` links, APK installs, `intent:` and `android-app:` links that
-carry one of these, and any implicit intent that Android resolves to one of these apps. It runs
-before anything starts, including on the separate agent screen. This guard is fixed; the owner's protected
-list (Control tab) is checked in addition.
+One rule, applied to every action that opens, installs or removes an app: the target may not be an app on the
+owner's protected list (Control tab), Hands itself, Settings (`com.android.settings`, `com.samsung.android.settings`),
+a package installer (`com.android.packageinstaller`, `com.google.android.packageinstaller`,
+`com.samsung.android.packageinstaller`) or a permission screen (`com.android.permissioncontroller`,
+`com.google.android.permissioncontroller`). A refusal is the typed error `protected_package` and happens before
+anything starts, including on the separate agent screen. The system-app part of the list is fixed; the owner's list is
+checked in addition.
+
+| Action | What is checked |
+| --- | --- |
+| `device.open_uri`, `device.intent.launch` | The package and component, the action, the data, an `intent:` / `android-app:` link (and its selector), and what Android resolves the intent to |
+| `device.packages.manage` | The `package` argument |
+| `device.open_app` | The `package` argument |
+| `device.apps.uninstall` | The `package` argument, on both the installer-screen and the silent (Shizuku) path |
+| `device.apps.install` | A store `package` by name; an APK by the package name inside it. Hands reads the name when it can; the Shizuku installer reads it again as the shell user (this covers `url` downloads) and refuses to install over a listed package. An APK whose name cannot be read is refused (`apk_unreadable`) |
+
+For `open_uri` and `intent.launch` the check does not depend on naming a package. It also refuses the
+`android.settings.*` actions, device-admin, role/default-app, permission-grant and permission-review actions,
+`ACTION_DELETE`, install and uninstall actions, `package:` links, an APK mime type (any case), a `content:` or `file:`
+address ending in `.apk`, `.apks`, `.xapk` or `.apkm` even without a mime type, and `intent:` or `android-app:` links
+that carry any of these. For an implicit intent Android's resolver is consulted too; because Android 11+ hides
+packages an app has not declared, the manifest lists the guarded packages in `<queries>` (there is no broad package
+visibility permission). Resolution therefore catches the guarded system apps and Hands, but an app that is only on the
+owner's protected list is caught when it is named (package or component), not when it is merely what an implicit
+intent would resolve to.
+
+Two actions are not guarded by this rule, and cannot sensibly be:
+
+- `device.settings.open` is the hand-off to a few Settings pages. It accepts a fixed list; the pages that matter for
+  access (accessibility, notification access, Do Not Disturb, usage access, write settings, app details, battery
+  optimisation) are answered by Hands itself, which opens its own Access screen instead. What reaches Android Settings
+  is exactly `wifi`, `bluetooth`, `airplane`, `location`, `date`, `sound` and `display`.
+- `device.shell.exec` runs any command as the Android shell user. A command string cannot be checked for what it
+  will touch (`am`, `pm`, `settings` and scripts all reach the guarded apps), so it is not filtered: it needs Shizuku
+  bound and an armed holder, and should be treated as the owner granting adb-level access to that agent.
 
 ## Observations and stopping
 

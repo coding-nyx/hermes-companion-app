@@ -9,6 +9,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import app.hermes.companion.domain.DeviceLanePolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -286,6 +287,16 @@ internal object LaunchGuard {
     fun isGuardedPackage(pkg: String): Boolean {
         val p = pkg.trim().lowercase()
         return GUARDED_PACKAGES.any { p == it || p.startsWith("$it.") }
+    }
+
+    /** Packages no install, uninstall or launch may reach: the owner's protected apps, Hands, and the guarded system apps. */
+    fun denyRules(owner: Set<String>, self: String): List<String> = (owner + self + GUARDED_PACKAGES).toList()
+
+    /** Throws the typed `protected_package` error for an owner-protected app, Hands itself or a guarded system app. */
+    fun requireAllowed(pkg: String, owner: Set<String>, self: String) {
+        val p = pkg.trim()
+        if (p.isEmpty()) return
+        if (DeviceLanePolicy.isProtected(p, owner + self) || isGuardedPackage(p)) throw IllegalStateException("protected_package")
     }
 
     private fun isApkMime(type: String?) = type?.substringBefore(';')?.trim().equals(APK_MIME, ignoreCase = true)

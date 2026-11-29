@@ -13,7 +13,8 @@ need Python.
 The phone executes operations and owns Android permissions, service availability,
 protected applications, display selection and the exclusive controller lease.
 This adapter translates MCP tools to the phone's authenticated HTTP API. It does
-not run arbitrary shell commands.
+not run commands on your computer. `mobile_shell` asks the phone to run a command as the Android shell user through
+Shizuku; that action is not filtered, so only approve agents you would trust with adb.
 
 See the [complete generic HTTP API](../docs/protocol/hands-http-api.md) for client-independent pairing and command details.
 
@@ -249,7 +250,9 @@ Phone events (`battery`, `network`, `screen`, `scheduler`, `notification`) are a
 `GET /v1/events` stream and as webhooks. Notification text reaches only the recipient the operator chose, and a new
 webhook destination sends nothing until the operator allows it in Hands (Alerts tab). See the
 [HTTP API](../docs/protocol/hands-http-api.md#event-stream). `device.open_uri` and `device.intent.launch` refuse
-protected apps, Hands itself, Settings and the package installer (`protected_package`).
+protected apps, Hands itself, Settings, the package installer and permission screens (`protected_package`); so do
+`device.open_app`, `device.apps.uninstall` and `device.apps.install`. `mobile_shell` and `device.settings.open` are not covered
+(see the HTTP API for why).
 
 `mobile_files` supports list/stat/read/write/append/mkdir/copy/move/delete/hash.
 Chunks are limited to 196608 decoded bytes; append requires the expected byte

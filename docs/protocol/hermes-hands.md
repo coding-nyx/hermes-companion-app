@@ -135,7 +135,8 @@ best effort and at least once; it is not a durable exactly-once service.
 
 - **Accessibility:** the phone's main screen, using Android Accessibility.
 - **Shizuku:** Android shell privileges through an explicitly authorized
-  UserService. No arbitrary shell command tool is exposed to agents.
+  UserService. `device.shell.exec` runs a command as the shell user while Shizuku is bound and a holder is armed;
+  it is not filtered (see the [HTTP API](hands-http-api.md#launching-apps-and-links)).
 - **Automatic** (wire value `hybrid`): Accessibility on the main screen when available; otherwise
   Shizuku. The separate agent screen always uses Shizuku. A failed mutation is never
   automatically repeated through another backend.

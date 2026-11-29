@@ -51,12 +51,18 @@ Companion cannot fix these; they are in the Hands app and its HTTP server. Statu
    is that nothing else listens on the port in normal use and the token is only useful with an armed Hands.
 6. **`camera.ocr_snapshot` for direct-only holders.** Open. `device.ocr_snapshot` reads the screen but is not in
    `SCREEN_ACTIONS`, so a holder approved for direct APIs only can reach it. It should be treated as a screen action.
-7. **`open_uri` and `intent.launch`.** Done. They, and `packages.manage`, refuse protected apps, Hands, Settings, the
-   package installers and the permission screens with `protected_package`, including implicit intents (by action,
-   `package:` and APK data, `intent:`/`android-app:` links, and what Android resolves the intent to). The guard list is
-   fixed and separate from the owner's protected list, which is checked as well. Note it is a deliberate exception to
-   "the built-in protected list is empty": that list is about what agents may observe and control on screen, this one
-   is about what a link or intent may open.
+7. **`open_uri` and `intent.launch`.** Done for launching, installing and uninstalling; two actions are knowingly not
+   covered. `open_uri`, `intent.launch`, `packages.manage`, `open_app`, `apps.uninstall` and `apps.install` refuse the
+   owner's protected apps, Hands, Settings, the package installers and the permission screens with `protected_package`.
+   The intent actions check the package/component, the action (settings, device admin, roles and default apps,
+   permission grant and review, install/uninstall), the data (`package:`, APK mime in any case, `content:`/`file:`
+   `.apk`-style addresses), the selector of `intent:` links, and Android's resolution (the guarded packages are in the
+   manifest `<queries>`; resolution cannot see owner-protected apps, only named ones). Installs check the package
+   name inside the APK, again in the Shizuku service for `url` and unreadable paths. **Not covered:** `device.shell.exec`
+   (any shell command as the shell user cannot be checked for what it touches; it needs Shizuku and an armed holder) and
+   `device.settings.open` (a fixed list of ordinary pages; the access-related ones are answered by Hands, not Settings).
+   This is a deliberate exception to "the built-in protected list is empty": that list is about what agents may observe
+   and control on screen, this one is about what a link, intent, install or uninstall may reach.
 8. **Plugin `L0_PASSIVE` over-claims.** Open. The host plugin says 13 read actions may run while disarmed
    (`bluetooth.status`, `calls.state`, `events.list|poll`, `packages.inspect`, `recorder.status`,
    `recorder.transcripts.list|search|ack`, `scheduler.list`, `sensors.list`, `webhooks.list`, `wifi.status`), but Hands
