@@ -49,4 +49,15 @@ class LayoutScaleTest {
             grew.isEmpty(),
         )
     }
+
+    /** Every sheet goes through CompanionSheet (it keeps content below the status bar and above the keyboard); the Desk app has its own theme. */
+    @Test fun sheetsUseTheSharedWrapper() {
+        val offenders = mutableListOf<String>()
+        root().listFiles { f -> File(f, "src/main").isDirectory && f.name != "feature-desk" && f.name != "desk-app" }.orEmpty().forEach { module ->
+            File(module, "src/main").walkTopDown().filter { it.extension == "kt" && it.name != "CompanionSheet.kt" }.forEach { file ->
+                if (Regex("""(?<![\w])ModalBottomSheet\(""").containsMatchIn(file.readText())) offenders += file.relativeTo(root()).path
+            }
+        }
+        assertTrue("Use CompanionSheet instead of ModalBottomSheet in: $offenders", offenders.isEmpty())
+    }
 }
