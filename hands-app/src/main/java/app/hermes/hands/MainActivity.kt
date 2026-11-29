@@ -871,15 +871,19 @@ private fun AlertsTab(
                 if (index > 0) HorizontalDivider(color = CompanionColor.Line)
                 Column(Modifier.fillMaxWidth().testTag("hands.webhook.${destination.authority}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalArrangement = Arrangement.Center) {
-                        Text(destination.authority, style = CompanionType.Mono)
-                        Text(if (destination.approved) "Allowed" else "Waiting for your approval", style = CompanionType.Meta)
+                        Text(destination.label, style = CompanionType.Mono)
+                        Text(when {
+                            destination.blocked -> "Blocked. Nothing is sent. Remove it to delete what Hands stored."
+                            destination.approved -> "Allowed"
+                            else -> "Waiting for your approval"
+                        }, style = CompanionType.Meta)
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!destination.approved) ActionButton("Allow", { onAllowWebhook(destination.authority) },
-                            Modifier.testTag("hands.webhook.allow").semantics { contentDescription = "Allow events to ${destination.authority}" },
+                        if (!destination.approved && !destination.blocked) ActionButton("Allow", { onAllowWebhook(destination.authority) },
+                            Modifier.testTag("hands.webhook.allow").semantics { contentDescription = "Allow events to ${destination.label}" },
                             ActionKind.SECONDARY)
                         ActionButton("Remove", { onRemoveWebhook(destination.authority) },
-                            Modifier.testTag("hands.webhook.remove").semantics { contentDescription = "Remove ${destination.authority}" },
+                            Modifier.testTag("hands.webhook.remove").semantics { contentDescription = "Remove ${destination.label}" },
                             ActionKind.SECONDARY)
                     }
                 }

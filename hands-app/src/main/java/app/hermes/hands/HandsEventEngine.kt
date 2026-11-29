@@ -12,9 +12,15 @@ import android.os.BatteryManager
 import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
 import java.net.InetAddress
-import java.net.URL
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import okhttp3.Dns
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,8 +30,19 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-/** One host:port that webhooks point at, and whether the owner has allowed it in Hands. */
-data class WebhookDestination(val authority: String, val approved: Boolean, val webhooks: Int)
+/**
+ * One destination that webhooks point at (scheme, host and port, e.g. `https://hooks.example.com:443`), and whether the
+ * owner has allowed it in Hands. A [blocked] entry is a stored webhook whose address no longer passes the rules (an older
+ * build saved it): it never receives anything and the owner can remove it, which also deletes its stored secret.
+ * [authority] is the key the screen passes back; [label] is what it shows.
+ */
+data class WebhookDestination(
+    val authority: String,
+    val approved: Boolean,
+    val webhooks: Int,
+    val blocked: Boolean = false,
+    val label: String = authority,
+)
 
 /**
  * Push event bus + webhook dispatcher + SSE stream producer for proactive phone events
@@ -52,8 +69,16 @@ internal class HandsEventEngine(
     private val ring = ArrayDeque<JSONObject>(MAX_EVENTS)
     private val subscriptions = linkedMapOf<String, MutableSet<String>>() // clientId -> event types
     private val streamListeners = CopyOnWriteArrayList<(JSONObject) -> Unit>()
-    /** Name resolution, replaceable in tests. */
+    /** Name resolution, replaceable in tests. Called once per delivery, from [pinnedDns]. */
     internal var resolver: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) }
+    /** How long a delivery waits for a name to resolve. */
+    internal var dnsTimeoutMs: Long = 4_000
+    private val dnsExecutor = Executors.newCachedThreadPool { r -> Thread(r, "hands-webhook-dns").apply { isDaemon = true } }
+    private val httpBase: OkHttpClient by lazy {
+        OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .connectTimeout(5, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).writeTimeout(8, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false).build()
+    }
     private val webhookExecutor = Executors.newSingleThreadExecutor()
     private val webhookPrefs by lazy { webhookStore().also { WebhookStorage.migrateLegacy(context, it) } }
     private val approvedPrefs by lazy { approvedStore() }
@@ -241,23 +266,34 @@ internal class HandsEventEngine(
     /** Local UI only (never reachable from a command): allow events to go to this destination. */
     fun approveDestination(authority: String) {
         synchronized(lock) {
-            require(destinationFlow.value.any { it.authority == authority }) { "unknown_destination" }
+            require(destinationFlow.value.any { it.authority == authority && !it.blocked }) { "unknown_destination" }
             check(approvedPrefs.edit().putStringSet(KEY_APPROVED, approvedAuthorities() + authority).commit()) { "approval_not_saved" }
             hooksCache = null
             publishDestinations()
         }
     }
 
-    /** Local UI only: forget this destination, its approval and every webhook that points at it. */
+    /**
+     * Local UI only: forget this destination, its approval and every webhook that points at it. For a blocked entry this
+     * deletes that one stored webhook, secret included.
+     */
     fun removeDestination(authority: String) {
         synchronized(lock) {
             val editor = webhookPrefs.edit()
-            loadWebhooks().filter { authorityOf(it)?.authority == authority }.forEach { editor.remove(it.id) }
+            if (authority.startsWith(BLOCKED_PREFIX)) editor.remove(authority.removePrefix(BLOCKED_PREFIX))
+            else loadWebhooks().filter { authorityOf(it)?.authority == authority }.forEach { editor.remove(it.id) }
             check(editor.commit()) { "webhook_not_saved" }
-            check(approvedPrefs.edit().putStringSet(KEY_APPROVED, approvedAuthorities() - authority).commit()) { "approval_not_saved" }
             hooksCache = null
+            pruneApprovals()
             publishDestinations()
         }
+    }
+
+    /** An approval lasts only as long as a webhook uses the destination: the last one deleted takes the approval with it. */
+    private fun pruneApprovals() {
+        val inUse = loadWebhooks().mapNotNull { authorityOf(it)?.authority }.toSet()
+        val kept = approvedAuthorities().filter { it in inUse }.toSet()
+        if (kept != approvedAuthorities()) check(approvedPrefs.edit().putStringSet(KEY_APPROVED, kept).commit()) { "approval_not_saved" }
     }
 
     private fun approvedAuthorities(): Set<String> = approvedPrefs.getStringSet(KEY_APPROVED, emptySet()).orEmpty().toSet()
@@ -267,8 +303,24 @@ internal class HandsEventEngine(
     private fun loadDestinations(): List<WebhookDestination> {
         val approved = approvedAuthorities()
         val counts = loadWebhooks().mapNotNull { authorityOf(it)?.authority }.groupingBy { it }.eachCount()
-        return (counts.keys + approved).toSortedSet().map { WebhookDestination(it, it in approved, counts[it] ?: 0) }
+        val live = counts.keys.toSortedSet().map { WebhookDestination(it, it in approved, counts[it] ?: 0) }
+        // Stored webhooks the rules no longer allow (or that cannot be read): listed so the owner can remove them.
+        val blocked = webhookPrefs.all.filter { (_, raw) ->
+            val hook = runCatching { raw as String }.getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
+            hook == null || runCatching { WebhookPolicy.parse(hook.optString("url")) }.isFailure
+        }.map { (key, raw) ->
+            val url = runCatching { JSONObject(raw as String).optString("url") }.getOrDefault("")
+            WebhookDestination(BLOCKED_PREFIX + key, approved = false, webhooks = 1, blocked = true, label = displayHost(url))
+        }.sortedBy { it.label }
+        return live + blocked
     }
+
+    /** The scheme and host of a stored address, never its credentials, path, query or secret. */
+    private fun displayHost(url: String): String = runCatching {
+        val uri = java.net.URI(url.trim())
+        "${uri.scheme.lowercase()}://${uri.host.lowercase()}"
+    }.getOrDefault("Unreadable address")
+
     private fun publishDestinations() { destinationFlow.value = loadDestinations() }
 
     private fun setWebhook(args: JSONObject): JSONObject {
@@ -294,6 +346,7 @@ internal class HandsEventEngine(
             if (!webhookPrefs.contains(id)) check(webhookPrefs.all.size < MAX_WEBHOOKS) { "webhook_limit" }
             check(webhookPrefs.edit().putString(id, saved.toString()).commit()) { "webhook_not_saved" }
             hooksCache = null
+            pruneApprovals()
             publishDestinations()
         }
         val approved = destination.authority in approvedAuthorities()
@@ -332,6 +385,7 @@ internal class HandsEventEngine(
         synchronized(lock) {
             check(webhookPrefs.edit().remove(id).commit()) { "webhook_not_saved" }
             hooksCache = null
+            pruneApprovals()
             publishDestinations()
         }
         return JSONObject().put("deleted", true).put("existed", existed).put("id", id)
@@ -354,8 +408,9 @@ internal class HandsEventEngine(
         return JSONObject().put("sent", true).put("results", outcomes)
     }
 
-    @Volatile private var hooksCache: List<Webhook>? = null
-    private fun loadWebhooks(): List<Webhook> = hooksCache ?: readWebhooks().also { hooksCache = it }
+    // Guarded by [lock], as are all writes to the store: a read can never publish a list that a later write already replaced.
+    private var hooksCache: List<Webhook>? = null
+    private fun loadWebhooks(): List<Webhook> = synchronized(lock) { hooksCache ?: readWebhooks().also { hooksCache = it } }
 
     private fun readWebhooks(): List<Webhook> {
         return webhookPrefs.all.values.mapNotNull { raw ->
@@ -397,38 +452,44 @@ internal class HandsEventEngine(
             else -> event
         }
         val bodyBytes = bodyJson.toString().toByteArray(Charsets.UTF_8)
-        // Re-check at the moment of sending: the stored address must still pass, and the name must still resolve somewhere
-        // the policy allows (a name can be re-pointed after the owner approved it).
+        // The stored address must still pass the rules at the moment of sending.
         val destination = runCatching { WebhookPolicy.parse(hook.url) }.getOrNull()
             ?: return JSONObject().put("id", hook.id).put("ok", false).put("error", WebhookPolicy.INVALID_URL)
-        val resolved = runCatching { resolver(destination.host).toList() }.getOrDefault(emptyList())
-        if (!WebhookPolicy.resolvedAddressAllowed(destination, resolved))
-            return JSONObject().put("id", hook.id).put("ok", false).put("error", WebhookPolicy.HOST_NOT_ALLOWED)
-        val conn = (URL(destination.url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false
-            connectTimeout = 5_000
-            readTimeout = 8_000
-            requestMethod = "POST"
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("X-Hands-Event", event.optString("type"))
-            if (hook.secret.isNotBlank()) {
-                val mac = Mac.getInstance("HmacSHA256")
-                mac.init(SecretKeySpec(hook.secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-                val sig = mac.doFinal(bodyBytes).joinToString("") { "%02x".format(it) }
-                setRequestProperty("X-Hands-Signature", "sha256=$sig")
-                setRequestProperty("Authorization", "Bearer ${hook.secret}")
-            }
-        }
+        val request = Request.Builder().url(destination.url)
+            .post(bodyBytes.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("X-Hands-Event", event.optString("type"))
+            .apply {
+                if (hook.secret.isNotBlank()) {
+                    val mac = Mac.getInstance("HmacSHA256")
+                    mac.init(SecretKeySpec(hook.secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+                    val sig = mac.doFinal(bodyBytes).joinToString("") { "%02x".format(it) }
+                    header("X-Hands-Signature", "sha256=$sig")
+                    header("Authorization", "Bearer ${hook.secret}")
+                }
+            }.build()
         return try {
-            conn.outputStream.use { it.write(bodyBytes); it.flush() }
-            val code = conn.responseCode
-            JSONObject().put("id", hook.id).put("status", code).put("ok", code in 200..299)
+            // One lookup, vetted, and the connection goes to exactly the addresses that passed: the name cannot be
+            // re-pointed between the check and the connect.
+            httpBase.newBuilder().dns(pinnedDns(destination)).build().newCall(request).execute().use { response ->
+                JSONObject().put("id", hook.id).put("status", response.code).put("ok", response.isSuccessful)
+            }
         } catch (t: Exception) {
-            JSONObject().put("id", hook.id).put("ok", false).put("error", t.message ?: "delivery_failed")
-        } finally {
-            conn.disconnect()
+            val code = (generateSequence<Throwable>(t) { it.cause }.firstOrNull { it.message in DNS_CODES })?.message
+            JSONObject().put("id", hook.id).put("ok", false).put("error", code ?: "delivery_failed")
         }
+    }
+
+    /** Resolves with a deadline, then refuses any answer the rules do not allow for this destination. */
+    private fun pinnedDns(destination: WebhookPolicy.Destination) = object : Dns {
+      override fun lookup(hostname: String): List<InetAddress> {
+        val host = hostname
+        val future = dnsExecutor.submit<List<InetAddress>> { resolver(host).toList() }
+        val resolved = try { future.get(dnsTimeoutMs, TimeUnit.MILLISECONDS) }
+        catch (_: TimeoutException) { future.cancel(true); throw UnknownHostException(DNS_TIMEOUT) }
+        catch (_: Exception) { throw UnknownHostException(DNS_FAILED) }
+        if (!WebhookPolicy.resolvedAddressAllowed(destination, resolved)) throw UnknownHostException(WebhookPolicy.HOST_NOT_ALLOWED)
+        return resolved
+      }
     }
 
     companion object {
@@ -452,6 +513,10 @@ internal class HandsEventEngine(
         private const val PREFS_APPROVED = "hands.webhook_hosts"
         private const val KEY_APPROVED = "approved"
         private const val MAX_WEBHOOKS = 16
+        private const val BLOCKED_PREFIX = "blocked:"
+        const val DNS_TIMEOUT = "webhook_dns_timeout"
+        const val DNS_FAILED = "webhook_dns_failed"
+        private val DNS_CODES = setOf(DNS_TIMEOUT, DNS_FAILED, WebhookPolicy.HOST_NOT_ALLOWED)
         private const val MAX_EVENTS = 250
         private val KNOWN_TYPES = listOf(
             "notification",

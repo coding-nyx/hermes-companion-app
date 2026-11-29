@@ -80,9 +80,9 @@ class HandsWebhookTest {
     }
 
     @Test fun authorityNamesTheHostAndPortTheOwnerApproves() {
-        assertEquals("example.com:443", WebhookPolicy.parse("https://Example.COM./hook").authority)
-        assertEquals("192.168.1.5:80", WebhookPolicy.parse("http://192.168.1.5/hook").authority)
-        assertEquals("[::1]:9120", WebhookPolicy.parse("http://[::1]:9120/x").authority)
+        assertEquals("https://example.com:443", WebhookPolicy.parse("https://Example.COM./hook").authority)
+        assertEquals("http://192.168.1.5:80", WebhookPolicy.parse("http://192.168.1.5/hook").authority)
+        assertEquals("http://[::1]:9120", WebhookPolicy.parse("http://[::1]:9120/x").authority)
     }
 
     @Test fun deliveryRecheckRefusesNamesThatResolveSomewhereElse() {
@@ -119,14 +119,14 @@ class HandsWebhookTest {
         val engine = engine()
         val saved = set(engine, "https://hooks.example.com/in", secret = "s3cr3t")
         assertEquals("pending_approval", saved.getString("status"))
-        assertEquals("hooks.example.com:443", saved.getString("destination"))
+        assertEquals("https://hooks.example.com:443", saved.getString("destination"))
         assertFalse(saved.has("secret"))
         assertTrue(saved.getBoolean("has_secret"))
-        assertEquals(listOf(WebhookDestination("hooks.example.com:443", approved = false, webhooks = 1)), engine.destinations.value)
+        assertEquals(listOf(WebhookDestination("https://hooks.example.com:443", approved = false, webhooks = 1)), engine.destinations.value)
         val listed = engine.execute("device.webhooks.list", "client", JSONObject()) {}!!.getJSONArray("webhooks").getJSONObject(0)
         assertEquals("pending_approval", listed.getString("status"))
         assertFalse(listed.has("secret"))
-        engine.approveDestination("hooks.example.com:443")
+        engine.approveDestination("https://hooks.example.com:443")
         assertEquals("active", engine.execute("device.webhooks.list", "client", JSONObject()) {}!!.getJSONArray("webhooks").getJSONObject(0).getString("status"))
         assertEquals("active", set(engine, "https://hooks.example.com/other", id = "second").getString("status"))
     }
@@ -141,9 +141,9 @@ class HandsWebhookTest {
         val approved = prefs("approved")
         val engine = engine(approved = approved)
         set(engine, "https://one.example.com/a", id = "a"); set(engine, "https://one.example.com/b", id = "b"); set(engine, "https://two.example.com/c", id = "c")
-        engine.approveDestination("one.example.com:443")
-        engine.removeDestination("one.example.com:443")
-        assertEquals(listOf("two.example.com:443"), engine.destinations.value.map { it.authority })
+        engine.approveDestination("https://one.example.com:443")
+        engine.removeDestination("https://one.example.com:443")
+        assertEquals(listOf("https://two.example.com:443"), engine.destinations.value.map { it.authority })
         assertEquals(1, engine.execute("device.webhooks.list", "client", JSONObject()) {}!!.getInt("count"))
         assertTrue(approved.getStringSet("approved", emptySet()).orEmpty().isEmpty())
     }
@@ -151,9 +151,9 @@ class HandsWebhookTest {
     @Test fun approvalSurvivesARestartOfTheEngine() {
         val hooks = prefs("hooks"); val approved = prefs("approved")
         val first = engine(hooks, approved)
-        set(first, "https://hooks.example.com/in"); first.approveDestination("hooks.example.com:443")
+        set(first, "https://hooks.example.com/in"); first.approveDestination("https://hooks.example.com:443")
         val second = engine(hooks, approved)
-        assertEquals(listOf(WebhookDestination("hooks.example.com:443", true, 1)), second.destinations.value)
+        assertEquals(listOf(WebhookDestination("https://hooks.example.com:443", true, 1)), second.destinations.value)
     }
 
     @Test fun thereIsALimitOnHowManyWebhooksAgentsCanRegister() {
@@ -223,7 +223,7 @@ class HandsWebhookTest {
             assertEquals("destination_not_approved", test.getJSONArray("results").getJSONObject(0).getString("error"))
             assertFalse(target.got.await(300, TimeUnit.MILLISECONDS))
 
-            engine.approveDestination("127.0.0.1:${target.port}")
+            engine.approveDestination("http://127.0.0.1:${target.port}")
             engine.emit("battery", JSONObject().put("level_pct", 8))
             assertTrue("approved destination receives the event", target.got.await(5, TimeUnit.SECONDS))
             val sent = target.request.toString()
@@ -239,7 +239,7 @@ class HandsWebhookTest {
             val engine = engine()
             engine.mayReadNotificationContent = { true }
             set(engine, "http://127.0.0.1:${target.port}/hook")
-            engine.approveDestination("127.0.0.1:${target.port}")
+            engine.approveDestination("http://127.0.0.1:${target.port}")
             engine.emit("notification", JSONObject().put("package", "app.synthetic.mail").put("title", "Alex")
                 .put("text", "Your code is 123456").put("content_mode", "full").put("captured_at_ms", 5L))
             assertTrue(target.got.await(5, TimeUnit.SECONDS))
@@ -255,7 +255,7 @@ class HandsWebhookTest {
             val engine = engine()
             engine.mayReadNotificationContent = { true }
             set(engine, "http://127.0.0.1:${target.port}/hook")
-            engine.approveDestination("127.0.0.1:${target.port}")
+            engine.approveDestination("http://127.0.0.1:${target.port}")
             engine.emit("scheduler", JSONObject().put("id", "job-1").put("action", "device.sms.send").put("args", JSONObject().put("body", "Meet me at 6")))
             assertTrue(target.got.await(5, TimeUnit.SECONDS))
             val sent = target.request.toString()
@@ -264,13 +264,113 @@ class HandsWebhookTest {
         } finally { target.server.close() }
     }
 
+    @Test fun approvingHttpsDoesNotApproveHttpToTheSameHostAndPort() {
+        val engine = engine()
+        set(engine, "https://192.168.1.5:8080/x", id = "secure"); set(engine, "http://192.168.1.5:8080/x", id = "plain")
+        engine.approveDestination("https://192.168.1.5:8080")
+        assertEquals(listOf(WebhookDestination("http://192.168.1.5:8080", false, 1), WebhookDestination("https://192.168.1.5:8080", true, 1)),
+            engine.destinations.value)
+        val listed = engine.execute("device.webhooks.list", "client", JSONObject()) {}!!.getJSONArray("webhooks")
+        val status = (0 until listed.length()).associate { listed.getJSONObject(it).getString("id") to listed.getJSONObject(it).getString("status") }
+        assertEquals(mapOf("secure" to "active", "plain" to "pending_approval"), status)
+    }
+
+    @Test fun deletingTheLastWebhookOfADestinationTakesItsApprovalWithIt() {
+        val approved = prefs("approved")
+        val engine = engine(approved = approved)
+        set(engine, "https://hooks.example.com/a", id = "a"); set(engine, "https://hooks.example.com/b", id = "b")
+        engine.approveDestination("https://hooks.example.com:443")
+        engine.execute("device.webhooks.delete", "client", JSONObject().put("id", "a")) {}
+        assertEquals("one webhook still uses it", setOf("https://hooks.example.com:443"), approved.getStringSet("approved", emptySet()))
+        engine.execute("device.webhooks.delete", "client", JSONObject().put("id", "b")) {}
+        assertTrue(approved.getStringSet("approved", emptySet()).orEmpty().isEmpty())
+        assertTrue(engine.destinations.value.isEmpty())
+        assertEquals("a fresh webhook for the same host must be approved again", "pending_approval", set(engine, "https://hooks.example.com/c", id = "c").getString("status"))
+    }
+
+    @Test fun movingAWebhookToAnotherHostDropsTheOldApprovalToo() {
+        val approved = prefs("approved")
+        val engine = engine(approved = approved)
+        set(engine, "https://old.example.com/a", id = "a"); engine.approveDestination("https://old.example.com:443")
+        assertEquals("pending_approval", set(engine, "https://new.example.com/a", id = "a").getString("status"))
+        assertTrue(approved.getStringSet("approved", emptySet()).orEmpty().isEmpty())
+    }
+
+    @Test fun aBlockedLegacyWebhookIsListedWithoutItsSecretAndRemovingItWipesTheRecord() {
+        val legacy = ctx.getSharedPreferences(HandsEventEngine.PREFS_WEBHOOKS_LEGACY, Context.MODE_PRIVATE)
+        legacy.edit().putString("old", JSONObject().put("id", "old").put("url", "http://user:pw@example.com/in?token=abc").put("secret", "plain-secret")
+            .put("target_type", "generic").put("hook_name", "x").put("events", JSONArray().put("*")).toString())
+            .putString("garbled", "not json at all").commit()
+        val store = prefs("encrypted-stand-in")
+        val engine = engine(store)
+        val entries = engine.destinations.value
+        assertEquals(listOf("http://example.com", "Unreadable address"), entries.map { it.label }.sortedBy { if (it.startsWith("http")) 0 else 1 })
+        assertTrue(entries.all { it.blocked && !it.approved })
+        for (entry in entries) assertFalse(entry.toString(), entry.toString().contains("pw") || entry.toString().contains("token=abc") || entry.toString().contains("plain-secret"))
+        assertEquals("unknown_destination", runCatching { engine.approveDestination(entries.first().authority) }.exceptionOrNull()?.message)
+        entries.forEach { engine.removeDestination(it.authority) }
+        assertTrue("every record and its secret is gone", store.all.isEmpty())
+        assertTrue(engine.destinations.value.isEmpty())
+    }
+
+    @Test fun deliveryUsesOneVettedLookupAndConnectsToThatAddress() {
+        val target = receiver()
+        try {
+            val engine = engine()
+            val lookups = java.util.concurrent.atomic.AtomicInteger()
+            engine.resolver = { lookups.incrementAndGet(); arrayOf(InetAddress.getByName("127.0.0.1")) }
+            set(engine, "http://hook.localhost:${target.port}/hook")
+            engine.approveDestination("http://hook.localhost:${target.port}")
+            val result = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!.getJSONArray("results").getJSONObject(0)
+            assertTrue(result.toString(), result.getBoolean("ok"))
+            assertEquals("the name is looked up once, not checked and then looked up again", 1, lookups.get())
+            assertTrue(target.request.toString(), target.request.toString().contains("Host: hook.localhost:${target.port}", ignoreCase = true))
+        } finally { target.server.close() }
+    }
+
+    @Test fun aNameThatNeverResolvesTimesOutInsteadOfHangingTheDelivery() {
+        val engine = engine()
+        engine.dnsTimeoutMs = 300
+        engine.resolver = { Thread.sleep(10_000); arrayOf(InetAddress.getByName("127.0.0.1")) }
+        set(engine, "http://hook.localhost:9/hook"); engine.approveDestination("http://hook.localhost:9")
+        val started = System.nanoTime()
+        val result = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!.getJSONArray("results").getJSONObject(0)
+        assertEquals("webhook_dns_timeout", result.getString("error"))
+        assertTrue("took ${(System.nanoTime() - started) / 1_000_000} ms", System.nanoTime() - started < 5_000_000_000L)
+    }
+
+    @Test fun aFailingLookupIsATypedErrorToo() {
+        val engine = engine()
+        engine.resolver = { throw java.net.UnknownHostException("nope") }
+        set(engine, "http://hook.localhost:9/hook"); engine.approveDestination("http://hook.localhost:9")
+        val result = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!.getJSONArray("results").getJSONObject(0)
+        assertEquals("webhook_dns_failed", result.getString("error"))
+    }
+
+    @Test fun readsNeverPublishAListThatALaterWriteAlreadyReplaced() {
+        val engine = engine()
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        // A background reader hammers the cached list (as every event dispatch does) while webhooks are added and removed.
+        val reader = Thread { while (!stop.get()) engine.emit("battery", JSONObject().put("level_pct", 50)) }.apply { isDaemon = true; start() }
+        try {
+            repeat(45) { i ->
+                set(engine, "https://h$i.example.com/x", id = "k$i")
+                if (i % 3 != 0) engine.execute("device.webhooks.delete", "client", JSONObject().put("id", "k$i")) {}
+            }
+        } finally { stop.set(true); reader.join(2000) }
+        val expected = (0 until 45).filter { it % 3 == 0 }.map { "https://h$it.example.com:443" }.toSortedSet().toList()
+        assertEquals(expected, engine.destinations.value.map { it.authority })
+        val listed = engine.execute("device.webhooks.list", "client", JSONObject()) {}!!.getInt("count")
+        assertEquals(expected.size, listed)
+    }
+
     @Test fun aRedirectIsNeverFollowed() {
         val elsewhere = receiver()
         val target = receiver("302 Found", "Location: http://127.0.0.1:${elsewhere.port}/stolen\r\n")
         try {
             val engine = engine()
             set(engine, "http://127.0.0.1:${target.port}/hook", secret = "shh")
-            engine.approveDestination("127.0.0.1:${target.port}")
+            engine.approveDestination("http://127.0.0.1:${target.port}")
             val result = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!.getJSONArray("results").getJSONObject(0)
             assertEquals(302, result.getInt("status"))
             assertFalse(result.getBoolean("ok"))
@@ -282,7 +382,7 @@ class HandsWebhookTest {
         val engine = engine()
         engine.resolver = { arrayOf(InetAddress.getByName("8.8.8.8")) }
         set(engine, "http://phone.tail1234.ts.net/hook")
-        engine.approveDestination("phone.tail1234.ts.net:80")
+        engine.approveDestination("http://phone.tail1234.ts.net:80")
         val result = engine.execute("device.webhooks.test", "client", JSONObject().put("id", "hk")) {}!!.getJSONArray("results").getJSONObject(0)
         assertEquals("webhook_host_not_allowed", result.getString("error"))
     }

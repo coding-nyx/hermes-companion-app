@@ -19,9 +19,12 @@ import java.net.URI
 internal object WebhookPolicy {
     enum class HostClass { LOOPBACK, PRIVATE, TAILSCALE, PUBLIC, BLOCKED, INVALID }
 
-    /** A validated destination. [authority] is `host:port` with the default port spelled out; it is what the owner approves. */
+    /**
+     * A validated destination. [authority] is `scheme://host:port` with the port spelled out; it is what the owner
+     * approves, so approving `https://hooks.example.com:443` never covers `http://hooks.example.com:80`.
+     */
     data class Destination(val url: String, val scheme: String, val host: String, val port: Int, val hostClass: HostClass) {
-        val authority: String get() = if (':' in host) "[$host]:$port" else "$host:$port"
+        val authority: String get() = if (':' in host) "$scheme://[$host]:$port" else "$scheme://$host:$port"
     }
 
     const val INVALID_URL = "invalid_webhook_url"
