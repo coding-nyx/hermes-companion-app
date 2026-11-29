@@ -9,6 +9,7 @@ device-authenticated policy route, keyed by the authenticated device.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import secrets
@@ -566,6 +567,9 @@ class CallService:
             if trigger == "test" and not allow_test:
                 trigger = "untrusted"
 
+            if not self.enabled:  # the kill switch beats everything, including a replay of an earlier invitation
+                raise self._block("calls_disabled", "calls are switched off on this host", **ctx)
+
             key = clean_text(body.get("idempotency_key"), 128)
             if key:
                 prior = self.data["idempotency"].get(f"{device_id}:{key}")
@@ -586,10 +590,15 @@ class CallService:
             urgency = body.get("urgency", "normal")
             if urgency not in URGENCIES:
                 raise CallError("invalid_args", "urgency must be normal or urgent", 400)
-            try:
-                ring = int(body.get("expires_in") if body.get("expires_in") is not None else RING_SECONDS)
-            except (TypeError, ValueError):
-                raise CallError("invalid_args", "expires_in must be a number of seconds", 400) from None
+            expires_in = body.get("expires_in")
+            if expires_in is None:
+                ring = RING_SECONDS
+            else:
+                # A finite number of seconds up to an hour; the ring itself is then clamped to the owner's 15-45 s.
+                if isinstance(expires_in, bool) or not isinstance(expires_in, (int, float)) \
+                        or (isinstance(expires_in, float) and not math.isfinite(expires_in)) or not 0 < expires_in <= 3600:
+                    raise CallError("invalid_args", "expires_in must be a number of seconds, more than 0 and at most 3600", 400)
+                ring = int(expires_in)
             ring = max(MIN_RING_SECONDS, min(RING_SECONDS, ring))
             if trigger == "schedule" and not schedule_id:
                 raise self._block("untrusted_trigger", "schedule runs must identify their schedule", **ctx)

@@ -130,6 +130,22 @@ class GuardTests(ServiceBase):
         self.svc.set_enabled(True)
         self.create()
 
+    def test_the_kill_switch_beats_an_idempotent_replay(self):
+        first, _ = self.svc.create(invite_body(idempotency_key="k9"), "dev_a")
+        self.svc.set_enabled(False)
+        with self.assertRaises(CallError) as ctx:
+            self.svc.create(invite_body(idempotency_key="k9"), "dev_a")
+        self.assertEqual(ctx.exception.code, "calls_disabled")
+        self.svc.set_enabled(True)
+
+    def test_a_bad_ring_window_is_a_400_never_a_crash(self):
+        for bad in (float("inf"), float("-inf"), float("nan"), 1e308, 10 ** 400, -5, 0, True, "45", [45], {"a": 1}, 3601):
+            with self.assertRaises(CallError, msg=repr(bad)) as ctx:
+                self.create(expires_in=bad, reason=f"w{bad!r}"[:30])
+            self.assertEqual((ctx.exception.code, ctx.exception.status), ("invalid_args", 400), repr(bad))
+        inv, _ = self.create(expires_in=30.0, reason="a float is fine")
+        self.assertEqual(inv["ring_seconds"], 30)
+
     def test_env_kill_switch(self):
         with patch.dict(os.environ, {"HERMES_COMPANION_CALLS": "0"}):
             self.assertBlocked("calls_disabled")
@@ -636,6 +652,20 @@ class RelayCallsTests(RelayCallsBase):
         status, hist = self.call("GET", "/companion/calls/history", device="a")
         self.assertEqual(hist["invitations"][0]["id"], inv["id"])
 
+    def test_a_non_finite_ring_window_over_http_is_a_400(self):
+        self.set_policy()
+        for raw in (b'{"expires_in": Infinity}', b'{"expires_in": NaN}', b'{"expires_in": 1e999}'):
+            body = json.loads(json.dumps(invite_body(device=self.a_id, reason=raw.decode()))) 
+            payload = json.dumps(body)[:-1] + ", " + raw.decode()[1:]
+            req = urllib.request.Request(self.base + "/companion/calls/invite", data=payload.encode(), method="POST",
+                                         headers={"Content-Type": "application/json"})
+            try:
+                urllib.request.urlopen(req, timeout=5)
+                self.fail("expected a 400")
+            except urllib.error.HTTPError as exc:
+                self.assertEqual(exc.code, 400, raw)
+                self.assertEqual(json.loads(exc.read())["error"], "invalid_args")
+
     def test_idempotent_invite_over_http(self):
         self.set_policy()
         body = invite_body(device=self.a_id, idempotency_key="same")
@@ -999,6 +1029,7 @@ class ToolTests(RelayCallsBase):
         out = self.call_me()
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["state"], "pending")
+        self.assertNotIn("ringing", out["hint"].lower(), "a pending invitation is not known to be ringing")
         status = json.loads(self.handlers["companion_call_status"]({"invitation_id": out["invitation_id"]}))
         self.assertEqual((status["ok"], status["state"]), (True, "pending"))
         self.assertEqual(self.lane.frames[-1]["invitation_id"], out["invitation_id"])

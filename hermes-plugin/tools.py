@@ -512,7 +512,7 @@ def make_call_handlers():
             return _dump({
                 "ok": True, "invitation_id": inv.get("id"), "state": inv.get("state"),
                 "expires_at": inv.get("expires_at"), "duplicate": bool(payload.get("duplicate")),
-                "hint": "the phone is ringing; check companion_call_status once after the ring window, never loop",
+                "hint": "the call was sent to the phone; check companion_call_status once after the ring window, never loop",
             })
         except BrokerError as exc:
             return _err(exc)
