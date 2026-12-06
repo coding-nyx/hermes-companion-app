@@ -27,7 +27,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     onHermesTools:(String)->Unit,
     /** Opens the classic shell on the host screen, where Hermes software and updates live. */
     onHermesSoftware:(String)->Unit = {},
-    companionState: CompanionState = CompanionState(),
+    companionState: CompanionState = workspaceNavigationState(),
     onStartOrOpenVoice: () -> Unit = {},
     onToggleVoiceMicrophone: () -> Unit = {},
     onToggleVoiceSpeaker: () -> Unit = {},
@@ -219,7 +219,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                 }
             }
             if (voiceActive) VoiceDock(companionState, openVoice, onToggleVoiceMicrophone, onStopVoiceStream)
-            AppNavigationBar(CompanionState(tab=when(state.section) {"Bots"->MainTab.BOTS;"Chats"->MainTab.THREADS;"Device"->MainTab.DEVICE;else->MainTab.GATEWAY}, hostUpdates=companionState.hostUpdates),false,
+            AppNavigationBar(workspaceNavigationState(companionState, tab=when(state.section) {"Bots"->MainTab.BOTS;"Chats"->MainTab.THREADS;"Device"->MainTab.DEVICE;else->MainTab.GATEWAY}),false,
                 onTab={coordinator.section(when(it) {MainTab.BOTS->"Bots";MainTab.THREADS->"Chats";MainTab.DEVICE->"Device";else->"Connections"})},
                 onMore={showMore=true},onVoice=openVoice)
         }
@@ -253,7 +253,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
         onStop = { showVoiceControls = false; onStopVoiceStream() },
         onConversation = { showVoiceControls = false; onReturnToVoiceConversation() })
     if (showMore) {
-        NavigationMoreSheet(CompanionState(hostUpdates = companionState.hostUpdates),
+        NavigationMoreSheet(workspaceNavigationState(companionState),
             onTab = { tab ->
                 // A Hermes host that is behind goes straight to where it can be updated; everything else keeps its section here.
                 if (tab == MainTab.GATEWAY && hermesBehind) onHermesSoftware(connection.endpoint)
@@ -289,6 +289,10 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     }
     editor?.let { BackendEditor(it=="group",state,coordinator,{editor=null}) }
 }
+
+// Keep the large default-argument constructor outside Compose-generated DEX methods.
+private fun workspaceNavigationState(source: CompanionState? = null, tab: MainTab = MainTab.BOTS) =
+    CompanionState(tab = tab, hostUpdates = source?.hostUpdates.orEmpty())
 
 @Composable private fun CapabilityRow(label:String,available:Boolean) {
     Row(Modifier.fillMaxWidth().heightIn(min=32.dp).testTag("backend.capability.$label"),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
