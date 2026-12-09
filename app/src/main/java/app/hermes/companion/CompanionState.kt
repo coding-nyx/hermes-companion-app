@@ -53,8 +53,8 @@ data class CompanionState(
     val password: String = "",
     val authRequired: Boolean = false,
     val loading: Boolean = false,
-    /** Roster freshness and request ownership; distinct from connection [loading]. */
-    val rosterLoad: app.hermes.companion.domain.LoadState = app.hermes.companion.domain.LoadState(),
+    /** Thread roster in flight (profile switch / connect). Distinct from connect [loading]. */
+    val sessionsLoading: Boolean = false,
     /** First history page in flight for the open thread. Cached tail still shown. */
     val transcriptLoading: Boolean = false,
     /** `rpc` or `rest` after the first history page lands (A18.8). */
