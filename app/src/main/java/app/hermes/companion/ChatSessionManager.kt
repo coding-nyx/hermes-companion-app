@@ -1251,3 +1251,20 @@ internal fun applyTurnFailure(
         },
     )
 }
+
+
+/** A create failure must only add an explanation; the local draft and roster stay untouched. */
+internal fun applyCreateFailure(state: CompanionState, error: String): CompanionState =
+    state.copy(error = error)
+
+/** Terminal delivery failure returns the payload to the composer for an explicit retry. */
+internal fun restoreFailedSend(state: CompanionState, item: OutboxItem, error: String): CompanionState {
+    if (state.openSessionId != item.sessionId) return state
+    return state.copy(
+        draft = OutboxPolicy.restoreDraft(state.draft, item.text),
+        pendingAttachments = state.pendingAttachments.ifEmpty { decodeAttachments(item.attachmentsJson) },
+        error = error,
+        streaming = false,
+        messages = state.messages.filterNot { it.id == item.id },
+    )
+}
