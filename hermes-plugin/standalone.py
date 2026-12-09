@@ -315,7 +315,8 @@ class Operator:
         if not profile:
             raise OperatorError("profile_required", 400)
         now = _now_ms()
-        sid = f"sess-{profile}-{now}"
+        # Several requests may arrive in one millisecond; IDs must not alias message stores.
+        sid = f"sess-{profile}-{now}-{secrets.token_hex(8)}"
         row = {
             "id": sid,
             "profile": profile,
