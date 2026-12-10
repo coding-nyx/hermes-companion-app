@@ -315,7 +315,7 @@ class MainActivity : FragmentActivity() {
                 LaunchedEffect(state.appLocked) {
                     if (state.appLocked) {
                         gate.authenticate(
-                            title = "Unlock Companion",
+                            title = "Unlock Hermes Deck",
                             onSuccess = vm::unlock,
                             onFail = { msg -> if (msg.isNotBlank()) vm.noteError(msg) },
                         )
@@ -369,6 +369,7 @@ class MainActivity : FragmentActivity() {
                 Box(Modifier.fillMaxSize()) {
                 if (backendState.visible) BackendWorkspaceScreen(backendState,vm.backendWorkspace,
                     onExit = { if (state.origin == null) finish() else vm.backendWorkspace.hide() },onHermesTools = vm::openHermesControls, onHermesSoftware = vm::openHermesSoftware,
+                    onHermesDestination = vm::openHermesDestination,
                     companionState = state,
                     onStartOrOpenVoice = {
                         if (vm.state.value.isVoiceStreamActive || !vm.speechBlocked()) withStudioMicrophonePermission { vm.startStudioVoice() }
@@ -484,7 +485,7 @@ class MainActivity : FragmentActivity() {
                     onConnectHands = {
                         runCatching {
                             handsConnectLauncher.launch(Intent().setComponent(ComponentName("app.hermes.hands", "app.hermes.hands.ConnectActivity"))
-                                .putExtra("caller_label", "Hermes Companion")
+                                .putExtra("caller_label", "Hermes Deck")
                                 .putStringArrayListExtra("hands_protected_packages", ArrayList((app.sticky.protectedPackages + state.protectedCustom).toSortedSet())))
                         }.onFailure { vm.noteError("Install or open Hands, then connect it from Device.") }
                     },
@@ -625,7 +626,7 @@ class MainActivity : FragmentActivity() {
                     BiometricLockOverlay(
                         onUnlock = {
                             gate.authenticate(
-                                title = "Unlock Companion",
+                                title = "Unlock Hermes Deck",
                                 onSuccess = vm::unlock,
                                 onFail = { msg -> if (msg.isNotBlank()) vm.noteError(msg) },
                             )

@@ -10,7 +10,7 @@ import java.util.UUID
 
 /** Interactive sample data is a separate backend. It never connects to a real host or runs tools. */
 class SampleBackend : AgentBackend {
-    override val connection = AgentConnection("sample-v1",AgentRuntime.HERMES,"Sample workspace","https://sample.invalid")
+    override val connection = AgentConnection("sample-v1",AgentRuntime.HERMES,"Sample deck","https://sample.invalid")
     private val roster=mutableListOf(
         AgentBot("hermes:coder","Coder","Hermes · Lab","Implemented the API change.",agent="Hermes",timestamp="10:12"),
         AgentBot("openclaw:research","Research","OpenClaw · Home","Three sources are ready.",agent="OpenClaw",timestamp="09:48"),
@@ -24,7 +24,7 @@ class SampleBackend : AgentBackend {
         put(launchApprovalId,CompletableDeferred())
     }
     private val histories=mutableMapOf<String,List<ChatMessage>>()
-    override suspend fun connect() = AgentHandshake("Sample workspace",AgentCapabilities(createBot=true,nativeGroups=true,approvals=true,interrupt=true),"prototype")
+    override suspend fun connect() = AgentHandshake("Sample deck",AgentCapabilities(createBot=true,nativeGroups=true,approvals=true,interrupt=true),"prototype")
     override suspend fun bots() = roster.toList()
     override suspend fun threads(bot: AgentBot) = listOf(AgentThread(bot.id,bot.id,bot.name,bot.group,
         preview=when(bot.id) {
@@ -42,7 +42,7 @@ class SampleBackend : AgentBackend {
             ChatMessage("sample-research",MessageRole.ASSISTANT,"## Findings\n- Keep setup short\n- Show each bot’s host\n\nThe main flows are ready for review.",speaker="openclaw:research"),
             ChatMessage("sample-review",MessageRole.ASSISTANT,"I’ll check reconnects and approval routing next.",speaker="codync:review")) +
             if(thread.id=="sample-team") listOf(ChatMessage("sample-approval-user",MessageRole.USER,"Run the approval check.",delivery=MessageDelivery.SENT)) else emptyList()
-        else listOf(ChatMessage("sample-user",MessageRole.USER,"Check the Companion prototype."),
+        else listOf(ChatMessage("sample-user",MessageRole.USER,"Check the Hermes Deck layout."),
             ChatMessage("sample-reply",MessageRole.ASSISTANT,"## Ready to review\n- Compact bot roster\n- Correct speaker names\n- Explicit connection setup\n\nThis is sample content. Messages stay on this device.",speaker=thread.botId))
     }
     override fun pendingApproval(thread: AgentThread): ApprovalPrompt? =

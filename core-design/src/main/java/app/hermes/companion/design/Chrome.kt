@@ -146,10 +146,11 @@ enum class StatusTone { IDLE, READY, LIVE, CAUTION }
 fun StatusChip(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
     val palette = LocalCompanionTokens.current.colors
     val shapes = LocalCompanionTokens.current.shapes
-    val fill = if (tone == StatusTone.LIVE) palette.accentContainer else palette.surfaceMuted
+    val fill = if (tone == StatusTone.LIVE) palette.accentContainer else palette.surface
+    val border = if (tone == StatusTone.LIVE) palette.accent.copy(alpha = 0.35f) else palette.border
     val dot = when (tone) {
         StatusTone.IDLE -> Color.Transparent
-        StatusTone.READY -> palette.ink
+        StatusTone.READY -> palette.success
         StatusTone.LIVE -> palette.accent
         StatusTone.CAUTION -> palette.warning
     }
@@ -158,7 +159,8 @@ fun StatusChip(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
             .heightIn(min = 28.dp)
             .clip(shapes.shape(shapes.pill))
             .background(fill)
-            .padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
+            .border(1.dp, border, shapes.shape(shapes.pill))
+            .padding(horizontal = CompanionSpace.Md, vertical = CompanionSpace.Xs)
             .semantics(mergeDescendants = true) { contentDescription = "Status: $text" }
             .testTag("status.chip"),
         verticalAlignment = Alignment.CenterVertically,

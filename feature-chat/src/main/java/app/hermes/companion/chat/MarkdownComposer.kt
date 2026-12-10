@@ -136,15 +136,16 @@ fun MarkdownComposer(
     LaunchedEffect(editing) { onEditingChange(editing) }
     val floating = !expanded
     val tokens = LocalCompanionTokens.current
-    val shape = tokens.shapes.shape(if (floating) 24.dp else tokens.shapes.medium)
+    val shape = tokens.shapes.shape(if (floating) tokens.shapes.extraLarge else tokens.shapes.medium)
+    val borderColor = if (focused) CompanionColor.LineStrong else CompanionColor.CardBorder
     // The composer floats: the chat background shows around it, and insets apply outside the card.
     Column(modifier.fillMaxWidth().testTag("$tagPrefix.composer")
         .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
       Column(Modifier.fillMaxWidth()
           .then(if (floating) Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp) else Modifier)
           .clip(shape)
-          .background(if (floating) CompanionColor.VoidElevated else CompanionColor.VoidSurface)
-          .then(if (floating) Modifier.border(1.dp, CompanionColor.Line, shape) else Modifier)
+          .background(if (floating) CompanionColor.SurfaceElevated else CompanionColor.VoidSurface)
+          .then(if (floating) Modifier.border(CompanionSpace.Hairline, borderColor, shape) else Modifier)
           .padding(start = if (floating) 4.dp else 0.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
         // The field keeps its slot in every state, so focus survives the switch to the editing layout.
         Row(Modifier.fillMaxWidth(), verticalAlignment = if (compactLayout || !editing) Alignment.CenterVertically else Alignment.Bottom) {

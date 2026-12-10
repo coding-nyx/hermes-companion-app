@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="docs/assets/readme-overview.svg" alt="Hermes Companion — Your self-hosted agent, on Android." width="100%" />
+  <img src="docs/assets/readme-overview.svg" alt="Hermes Deck — Chat, talk, and control self-hosted agents on Android." width="100%" />
 </p>
 
-# Companion
+# Hermes Deck
 
-A native Android companion for a self-hosted [Hermes Agent](https://hermes-agent.nousresearch.com/). Browse threads, chat with profiles, use agent rooms and explicitly arm supported phone-control tools. The agent runs on your host; this app is its mobile interface.
+A native Android deck for self-hosted [Hermes Agent](https://hermes-agent.nousresearch.com/) and multi-runtime hosts. Browse bots and threads, chat with profiles and rooms, run continuous voice conversations, and explicitly arm Hands phone-control tools from one unified interface.
 
-This branch contains the **Companion multi-agent prototype**: explicit Hermes, OpenClaw and Codync connections, a shared bot/chat workspace and an isolated interactive sample. See the [prototype guide, capability matrix and rollout gates](docs/companion-prototype.md). Live mixed-runtime rooms and OpenClaw/Codync phone tools remain later rollout stages.
+**Hermes Deck** (`hermes-deck`) preserves the existing Android package ID (`app.hermes.companion`), `hermes-plugin/` relay protocol, and `hermes-companion://` deep links (alongside `hermes-deck://`) so upgrades and host pairings stay compatible. Live mixed-runtime rooms and OpenClaw/Codync phone tools remain later rollout stages.
 
 [Setup](#setup) · [Build](#build-from-source) · [Protocol docs](#documentation) · [Related projects](#related-projects)
 

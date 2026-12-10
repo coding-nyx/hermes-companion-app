@@ -317,13 +317,70 @@ fun SwitchingPane(
 }
 
 /**
- * The companion's face: rounded head, two signal eyes, antenna. Same geometry as the launcher icon
- * so the connect and boot screens carry the identity. [awake] lights the eyes; asleep is dim.
+ * Hermes Deck emblem: tactile console plate with grounded lower rail, two message slots,
+ * and a burnt-orange signal key matching the launcher and splash vectors.
+ */
+@Composable
+fun DeckMark(
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    awake: Boolean = true,
+    color: Color = CompanionColor.Ink,
+) {
+    val slot = CompanionColor.OnInk
+    val signal = if (awake) CompanionColor.Signal else slot.copy(alpha = 0.45f)
+    Canvas(modifier.size(size).semantics { contentDescription = "Hermes Deck logo" }) {
+        val w = this.size.width
+        val h = this.size.height
+        // Main deck plate
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.06f, h * 0.08f),
+            size = Size(w * 0.88f, h * 0.68f),
+            cornerRadius = CornerRadius(w * 0.15f),
+        )
+        // Lower grounded deck rail
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.14f, h * 0.82f),
+            size = Size(w * 0.72f, h * 0.11f),
+            cornerRadius = CornerRadius(w * 0.055f),
+        )
+        // Console bars
+        drawRoundRect(
+            color = slot,
+            topLeft = Offset(w * 0.19f, h * 0.25f),
+            size = Size(w * 0.34f, h * 0.11f),
+            cornerRadius = CornerRadius(w * 0.05f),
+        )
+        drawRoundRect(
+            color = slot,
+            topLeft = Offset(w * 0.19f, h * 0.47f),
+            size = Size(w * 0.45f, h * 0.11f),
+            cornerRadius = CornerRadius(w * 0.05f),
+        )
+        // Signal keycap
+        drawRoundRect(
+            color = signal,
+            topLeft = Offset(w * 0.64f, h * 0.25f),
+            size = Size(w * 0.18f, h * 0.18f),
+            cornerRadius = CornerRadius(w * 0.055f),
+        )
+    }
+}
+
+/**
+ * Brand mark wrapper: renders [DeckMark] on the default Hermes Deck palette and preserves the
+ * signal-era robot silhouette when the token set requests [BrandSignature.SIGNAL].
  */
 @Composable
 fun RobotMark(modifier: Modifier = Modifier, size: Dp = 56.dp, awake: Boolean = true, color: Color = CompanionColor.Ink) {
+    if (LocalCompanionTokens.current.brandSignature != BrandSignature.SIGNAL) {
+        DeckMark(modifier = modifier, size = size, awake = awake, color = color)
+        return
+    }
     val eye = if (awake) color else CompanionColor.TextMute
-    Canvas(modifier.size(size).semantics { contentDescription = "Companion logo" }) {
+    Canvas(modifier.size(size).semantics { contentDescription = "Hermes Deck logo" }) {
         val w = this.size.width
         val h = this.size.height
         val stroke = Stroke(width = w * 0.045f)

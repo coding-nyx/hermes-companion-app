@@ -19,13 +19,13 @@ class CompanionTokensTest {
     ).map { "%06X".format(it.toArgb() and 0xFFFFFF) }
 
     @Test fun defaultLightMatchesBindingTable() {
-        assertEquals("FAFAF9 FFFFFF FFFFFF F2F2F0 161514 57534E 6F6A65 B04A0B FBEEE4 FFFFFF 161514 F2F2F0 8F5B00 FFF3D6 B42318 FDECEA E5E3E0 6F6A65 161514".split(' '), paletteHex(companionTokens(false).colors))
+        assertEquals("F6F5F2 FFFFFF FCFBF9 ECEAE5 151413 57524C 726C65 C24E0A FCECE0 FFFFFF 1D6F42 E5F2EB 9A6000 FFF3D6 B42318 FDECEA DFDCD5 746E67 151413".split(' '), paletteHex(companionTokens(false).colors))
         assertEquals(.48f, companionTokens(false).colors.scrim.alpha, .002f)
         assertEquals(.12f, companionTokens(false).colors.ripple.alpha, .002f)
     }
 
     @Test fun defaultDarkMatchesBindingTable() {
-        assertEquals("111110 1A1918 1A1918 232220 EDEDEB ABA6A1 8F8984 F59A52 3A2516 111110 EDEDEB 232220 E5B454 3A2A0A F97066 3A1716 2E2C2A 8F8984 EDEDEB".split(' '), paletteHex(companionTokens(true).colors))
+        assertEquals("0E0E0D 171615 201F1D 262422 F0EFEA AEA8A0 8B857E F59A52 3B2414 0E0E0D 5CC88A 163324 E8B858 3A2A0A F97066 3A1716 2F2D2A 8E8780 F0EFEA".split(' '), paletteHex(companionTokens(true).colors))
         assertEquals(.6f, companionTokens(true).colors.scrim.alpha, .002f)
         assertEquals(.16f, companionTokens(true).colors.ripple.alpha, .002f)
     }
@@ -36,14 +36,14 @@ class CompanionTokensTest {
         assertEquals(Color(0xFFB9A0FF), companionTokens(true, InterfaceStyle.CLASSIC).colors.signatureAccent)
     }
 
-    @Test fun studioSuccessIsInkAndClassicRetainsItsStatusPalette() {
+    @Test fun deckSuccessIsMineralGreenAndActionsStayInk() {
         for (dark in listOf(false, true)) {
             val p = companionTokens(dark).colors
-            assertEquals(p.textPrimary, p.success)
-            assertEquals(p.ink, p.success)
+            assertTrue(p.success.green > p.success.red)
+            assertTrue(p.success.green > p.success.blue)
             assertEquals(p.ink, p.action)
             assertEquals(p.onInk, p.onAction)
-            assertEquals(if (dark) Color(0xFF111110) else Color.White, p.onInk)
+            assertEquals(if (dark) Color(0xFF0E0E0D) else Color.White, p.onInk)
             assertEquals(if (dark) Color(0xFF1F0A07) else Color.White, p.onDanger)
             assertNotEquals(p.success, p.accent)
             val classic = companionTokens(dark, InterfaceStyle.CLASSIC).colors
@@ -56,7 +56,7 @@ class CompanionTokensTest {
         val tokens = companionTokens(false)
         val shapes = tokens.shapes.materialShapes
         assertTrue(listOf(shapes.extraSmall, shapes.small, shapes.medium, shapes.large, shapes.extraLarge).all { it is RoundedCornerShape })
-        assertEquals(listOf(8.dp, 10.dp, 14.dp, 14.dp, 999.dp), with(tokens.shapes) { listOf(small, medium, large, extraLarge, pill) })
+        assertEquals(listOf(6.dp, 8.dp, 10.dp, 14.dp, 999.dp), with(tokens.shapes) { listOf(small, medium, large, extraLarge, pill) })
         assertEquals(0.dp, tokens.elevatedShadow)
         assertEquals(0.dp, companionTokens(true).elevatedShadow)
         assertFalse(tokens.decorativeMotion)
@@ -77,12 +77,12 @@ class CompanionTokensTest {
 
     @Test fun typographySpacingAndMotionMatchSpecification() {
         val t = companionTokens(false).typography
-        assertEquals(22f, t.title.fontSize.value)
-        assertEquals(28f, t.title.lineHeight.value)
+        assertEquals(21f, t.title.fontSize.value)
+        assertEquals(26f, t.title.lineHeight.value)
         assertEquals(17f, t.titleSmall.fontSize.value)
-        assertEquals(30f, t.display.fontSize.value)
-        assertEquals(36f, t.display.lineHeight.value)
-        assertEquals(-.9f, t.display.letterSpacing.value)
+        assertEquals(28f, t.display.fontSize.value)
+        assertEquals(34f, t.display.lineHeight.value)
+        assertEquals(-.7f, t.display.letterSpacing.value)
         assertEquals(15f, t.body.fontSize.value)
         assertEquals(22f, t.body.lineHeight.value)
         assertEquals(22f, t.voiceCaption.fontSize.value)
@@ -98,12 +98,12 @@ class CompanionTokensTest {
         assertEquals(androidx.compose.ui.text.font.FontWeight.Medium, t.voiceCaption.fontWeight)
         assertEquals(15f, t.button.fontSize.value)
         assertEquals(20f, t.button.lineHeight.value)
-        assertEquals(28f, t.bootWordmark.fontSize.value)
-        assertEquals(34f, t.bootWordmark.lineHeight.value)
+        assertEquals(26f, t.bootWordmark.fontSize.value)
+        assertEquals(32f, t.bootWordmark.lineHeight.value)
         assertEquals(13f, t.mono.fontSize.value)
         assertEquals(18f, t.mono.lineHeight.value)
         assertEquals(16f, t.composer.fontSize.value)
-        assertEquals(6.dp, companionTokens(false).shapes.extraSmall)
+        assertEquals(4.dp, companionTokens(false).shapes.extraSmall)
         assertEquals(16f, t.caption.lineHeight.value)
         assertEquals(12f, t.navigationLabel.fontSize.value)
         assertEquals(20.dp, CompanionSpace.pageInset(599.dp))

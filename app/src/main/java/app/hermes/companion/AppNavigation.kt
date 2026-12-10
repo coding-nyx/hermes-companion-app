@@ -53,9 +53,9 @@ internal fun AppNavigationBar(state: CompanionState, inChat: Boolean, onTab: (Ma
     val selected = navigationDestination(state.tab, false)
     val tokens = LocalCompanionTokens.current
     if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f) {
-        Column(Modifier.fillMaxWidth().background(CompanionColor.Void).navigationBarsPadding()
+        Column(Modifier.fillMaxWidth().background(CompanionColor.VoidElevated).navigationBarsPadding()
             .selectableGroup().testTag("navigation.bar")) {
-            HorizontalDivider(color = CompanionColor.Line)
+            HorizontalDivider(color = CompanionColor.CardBorder)
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
                 NavigationDestination.entries.take(2).forEach { NavigationItem(state, it, selected, onTab, onMore, Modifier.weight(1f)) }
                 VoiceNavigationAction(state.isVoiceStreamActive, onVoice, Modifier.weight(1f), onDictate = onDictate,
@@ -69,8 +69,8 @@ internal fun AppNavigationBar(state: CompanionState, inChat: Boolean, onTab: (Ma
     }
     val shape = tokens.shapes.shape(tokens.shapes.large)
     val chrome = if (tokens.brandSignature == BrandSignature.SIGNAL) Modifier.clip(shape).border(1.dp, CompanionColor.Line, shape) else Modifier
-    Box(Modifier.fillMaxWidth().background(CompanionColor.Void).navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(chrome).background(CompanionColor.Void)
+    Box(Modifier.fillMaxWidth().background(CompanionColor.VoidElevated).navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).then(chrome).background(CompanionColor.VoidElevated)
             .padding(horizontal = 4.dp).selectableGroup().testTag("navigation.bar"),
             verticalAlignment = Alignment.CenterVertically) {
             NavigationDestination.entries.take(2).forEach { destination ->
@@ -82,7 +82,7 @@ internal fun AppNavigationBar(state: CompanionState, inChat: Boolean, onTab: (Ma
                 NavigationItem(state, destination, selected, onTab, onMore, Modifier.weight(1f))
             }
         }
-        HorizontalDivider(Modifier.align(Alignment.TopCenter), color = CompanionColor.Line)
+        HorizontalDivider(Modifier.align(Alignment.TopCenter), color = CompanionColor.CardBorder)
     }
 }
 
@@ -129,7 +129,7 @@ private fun NavigationIconSlot(active: Boolean, dot: Boolean = false, dotColor: 
         }
         // A 10dp badge with a background-coloured ring stays distinct from the icon in every theme.
         if (dot) Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 10.dp).size(10.dp)
-            .background(CompanionColor.Void, CircleShape).padding(2.dp).background(dotColor, CircleShape)
+            .background(CompanionColor.VoidElevated, CircleShape).padding(2.dp).background(dotColor, CircleShape)
             .testTag("nav.badge"))
     }
 }
@@ -146,14 +146,14 @@ private fun NavigationLabel(label: String, color: Color, visible: Boolean, activ
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun VoiceNavigationAction(active: Boolean, onClick: () -> Unit, modifier: Modifier, showLabel: Boolean = true, onDictate: () -> Unit = {}, resume: Boolean = false) {
-    val color = CompanionColor.TextDim
+    val color = if (active) CompanionColor.Signal else CompanionColor.TextDim
     Column(modifier.fillMaxHeight().heightIn(min = 64.dp).clip(LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.small))
         .background(Color.Transparent)
         .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onDictate, onLongClickLabel = "Dictate message")
         .testTag("nav.voice").semantics { contentDescription = if (active) "Open voice controls" else if (resume) "Resume voice conversation" else "Start voice conversation" },
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         VoiceNavigationGlyph(active)
-        NavigationLabel(if (resume) "Resume" else "Voice", color, showLabel)
+        NavigationLabel(if (resume) "Resume" else "Voice", color, showLabel, active)
     }
 }
 
@@ -163,7 +163,7 @@ private fun VoiceNavigationAction(active: Boolean, onClick: () -> Unit, modifier
 private fun VoiceNavigationGlyph(active: Boolean) {
     val tokens = LocalCompanionTokens.current
     Box(Modifier.width(52.dp).height(32.dp)
-        .clip(tokens.shapes.shape(tokens.shapes.small))
+        .clip(tokens.shapes.shape(tokens.shapes.medium))
         .background(if (active) tokens.colors.accent else tokens.colors.ink)
         .testTag("nav.voice.surface"), contentAlignment = Alignment.Center) {
         VoiceControlIcon(VoiceControlGlyph.WAVE, if (active) tokens.colors.onAccent else tokens.colors.onInk)
@@ -258,8 +258,8 @@ internal val hostsDestination = MoreDestination(MainTab.GATEWAY, "Hermes hosts",
 internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit, onSettings: () -> Unit, onDismiss: () -> Unit, onAppearance: () -> Unit = {}, onConnections: () -> Unit = {},
     modifier: Modifier = Modifier, connectionsModifier: Modifier = Modifier) {
     CompanionSheet(onDismissRequest = onDismiss, dragHandle = null, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text,
-        shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.large).copy(
+        containerColor = CompanionColor.SurfaceElevated, contentColor = CompanionColor.Text,
+        shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.extraLarge).copy(
             bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
         scrimColor = LocalCompanionTokens.current.colors.scrim) {
         Box(modifier) { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -270,17 +270,18 @@ internal fun NavigationMoreSheet(state: CompanionState, onTab: (MainTab) -> Unit
                 val behind = item.tab == MainTab.GATEWAY && state.hostUpdates.values.any { it.offersUpdateBadge() }
                 MoreRow(item.label, item.description, "nav.${item.tab.name.lowercase()}", selected, trailing = if (behind) "Update available" else "") { onDismiss(); onTab(item.tab) }
             }
-            MoreGroup("Tools")
-            moreDestinations.forEach { DestinationRow(it) }
-            MoreGroup("Connections")
+            MoreGroup("Workspace")
             DestinationRow(hostsDestination)
-            // Distinct from Hermes hosts: this opens the multi-runtime workspace (OpenClaw, Codync).
+            // Distinct from Hermes hosts: this opens the multi-runtime connection switcher (Hermes, OpenClaw, Codync).
             Box(connectionsModifier) {
-                MoreRow("Other agent apps", "Connect OpenClaw or Codync", "nav.connections", false) { onDismiss(); onConnections() }
+                MoreRow("Connections", "Switch or add Hermes, OpenClaw or Codync", "nav.connections", false) { onDismiss(); onConnections() }
             }
-            MoreGroup("App")
+            DestinationRow(moreDestinations.first())
+            MoreGroup("Developer")
+            moreDestinations.drop(1).forEach { DestinationRow(it) }
+            MoreGroup("Deck")
             MoreRow("Appearance", "System, light or dark", "nav.appearance", false) { onDismiss(); onAppearance() }
-            MoreRow("Settings", "Preferences, speech and lock", "nav.settings", false) { onDismiss(); onSettings() }
+            MoreRow("Settings", "Voice, calls, alerts and app lock", "nav.settings", false) { onDismiss(); onSettings() }
         } }
     }
 }

@@ -97,7 +97,7 @@ fun SettingsBottomSheet(
                     }
                     GroupedSection("About") {
                         PreferenceRow("What this host offers", "Features available on your Hermes", onClick = { page = "What this host offers" }, modifier = Modifier.testTag("settings.capabilities"))
-                        PreferenceRow("About Companion", "Version and connection", onClick = { page = "About Companion" })
+                        PreferenceRow("About Hermes Deck", "Version and connection", onClick = { page = "About Hermes Deck" })
                         PreferenceRow("Disconnect", "Sign out of this host on this phone", onClick = { confirmDisconnect = true }, modifier = Modifier.testTag("settings.disconnect"))
                     }
                     // Debug builds carry the speech lab; release has no such activity, so the row never shows there.
@@ -141,29 +141,29 @@ fun SettingsBottomSheet(
                     }
                     GroupedSection("Battery & background") {
                         PreferenceRow("Battery optimization",
-                            if (backgroundPolicy.ignoringBatteryOptimizations) "Companion is exempt from Android's battery optimization."
-                            else "Allow Companion to keep its connection while the screen is off. Android asks for your approval.",
+                            if (backgroundPolicy.ignoringBatteryOptimizations) "Hermes Deck is exempt from Android's battery optimization."
+                            else "Allow Hermes Deck to keep its connection while the screen is off. Android asks for your approval.",
                             value = if (backgroundPolicy.ignoringBatteryOptimizations) "Exempt" else "Optimized",
                             selected = backgroundPolicy.ignoringBatteryOptimizations,
                             onClick = {
                                 backgroundSettingsError = if (BatteryBackgroundPolicy.openSettings(context) == null)
-                                    "Open Android Settings → Apps → Companion → Battery to review background access." else null
+                                    "Open Android Settings → Apps → Hermes Deck → Battery to review background access." else null
                             }, modifier = Modifier.testTag("settings.battery.open"))
                         PreferenceRow("Battery Saver",
                             if (backgroundPolicy.powerSaveMode) "Android may limit background networking while Battery Saver is on." else null,
                             value = if (backgroundPolicy.powerSaveMode) "On" else "Off",
                             modifier = Modifier.testTag("settings.power_saver"))
                         PreferenceRow("Background activity",
-                            if (backgroundPolicy.backgroundRestricted) "Android restricts Companion. Open app settings and review Battery access."
+                            if (backgroundPolicy.backgroundRestricted) "Android restricts Hermes Deck. Open app settings and review Battery access."
                             else "Android reports no app background restriction.",
                             value = if (backgroundPolicy.backgroundRestricted) "Restricted" else "Allowed",
                             onClick = {
                                 backgroundSettingsError = if (!BatteryBackgroundPolicy.openAppSettings(context))
-                                    "Open Android Settings → Apps → Companion → Battery to review background access." else null
+                                    "Open Android Settings → Apps → Hermes Deck → Battery to review background access." else null
                             }, modifier = Modifier.testTag("settings.background.restriction"))
                     }
                     if (android.os.Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
-                        Text("Samsung: add Companion to Battery → Background usage limits → Never sleeping apps (Never auto sleeping apps on some versions).",
+                        Text("Samsung: add Hermes Deck to Battery → Background usage limits → Never sleeping apps (Never auto sleeping apps on some versions).",
                             style = CompanionType.Caption, color = CompanionColor.TextDim,
                             modifier = Modifier.testTag("settings.battery.samsung"))
                     }
@@ -208,7 +208,7 @@ fun SettingsBottomSheet(
                     }
                     Text("If something here shows an error, check your sign-in or network first. It doesn’t always mean the feature is missing.", style = CompanionType.Caption)
                 }
-                "About Companion" -> GroupedSection("App") {
+                "About Hermes Deck" -> GroupedSection("App") {
                     PreferenceRow("Version", app.hermes.companion.BuildConfig.VERSION_NAME)
                     PreferenceRow("Host", state.hostName.ifBlank { state.origin.orEmpty() })
                     PreferenceRow("Profile", state.activeProfile?.displayName ?: state.activeProfileId.orEmpty())

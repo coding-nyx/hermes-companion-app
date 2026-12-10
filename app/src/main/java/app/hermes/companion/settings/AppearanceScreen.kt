@@ -128,7 +128,7 @@ fun AppearanceScreen(
         )
         Column(Modifier.fillMaxWidth().weight(1f).testTag("appearance.scroll").verticalScroll(rememberScrollState())
             .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Text("Choose how Companion looks. System follows your device appearance.", style = CompanionType.Body,
+            Text("Choose how Hermes Deck looks. System follows your device appearance.", style = CompanionType.Body,
                 color = CompanionColor.TextDim, modifier = Modifier.padding(horizontal = inset))
             Column(Modifier.fillMaxWidth().selectableGroup()) {
                 Hairline()
@@ -144,18 +144,20 @@ fun AppearanceScreen(
             }
             Column(Modifier.padding(horizontal = inset), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                 Text("Preview", style = CompanionType.TitleSmall)
-                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                    .border(1.dp, CompanionColor.Line, MaterialTheme.shapes.medium)
+                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+                    .border(1.dp, CompanionColor.CardBorder, MaterialTheme.shapes.large)
                     .background(CompanionColor.VoidElevated).then(reveal).testTag("appearance.preview")) {
-                    Text("Your conversations, in your preferred light.", style = CompanionType.Body,
+                    Text("Your deck, in your preferred light.", style = CompanionType.Body,
                         color = CompanionColor.TextDim, modifier = Modifier.padding(14.dp))
                     Hairline()
                     // A small chat in the shipped style: your turn as a right-aligned bubble, the bot's as plain text.
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                            Text("Check the Companion prototype.", style = CompanionType.Transcript,
+                            val bubbleShape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp, 10.dp, 4.dp, 10.dp)
+                            Text("Check the Hermes Deck layout.", style = CompanionType.Transcript,
                                 modifier = Modifier.widthIn(max = 240.dp)
-                                    .background(CompanionColor.BubbleUser, androidx.compose.foundation.shape.RoundedCornerShape(14.dp, 14.dp, 6.dp, 14.dp))
+                                    .background(CompanionColor.BubbleUser, bubbleShape)
+                                    .border(CompanionSpace.Hairline, CompanionColor.CardBorder, bubbleShape)
                                     .padding(horizontal = 14.dp, vertical = 10.dp))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

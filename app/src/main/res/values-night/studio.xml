@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="studio_background">#111110</color>
-    <color name="studio_ink">#EDEDEB</color>
+    <color name="studio_background">#0E0E0D</color>
+    <color name="studio_ink">#F0EFEA</color>
+    <color name="deck_signal">#F59A52</color>
     <bool name="studio_light_bars">false</bool>
 </resources>

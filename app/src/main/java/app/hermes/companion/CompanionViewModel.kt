@@ -312,13 +312,22 @@ class CompanionViewModel(
         cancelDictation(); readAloud.stop(); voiceStream.stopStream()
         backendWorkspace.show()
     }
-    fun openHermesControls(origin: String) { backendWorkspace.hide(); connect(origin) }
+    fun openHermesControls(origin: String) { openHermesDestination(origin, MainTab.BOTS) }
 
-    /** Where the classic shell should land once this host is connected: its host screen, where the Software section lives. */
-    private var landOnHostScreenFor: String? = null
-    fun openHermesSoftware(origin: String) {
-        landOnHostScreenFor = OriginPolicy.canonicalize(origin)
-        backendWorkspace.hide(); connect(origin)
+    /** Target tab when routing from multi-runtime setup/workspace into the full Hermes Deck. */
+    private var landOnTabFor: Pair<String, MainTab>? = null
+    fun openHermesSoftware(origin: String) = openHermesDestination(origin, MainTab.GATEWAY)
+
+    fun openHermesDestination(origin: String, tab: MainTab) {
+        val canonical = OriginPolicy.canonicalize(origin)
+        backendWorkspace.hide()
+        if (_state.value.origin?.let(OriginPolicy::canonicalize) == canonical && !_state.value.loading) {
+            landOnTabFor = null
+            selectTab(tab)
+            return
+        }
+        landOnTabFor = canonical to tab
+        connect(origin)
     }
 
     private var studioAudioJob: Job? = null
@@ -1337,11 +1346,15 @@ class CompanionViewModel(
                 host.loadSavedGateways()
                 updates.onConnected(origin)
                 StayConnectedService.refresh(runtime)
-                if (landOnHostScreenFor == origin) { landOnHostScreenFor = null; selectTab(MainTab.GATEWAY) }
+                val target = landOnTabFor
+                if (target != null && target.first == origin) {
+                    landOnTabFor = null
+                    selectTab(target.second)
+                }
                 openPendingWake(origin)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
-                landOnHostScreenFor = null
+                landOnTabFor = null
                 _state.update {
                     it.copy(
                         loading = false,

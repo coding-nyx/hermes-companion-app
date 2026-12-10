@@ -1,13 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Companion. A bold ink chat bubble (Material Symbols Rounded chat_bubble, FILL 1, Apache-2.0)
-     with two accent eyes: "a chat with your bot". Bubble and eyes share the symbol's 960-unit space
-     (eyes x 303-442 and 518-657, y -665 to -480, corner radius 23.3), so the themed cut-outs match exactly.
-     Glyph spans x 30-78, y 32-77 of the 108 canvas, inside the 33-unit safe radius. The accent #B04A0B is
-     3.3:1 on the ink bubble and matches the Hands ripple. -->
+<!-- Hermes Deck emblem: stacked hardware deck plate with two console bars and a burnt-orange signal key.
+     Spans x 30..78, y 31..79 inside the 108dp adaptive icon safe radius (33 units from center). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="0.06" android:scaleY="0.06" android:translateX="25.2" android:translateY="84.54">
-        <path android:fillColor="#161514" android:pathData="m240-240-92 92q-19 19-43.5 8.5T80-177v-623q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240Z" />
-        <path android:fillColor="#B04A0B" android:pathData="M326.3-665h92.4a23.3 23.3 0 0 1 23.3 23.3v138.4a23.3 23.3 0 0 1 -23.3 23.3h-92.4a23.3 23.3 0 0 1 -23.3 -23.3v-138.4a23.3 23.3 0 0 1 23.3 -23.3Z M541.3-665h92.4a23.3 23.3 0 0 1 23.3 23.3v138.4a23.3 23.3 0 0 1 -23.3 23.3h-92.4a23.3 23.3 0 0 1 -23.3 -23.3v-138.4a23.3 23.3 0 0 1 23.3 -23.3Z" />
-    </group>
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Main deck plate -->
+    <path
+        android:fillColor="#151413"
+        android:pathData="M38,31h32a8,8 0 0 1 8,8v22a8,8 0 0 1 -8,8h-32a8,8 0 0 1 -8,-8v-22a8,8 0 0 1 8,-8z" />
+    <!-- Grounded lower deck rail -->
+    <path
+        android:fillColor="#151413"
+        android:pathData="M37,73h34a3,3 0 0 1 3,3v0a3,3 0 0 1 -3,3h-34a3,3 0 0 1 -3,-3v0a3,3 0 0 1 3,-3z" />
+    <!-- Console slot bars -->
+    <path
+        android:fillColor="#F3EFE7"
+        android:pathData="M39.5,41h13a2.5,2.5 0 0 1 2.5,2.5v1a2.5,2.5 0 0 1 -2.5,2.5h-13a2.5,2.5 0 0 1 -2.5,-2.5v-1a2.5,2.5 0 0 1 2.5,-2.5z M39.5,53h19a2.5,2.5 0 0 1 2.5,2.5v1a2.5,2.5 0 0 1 -2.5,2.5h-19a2.5,2.5 0 0 1 -2.5,-2.5v-1a2.5,2.5 0 0 1 2.5,-2.5z" />
+    <!-- Burnt-orange active signal key -->
+    <path
+        android:fillColor="#C24E0A"
+        android:pathData="M64,41h4a3,3 0 0 1 3,3v4a3,3 0 0 1 -3,3h-4a3,3 0 0 1 -3,-3v-4a3,3 0 0 1 3,-3z" />
 </vector>

@@ -188,7 +188,7 @@ internal fun AudioRoutePanel(routes: RouteState, actions: AudioRouteActions, onD
             routeRows(routes).forEach { row -> RouteRowItem(row) { row.id?.let(::choose) } }
         }
         if (routes.needsBluetoothPermission) {
-            Text(if (actions.nearbyBlocked) "Nearby devices is turned off for Companion. Turn it on in Settings to use a Bluetooth headset."
+            Text(if (actions.nearbyBlocked) "Nearby devices is turned off for Hermes Deck. Turn it on in Settings to use a Bluetooth headset."
                 else "Allow nearby devices so Hermes can use a Bluetooth headset.",
                 style = CompanionType.Secondary, modifier = Modifier.padding(top = 4.dp))
             ActionButton(if (actions.nearbyBlocked) "Open settings" else "Allow nearby devices", actions.onAllowBluetooth,
@@ -205,7 +205,7 @@ internal fun AudioRoutePanel(routes: RouteState, actions: AudioRouteActions, onD
 @Composable
 internal fun AudioRouteSheet(routes: RouteState, actions: AudioRouteActions, onDismiss: () -> Unit) {
     CompanionSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text) {
+        containerColor = CompanionColor.SurfaceElevated, contentColor = CompanionColor.Text) {
         AudioRoutePanel(routes, actions, onDismiss, Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp))
     }
 }
@@ -218,11 +218,12 @@ internal fun AudioRouteSheet(routes: RouteState, actions: AudioRouteActions, onD
 @Composable
 internal fun AudioRouteOverlay(routes: RouteState, actions: AudioRouteActions, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     BackHandler(onBack = onDismiss)
+    val sheetRadius = LocalCompanionTokens.current.shapes.extraLarge
     Box(modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
-        Box(Modifier.fillMaxSize().background(CompanionColor.Void.copy(alpha = .6f))
+        Box(Modifier.fillMaxSize().background(LocalCompanionTokens.current.colors.scrim)
             .pointerInput(Unit) { detectTapGestures { onDismiss() } }.testTag("voice.route.scrim"))
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .background(CompanionColor.VoidElevated, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .background(CompanionColor.SurfaceElevated, RoundedCornerShape(topStart = sheetRadius, topEnd = sheetRadius))
             .pointerInput(Unit) { detectTapGestures { } }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
             .heightIn(max = 560.dp).verticalScroll(rememberScrollState())

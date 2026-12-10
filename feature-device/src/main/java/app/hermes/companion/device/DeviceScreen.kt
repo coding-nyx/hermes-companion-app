@@ -193,6 +193,24 @@ fun DeviceScreen(
                 Action("Pair again", "device.lane.repair", onRepair)
             }
         }
+        if (externalHandsArmed) {
+            val bannerShape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.large)
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(CompanionColor.SignalDim, bannerShape)
+                    .border(CompanionSpace.Hairline, CompanionColor.Signal, bannerShape)
+                    .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Md)
+                    .testTag("device.control.active"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
+            ) {
+                MaterialSymbol("pan_tool", color = CompanionColor.Signal)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("An agent can control this phone", style = CompanionType.RowTitle, color = CompanionColor.Signal)
+                    Text("Hands is active. Turn off control anytime.", style = CompanionType.Caption, color = CompanionColor.TextDim)
+                }
+            }
+        }
         GroupedSection("Phone control", padded = true) {
             Text("Hands", style = CompanionType.RowTitle, modifier = Modifier.testTag("device.hands.owner"))
             Text("Hands is a separate app that lets Hermes tap, type and read the screen on this phone, only while you allow it.",
@@ -203,7 +221,11 @@ fun DeviceScreen(
                     externalHands && handsUnknown -> "help"
                     externalHands && externalHandsReachable && !externalHandsPrivacy -> "check_circle"
                     else -> "help"
-                }, color = if (externalHandsArmed) CompanionColor.Warn else CompanionColor.Text)
+                }, color = when {
+                    externalHandsArmed -> CompanionColor.Signal
+                    externalHands && externalHandsReachable && !externalHandsPrivacy -> CompanionColor.Success
+                    else -> CompanionColor.Text
+                })
                 Text(when {
                 needsHandsApp -> "Hands isn't installed on this phone"
                 !externalHands -> "Connect Hands to let Hermes use this phone"
@@ -212,7 +234,7 @@ fun DeviceScreen(
                 handsUnknown -> "Control status unknown"
                 externalHandsArmed -> "Control is on in Hands"
                 else -> "Connected · control is off"
-            }, style = CompanionType.RowTitle, color = if (externalHandsArmed) CompanionColor.Warn else CompanionColor.Text,
+            }, style = CompanionType.RowTitle, color = if (externalHandsArmed) CompanionColor.Signal else CompanionColor.Text,
                 modifier = Modifier.weight(1f).testTag("device.hands.status").semantics {
                     stateDescription = when {
                         externalHands && handsUnknown -> "Control status unknown"
@@ -261,7 +283,7 @@ fun DeviceScreen(
                     PreferenceToggle("Forward from Hands", notifStreamEnabled,
                         { if (notifStreamEnabled) onToggleNotifStream() else confirmStream = true },
                         enabled = notifStreamEnabled || routeReady,
-                        summary = "Only the notifications you approved for Companion in Hands are sent.",
+                        summary = "Only the notifications you approved for Hermes Deck in Hands are sent.",
                         modifier = Modifier.testTag("device.stream"))
                     PreferenceRow("Send to", "${notifStreamOrigin ?: "Choose a Hermes host"}\n${notifStreamProfile ?: "Choose a profile"}",
                         value = "Change", onClick = { detail = "Notification destination" }, modifier = Modifier.testTag("device.stream.route"))
@@ -274,7 +296,7 @@ fun DeviceScreen(
                     PreferenceToggle("Forward transcripts from Hands", transcriptStreamEnabled,
                         { if (transcriptStreamEnabled) onToggleTranscriptStream() else confirmTranscriptStream = true },
                         enabled = transcriptStreamEnabled || transcriptRouteReady,
-                        summary = "Only completed transcripts you approved for Companion in Hands are forwarded.",
+                        summary = "Only completed transcripts you approved for Hermes Deck in Hands are forwarded.",
                         modifier = Modifier.testTag("device.transcripts"))
                     PreferenceRow("Send transcripts to", "${transcriptStreamOrigin ?: "Choose a Hermes host"}\n${transcriptStreamProfile ?: "Choose a profile"}",
                         value = "Change", onClick = { detail = "Transcript destination" }, modifier = Modifier.testTag("device.transcripts.route"))
@@ -293,11 +315,11 @@ fun DeviceScreen(
                         value = "Open in Hands", onClick = onOpenHandsRecorder, modifier = Modifier.testTag("device.transcripts.open"))
                     Text("Transcripts are recorded and read only in Hands. Forwarded copies wait passively in Hermes and never wake an agent.", style = CompanionType.Caption)
                 }
-                GroupedSection("Companion preferences") {
+                GroupedSection("Deck preferences") {
                     PreferenceToggle("Keep awake during voice", awakeOnVoice, onToggleAwakeOnVoice,
-                        summary = "Only during Companion voice conversations", modifier = Modifier.testTag("device.awake.voice"))
+                        summary = "Only during Hermes Deck voice conversations", modifier = Modifier.testTag("device.awake.voice"))
                     PreferenceToggle("Biometric app lock", biometricLock, onToggleBiometricLock,
-                        summary = "Unlock with your fingerprint or face before opening Companion", modifier = Modifier.testTag("device.biometric.lock"))
+                        summary = "Unlock with your fingerprint or face before opening Hermes Deck", modifier = Modifier.testTag("device.biometric.lock"))
                 }
             }
         }
@@ -350,14 +372,14 @@ fun DeviceScreen(
     if (confirmStream) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmStream = false },
         containerColor = CompanionColor.VoidElevated, titleContentColor = CompanionColor.Text, textContentColor = CompanionColor.TextDim,
         title = { Text("Forward notifications from Hands?") },
-        text = { Text("Host: ${notifStreamOrigin.orEmpty()}\nProfile: ${notifStreamProfile.orEmpty()}\nOnly notifications you approved for Companion in Hands are sent. This does not turn on phone control.") },
+        text = { Text("Host: ${notifStreamOrigin.orEmpty()}\nProfile: ${notifStreamProfile.orEmpty()}\nOnly notifications you approved for Hermes Deck in Hands are sent. This does not turn on phone control.") },
         confirmButton = { ActionButton("Start forwarding", { confirmStream = false; onToggleNotifStream() },
             Modifier.testTag("device.stream.confirm"), ActionKind.PRIMARY, enabled = routeReady) },
         dismissButton = { ActionButton("Cancel", { confirmStream = false }, kind = ActionKind.TERTIARY) })
     if (confirmTranscriptStream) androidx.compose.material3.AlertDialog(onDismissRequest = { confirmTranscriptStream = false },
         containerColor = CompanionColor.VoidElevated, titleContentColor = CompanionColor.Text, textContentColor = CompanionColor.TextDim,
         title = { Text("Forward transcripts from Hands?") },
-        text = { Text("Host: ${transcriptStreamOrigin.orEmpty()}\nProfile: ${transcriptStreamProfile.orEmpty()}\nOnly transcripts you approved for Companion in Hands are forwarded. Transcript viewing stays in Hands.") },
+        text = { Text("Host: ${transcriptStreamOrigin.orEmpty()}\nProfile: ${transcriptStreamProfile.orEmpty()}\nOnly transcripts you approved for Hermes Deck in Hands are forwarded. Transcript viewing stays in Hands.") },
         confirmButton = { ActionButton("Start forwarding", { confirmTranscriptStream = false; onToggleTranscriptStream() },
             Modifier.testTag("device.transcripts.confirm"), ActionKind.PRIMARY, enabled = transcriptRouteReady) },
         dismissButton = { ActionButton("Cancel", { confirmTranscriptStream = false }, kind = ActionKind.TERTIARY) })

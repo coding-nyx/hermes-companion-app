@@ -134,7 +134,7 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
     // so the controls drop to their own row under it.
     val stacked = notice != null && LocalDensity.current.fontScale >= 1.5f
     val frame = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 0.dp else 6.dp)
-        .clip(shape).background(CompanionColor.VoidElevated).border(1.dp, CompanionColor.Line, shape)
+        .clip(shape).background(CompanionColor.SurfaceElevated).border(CompanionSpace.Hairline, CompanionColor.Signal.copy(alpha = 0.4f), shape)
         .padding(start = 12.dp, end = 4.dp).testTag("voice.stage")
     val openArea: @Composable (Modifier) -> Unit = { width ->
         Row(width.heightIn(min = if (compact) 48.dp else 64.dp)
@@ -302,7 +302,7 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
     ) {
         val muted = state.voiceMicrophoneMuted
         val stage = voiceOrbStage(state)
-        val bot = state.activeProfile?.displayName?.ifBlank { null } ?: state.activeProfileId ?: "Companion"
+        val bot = state.activeProfile?.displayName?.ifBlank { null } ?: state.activeProfileId ?: "Hermes Deck"
         val chat = state.voiceSessionTitle.ifBlank { state.openSession?.title.orEmpty() }
         Column(Modifier.fillMaxSize().safeDrawingPadding().testTag("voice.controls")) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -407,7 +407,7 @@ internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onSta
     val needsModel = state.needsSpeechModel
     val unsupported = state.speechUnsupported
     CompanionSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.VoidElevated, contentColor = CompanionColor.Text) {
+        containerColor = CompanionColor.SurfaceElevated, contentColor = CompanionColor.Text) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).testTag("voice.start"),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             SheetHeading("Talk to Hermes", onDismiss)

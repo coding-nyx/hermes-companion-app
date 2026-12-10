@@ -32,12 +32,17 @@ fun CompanionSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(),
-    shape: Shape = BottomSheetDefaults.ExpandedShape,
-    containerColor: Color = BottomSheetDefaults.ContainerColor,
-    contentColor: Color = contentColorFor(containerColor),
-    tonalElevation: Dp = BottomSheetDefaults.Elevation,
-    scrimColor: Color = BottomSheetDefaults.ScrimColor,
-    dragHandle: (@Composable () -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(
+        topStart = LocalCompanionTokens.current.shapes.extraLarge,
+        topEnd = LocalCompanionTokens.current.shapes.extraLarge,
+    ),
+    containerColor: Color = CompanionColor.SurfaceElevated,
+    contentColor: Color = CompanionColor.Text,
+    tonalElevation: Dp = LocalCompanionTokens.current.elevatedShadow,
+    scrimColor: Color = LocalCompanionTokens.current.colors.scrim,
+    dragHandle: (@Composable () -> Unit)? = {
+        BottomSheetDefaults.DragHandle(color = CompanionColor.LineStrong.copy(alpha = 0.45f))
+    },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(

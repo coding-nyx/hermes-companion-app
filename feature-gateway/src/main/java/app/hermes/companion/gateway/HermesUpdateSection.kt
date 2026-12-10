@@ -91,7 +91,7 @@ fun HermesSoftwareSection(
     GroupedSection("Software", modifier.testTag("update.section"), padded = true) {
         when (ui) {
             is HermesUpdateUi.Unknown -> Column(Modifier.testTag("update.state.unknown"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Companion hasn't checked this host for updates yet.", style = CompanionType.Body)
+                Text("Hermes Deck hasn't checked this host for updates yet.", style = CompanionType.Body)
                 ActionButton("Check now", check, modifier = Modifier.testTag("update.check"))
             }
             is HermesUpdateUi.Checking -> FetchRow("Checking for updates…", padded = false, modifier = Modifier.testTag("update.state.checking"))
@@ -157,12 +157,12 @@ fun HermesSoftwareSection(
                 }
                 val probe = ui.probe
                 when {
-                    ui.probing -> Text("Checking that Companion works with this version…", style = CompanionType.Secondary, modifier = Modifier.testTag("update.probing"))
-                    probe != null && probe.works -> Text("Companion works with this version.", style = CompanionType.Secondary, modifier = Modifier.testTag("update.probe.ok"))
+                    ui.probing -> Text("Checking that Hermes Deck works with this version…", style = CompanionType.Secondary, modifier = Modifier.testTag("update.probing"))
+                    probe != null && probe.works -> Text("Hermes Deck works with this version.", style = CompanionType.Secondary, modifier = Modifier.testTag("update.probe.ok"))
                     probe != null -> Column(Modifier.testTag("update.probe.failed"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Some things didn't answer after the update:", style = CompanionType.Secondary)
                         probe.failed.forEach { Text(listOf(it.label, it.detail).filter(String::isNotBlank).joinToString(": "), style = CompanionType.Caption) }
-                        Text("If something looks wrong, update the Companion app or its Hermes add-on.", style = CompanionType.Caption)
+                        Text("If something looks wrong, update Hermes Deck or its Hermes add-on.", style = CompanionType.Caption)
                     }
                 }
                 // Done waits for the compatibility check: leaving now would start a new check over the one still running.
@@ -209,7 +209,7 @@ fun HermesSoftwareSection(
                 Text(
                     if (second) "$busyReason. ${if (back.isNotBlank()) "Moving back" else "Updating"} now will interrupt it."
                     else (if (back.isNotBlank()) "Hermes will move back to $back. " else "") +
-                        "Hermes restarts, so chats and calls on this host pause while it does. Companion checks on it while the app is open.",
+                        "Hermes restarts, so chats and calls on this host pause while it does. Hermes Deck checks on it while the app is open.",
                 )
             },
             confirmButton = {

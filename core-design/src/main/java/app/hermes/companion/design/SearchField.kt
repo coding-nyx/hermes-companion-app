@@ -40,7 +40,7 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); focus.clearFocus() }),
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).onFocusChanged { focused = it.isFocused }.clip(shape)
-            .background(CompanionColor.VoidSurface).border(if (focused) 2.dp else 1.dp, if (focused) LocalCompanionTokens.current.colors.focus else CompanionColor.LineStrong, shape).semantics { contentDescription = placeholder },
+            .background(CompanionColor.VoidElevated).border(if (focused) 2.dp else CompanionSpace.Hairline, if (focused) LocalCompanionTokens.current.colors.focus else CompanionColor.CardBorder, shape).semantics { contentDescription = placeholder },
         decorationBox = { input ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 10.dp, end = if (value.isEmpty()) 10.dp else 0.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {

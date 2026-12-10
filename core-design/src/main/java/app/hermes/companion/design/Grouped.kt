@@ -41,12 +41,9 @@ val LocalGroupRowInset = androidx.compose.runtime.compositionLocalOf { 16.dp }
 @Composable
 fun GroupSurface(modifier: Modifier = Modifier, padded: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val tokens = LocalCompanionTokens.current
-    val shape = tokens.shapes.shape(tokens.shapes.medium)
-    val plated = tokens.brandSignature == BrandSignature.SIGNAL
-    val chrome = if (plated)
-        Modifier.clip(shape).background(CompanionColor.VoidElevated).border(1.dp, CompanionColor.CardBorder, shape)
-        else Modifier
-    androidx.compose.runtime.CompositionLocalProvider(LocalGroupRowInset provides if (plated) 16.dp else 0.dp) {
+    val shape = tokens.shapes.shape(tokens.shapes.large)
+    val chrome = Modifier.clip(shape).background(CompanionColor.VoidElevated).border(1.dp, CompanionColor.CardBorder, shape)
+    androidx.compose.runtime.CompositionLocalProvider(LocalGroupRowInset provides CompanionSpace.Lg) {
         Column(modifier.fillMaxWidth().then(chrome)
             .then(if (padded) Modifier.padding(vertical = 12.dp) else Modifier),
             verticalArrangement = if (padded) Arrangement.spacedBy(12.dp) else Arrangement.Top,

@@ -60,14 +60,16 @@ fun SegmentedControl(
     /** Stable per-option test tags; defaults to `segmented.<index>`. */
     optionTags: List<String>? = null,
 ) {
-    val palette = LocalCompanionTokens.current.colors
-    val track = RoundedCornerShape(12.dp)
-    val segment = RoundedCornerShape(9.dp)
+    val tokens = LocalCompanionTokens.current
+    val palette = tokens.colors
+    val track = tokens.shapes.shape(tokens.shapes.medium)
+    val segment = tokens.shapes.shape(tokens.shapes.small)
     val large = LocalDensity.current.fontScale >= 1.3f
     val stacked = large && stackAtLargeText
     // Tabs announce their place ("tab 2 of 4"): the track is a one-row collection of its options.
     val tabs = role == Role.Tab
-    val base = modifier.fillMaxWidth().clip(track).background(palette.surfaceMuted).padding(4.dp)
+    val base = modifier.fillMaxWidth().clip(track).background(palette.surfaceMuted)
+        .border(CompanionSpace.Hairline, palette.border, track).padding(4.dp)
         .selectableGroup()
         .then(if (tabs) Modifier.semantics {
             collectionInfo = if (stacked) CollectionInfo(options.size, 1) else CollectionInfo(1, options.size)

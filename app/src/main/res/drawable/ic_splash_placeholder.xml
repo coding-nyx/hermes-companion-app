@@ -1,42 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Companion robot placeholder, matching RobotMark. Not the commissioned brand mark. -->
+<!-- Hermes Deck splash icon, matching DeckMark and adapting between light and dark palettes. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- antenna -->
+    <!-- Main deck plate -->
     <path
-        android:pathData="M54,26L54,34"
-        android:strokeWidth="3"
-        android:strokeColor="@color/studio_ink"
-        android:strokeLineCap="round" />
+        android:fillColor="@color/studio_ink"
+        android:pathData="M38,31h32a8,8 0 0 1 8,8v22a8,8 0 0 1 -8,8h-32a8,8 0 0 1 -8,-8v-22a8,8 0 0 1 8,-8z" />
+    <!-- Grounded lower deck rail -->
     <path
-        android:pathData="M54,22.5a3.5,3.5 0 1,0 0.01,0z"
-        android:fillColor="@color/studio_ink" />
-    <!-- head -->
+        android:fillColor="@color/studio_ink"
+        android:pathData="M37,73h34a3,3 0 0 1 3,3v0a3,3 0 0 1 -3,3h-34a3,3 0 0 1 -3,-3v0a3,3 0 0 1 3,-3z" />
+    <!-- Console slot bars -->
     <path
-        android:pathData="M40,34h28a6,6 0 0,1 6,6v28a6,6 0 0,1 -6,6h-28a6,6 0 0,1 -6,-6v-28a6,6 0 0,1 6,-6z"
         android:fillColor="@color/studio_background"
-        android:strokeWidth="3"
-        android:strokeColor="@color/studio_ink" />
-    <!-- ears -->
+        android:pathData="M39.5,41h13a2.5,2.5 0 0 1 2.5,2.5v1a2.5,2.5 0 0 1 -2.5,2.5h-13a2.5,2.5 0 0 1 -2.5,-2.5v-1a2.5,2.5 0 0 1 2.5,-2.5z M39.5,53h19a2.5,2.5 0 0 1 2.5,2.5v1a2.5,2.5 0 0 1 -2.5,2.5h-19a2.5,2.5 0 0 1 -2.5,-2.5v-1a2.5,2.5 0 0 1 2.5,-2.5z" />
+    <!-- Burnt-orange active signal key -->
     <path
-        android:pathData="M28,48h6v12h-6z M74,48h6v12h-6z"
-        android:fillColor="#00000000"
-        android:strokeWidth="3"
-        android:strokeColor="@color/studio_ink" />
-    <!-- eyes -->
-    <path
-        android:pathData="M44,46h7v8h-7z"
-        android:fillColor="@color/studio_ink" />
-    <path
-        android:pathData="M57,46h7v8h-7z"
-        android:fillColor="@color/studio_ink" />
-    <!-- mouth -->
-    <path
-        android:pathData="M45,63h18 M50,63v4 M58,63v4"
-        android:strokeWidth="3"
-        android:strokeColor="@color/studio_ink"
-        android:strokeLineCap="round" />
+        android:fillColor="@color/deck_signal"
+        android:pathData="M64,41h4a3,3 0 0 1 3,3v4a3,3 0 0 1 -3,3h-4a3,3 0 0 1 -3,-3v-4a3,3 0 0 1 3,-3z" />
 </vector>

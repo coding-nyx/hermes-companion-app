@@ -18,12 +18,12 @@ internal val GeistMono = FontFamily(Font(R.font.geist_mono, weight = FontWeight.
 
 @Immutable
 data class CompanionTypographyTokens(
-    val display: TextStyle = role(30, 36, FontWeight.SemiBold).copy(letterSpacing = (-.9).sp),
-    val title: TextStyle = role(22, 28, FontWeight.SemiBold),
+    val display: TextStyle = role(28, 34, FontWeight.SemiBold).copy(letterSpacing = (-.7).sp),
+    val title: TextStyle = role(21, 26, FontWeight.SemiBold).copy(letterSpacing = (-.3).sp),
     val titleSmall: TextStyle = role(17, 22, FontWeight.SemiBold),
     val body: TextStyle = role(15, 22),
     val bodyEmphasis: TextStyle = role(15, 20, FontWeight.SemiBold),
-    val label: TextStyle = role(14, 20, FontWeight.Medium),
+    val label: TextStyle = role(13, 18, FontWeight.Medium),
     val caption: TextStyle = role(12, 16),
     val mono: TextStyle = role(13, 18).copy(fontFamily = GeistMono, fontFeatureSettings = "tnum"),
     val navigationLabel: TextStyle = role(12, 16, FontWeight.Medium),
@@ -37,7 +37,7 @@ data class CompanionTypographyTokens(
     val transcript: TextStyle = role(16, 24),
     /** Pairing codes: mono, spaced digits that read aloud cleanly. */
     val codeDisplay: TextStyle = role(30, 36, FontWeight.Medium).copy(fontFamily = GeistMono, letterSpacing = 4.sp),
-    val bootWordmark: TextStyle = role(28, 34, FontWeight.SemiBold),
+    val bootWordmark: TextStyle = role(26, 32, FontWeight.SemiBold).copy(letterSpacing = (-.4).sp),
 )
 
 private fun role(size: Int, lineHeight: Int, weight: FontWeight = FontWeight.Normal) = TextStyle(

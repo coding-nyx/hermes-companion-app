@@ -31,16 +31,18 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
             Row(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onExit)
                 .semantics { contentDescription = "Back to connections" },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
-                RobotMark(size = 26.dp, awake = false)
-                Text("Companion", style = CompanionType.TitleSmall)
+                DeckMark(size = 28.dp, awake = true)
+                Text("Hermes Deck", style = CompanionType.TitleSmall)
             }
             if (!compactHeader) {
-                Spacer(Modifier.height(if (largeText) 12.dp else 24.dp))
+                Spacer(Modifier.height(if (largeText) 12.dp else 20.dp))
                 Text(setupHeadline(state.runtime), style = CompanionType.Display, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(8.dp))
-                Text("Chat with your agents from this phone.", style = CompanionType.Body, color = CompanionColor.TextDim)
-                Spacer(Modifier.height(if (largeText) 12.dp else 20.dp))
+                Text("Chat, talk, and control agents from one deck.", style = CompanionType.Body, color = CompanionColor.TextDim)
+                Spacer(Modifier.height(if (largeText) 12.dp else 16.dp))
                 RuntimePicker(state.runtime, !state.connecting, coordinator::select)
+                Spacer(Modifier.height(8.dp))
+                RuntimeCapabilityStrip(state.runtime)
             }
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
@@ -49,8 +51,9 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
             // Compact screens scroll the title with the form; the picker follows it in the same order as the full header.
             if (compactHeader) {
                 Text(setupHeadline(state.runtime), style = CompanionType.Display, modifier = Modifier.semantics { heading() })
-                Text("Chat with your agents from this phone.", style = CompanionType.Body, color = CompanionColor.TextDim)
+                Text("Chat, talk, and control agents from one deck.", style = CompanionType.Body, color = CompanionColor.TextDim)
                 RuntimePicker(state.runtime, !state.connecting, coordinator::select)
+                RuntimeCapabilityStrip(state.runtime)
             }
             if (state.runtime != AgentRuntime.CODYNC) SetupField("Name (optional)", state.name,
                 coordinator::name, "backend.name")
@@ -78,10 +81,10 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
                     if (signIn) SetupField("Gateway password", state.password, coordinator::password, "backend.password", password = true)
                     else SetupField("Gateway token", state.token, coordinator::token, "backend.token", password = true)
                     ActionButton(if (signIn) "Use a gateway token" else "Use a gateway password", { signIn = !signIn }, kind = ActionKind.TERTIARY)
-                    Text("If OpenClaw asks, approve Companion there. This phone is remembered securely for next time.", style = CompanionType.Meta,
+                    Text("If OpenClaw asks, approve Hermes Deck there. This phone is remembered securely for next time.", style = CompanionType.Meta,
                         modifier = Modifier.testTag("backend.setup.helper"))
                 }
-                AgentRuntime.CODYNC -> Text("Show a new pairing link on your computer and paste it here. Companion checks it's your computer and connects securely.", style = CompanionType.Meta,
+                AgentRuntime.CODYNC -> Text("Show a new pairing link on your computer and paste it here. Hermes Deck checks it's your computer and connects securely.", style = CompanionType.Meta,
                     modifier = Modifier.testTag("backend.setup.helper"))
             }
             state.error?.let { StatusStrip(it, modifier = Modifier.testTag("backend.error")) }
@@ -90,15 +93,34 @@ fun ConnectionSetup(state: BackendWorkspaceState, coordinator: BackendCoordinato
                 SavedConnectionRows(state, coordinator)
             }
         }
-        Column(Modifier.fillMaxWidth().background(CompanionColor.Void).testTag("backend.setup.actions")) {
+        Column(Modifier.fillMaxWidth().background(CompanionColor.VoidElevated).testTag("backend.setup.actions")) {
             Hairline()
             Column(Modifier.padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Stays filled while connecting: a busy spinner, never a hollow box.
                 ActionButton("Connect", coordinator::connect, kind = ActionKind.PRIMARY, busy = state.connecting,
                     busyLabel = "Connecting…", modifier = Modifier.fillMaxWidth().testTag("backend.connect"))
-                ActionButton("Try the sample workspace", coordinator::sample, kind = ActionKind.TERTIARY, enabled = !state.connecting,
+                ActionButton("Explore sample deck", coordinator::sample, kind = ActionKind.SECONDARY, enabled = !state.connecting,
                     modifier = Modifier.fillMaxWidth().testTag("backend.sample"))
             }
+        }
+    }
+}
+
+@Composable
+private fun RuntimeCapabilityStrip(runtime: AgentRuntime) {
+    val summary = when (runtime) {
+        AgentRuntime.HERMES -> "Chat · Voice · Rooms · Device control"
+        AgentRuntime.OPENCLAW -> "Chat · Approvals · Multi-agent"
+        AgentRuntime.CODYNC -> "Chat · Paired computer link"
+    }
+    GroupSurface(padded = false) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Md, vertical = CompanionSpace.Sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
+        ) {
+            RuntimeMark(runtime, Modifier.size(18.dp))
+            Text(summary, style = CompanionType.Caption, color = CompanionColor.TextDim)
         }
     }
 }
@@ -137,13 +159,13 @@ fun SavedConnectionRows(state: BackendWorkspaceState,coordinator: BackendCoordin
         }
     }
     forget?.let { connection -> AlertDialog(onDismissRequest={forget=null},containerColor=CompanionColor.VoidElevated,
-        title={Text("Forget ${connection.name}?")},text={Text("Remove this connection’s saved credentials, cached messages and drafts from this app.")},
+        title={Text("Forget ${connection.name}?")},text={Text("Remove this connection’s saved credentials, cached messages and drafts from Hermes Deck.")},
         confirmButton={TextButton(onClick={onChangeConnection { coordinator.forget(connection) };forget=null}) {Text("Forget",color=CompanionColor.Danger)}},
         dismissButton={TextButton(onClick={forget=null}) {Text("Cancel")}}) }
 }
 
 private fun setupHeadline(runtime: AgentRuntime): String = when (runtime) {
-    AgentRuntime.HERMES -> "Connect to your Hermes"
+    AgentRuntime.HERMES -> "Connect to Hermes"
     AgentRuntime.OPENCLAW -> "Connect to OpenClaw"
     AgentRuntime.CODYNC -> "Connect to Codync"
 }

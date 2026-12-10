@@ -49,7 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.hermes.companion.design.RobotMark
+import app.hermes.companion.design.DeckMark
 import app.hermes.companion.design.ActionButton
 import app.hermes.companion.design.ActionKind
 import app.hermes.companion.design.CompanionColor
@@ -110,10 +110,10 @@ fun ConnectScreen(
         if (loading) {
             Column(Modifier.fillMaxSize().testTag("connect.loading"),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                RobotMark(size = 48.dp, awake = true)
+                DeckMark(size = 48.dp)
                 Spacer(Modifier.height(CompanionSpace.Lg))
-                Text("Companion", style = CompanionType.Title)
-                FetchPane(label = "Connecting to your Hermes…", hint = origin.substringAfter("://").ifBlank { origin }, scanning = true)
+                Text("Hermes Deck", style = CompanionType.Title)
+                FetchPane(label = "Connecting to your deck…", hint = origin.substringAfter("://").ifBlank { origin }, scanning = true)
             }
         } else {
             Column(Modifier.fillMaxWidth().background(CompanionColor.Void)
@@ -121,14 +121,14 @@ fun ConnectScreen(
                 .testTag("connect.header")) {
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
-                    RobotMark(size = 26.dp, awake = false)
-                    Text("Companion", style = CompanionType.TitleSmall)
+                    DeckMark(size = 26.dp)
+                    Text("Hermes Deck", style = CompanionType.TitleSmall)
                 }
                 if (!compactHeader) {
                     Spacer(Modifier.height(if (largeText) 12.dp else 24.dp))
-                    Text("Connect to your Hermes", style = CompanionType.Display, modifier = Modifier.semantics { heading() })
+                    Text("Connect to Hermes", style = CompanionType.Display, modifier = Modifier.semantics { heading() })
                     Spacer(Modifier.height(8.dp))
-                    Text("Chat with your agents from this phone.", style = CompanionType.Body, color = CompanionColor.TextDim)
+                    Text("Chat, talk, and control agents from one deck.", style = CompanionType.Body, color = CompanionColor.TextDim)
                     Spacer(Modifier.height(if (largeText) 12.dp else 20.dp))
                     HostRuntimePicker(onBackendConnections)
                 }
@@ -138,8 +138,8 @@ fun ConnectScreen(
                 .testTag("connect.form"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 // Compact screens scroll the title with the form; the picker follows it in the same order as the full header.
                 if (compactHeader) {
-                    Text("Connect to your Hermes", style = CompanionType.Display, modifier = Modifier.semantics { heading() })
-                    Text("Chat with your agents from this phone.", style = CompanionType.Body, color = CompanionColor.TextDim)
+                    Text("Connect to Hermes", style = CompanionType.Display, modifier = Modifier.semantics { heading() })
+                    Text("Chat, talk, and control agents from one deck.", style = CompanionType.Body, color = CompanionColor.TextDim)
                     HostRuntimePicker(onBackendConnections)
                 }
                 if (gateways.isNotEmpty()) GatewayRail(origin, gateways, onSelectGateway, onForgetGateway)
@@ -186,7 +186,7 @@ fun ConnectScreen(
                     ActionButton("Connect", onConnect,
                         kind = ActionKind.PRIMARY,
                         modifier = Modifier.fillMaxWidth().testTag("connect.go"))
-                    ActionButton("Try the sample workspace", onExploreSample, kind = ActionKind.TERTIARY,
+                    ActionButton("Explore sample deck", onExploreSample, kind = ActionKind.SECONDARY,
                         modifier = Modifier.fillMaxWidth().testTag("connect.sample"))
                 }
             }

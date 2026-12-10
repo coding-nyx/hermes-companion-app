@@ -82,7 +82,7 @@ fun companionTokens(dark: Boolean, interfaceStyle: InterfaceStyle = InterfaceSty
     val c = if (dark) defaultDark else defaultLight
     return when (interfaceStyle) {
         InterfaceStyle.DEFAULT -> CompanionTokens(dark, c,
-            CompanionShapeTokens(CornerFamily.ROUNDED, 6.dp, 8.dp, 10.dp, 14.dp, 14.dp, 999.dp),
+            CompanionShapeTokens(CornerFamily.ROUNDED, 4.dp, 6.dp, 8.dp, 10.dp, 14.dp, 999.dp),
             0.dp, LoadingIndicator.STANDARD, BrandSignature.NONE, false)
         InterfaceStyle.CLASSIC -> CompanionTokens(dark, if (dark) classicDark else classicLight,
             CompanionShapeTokens(CornerFamily.CUT, 4.dp, 6.dp, 10.dp, 14.dp, 18.dp, 18.dp),
@@ -102,23 +102,23 @@ private val identityDark = listOf(
     tint(0x213B37, 0x99C6C0), tint(0x412825, 0xDDAAA4), tint(0x302B48, 0xB5ADDC), tint(0x33302D, 0xC9C3BC),
 )
 private val defaultLight = CompanionPalette(
-    color(0xFAFAF9), color(0xFFFFFF), color(0xFFFFFF), color(0xF2F2F0),
-    color(0x161514), color(0x57534E), color(0x6F6A65),
-    color(0xB04A0B), color(0xFBEEE4), color(0xFFFFFF),
-    color(0x161514), color(0xF2F2F0), color(0x8F5B00), color(0xFFF3D6),
-    color(0xB42318), color(0xFDECEA), color(0xE5E3E0), color(0x6F6A65),
-    color(0x161514), color(0x161514).copy(alpha = .48f), color(0x161514).copy(alpha = .12f),
-    color(0xB04A0B), color(0xFBEEE4), onInk = color(0xFFFFFF), onDanger = color(0xFFFFFF),
+    color(0xF6F5F2), color(0xFFFFFF), color(0xFCFBF9), color(0xECEAE5),
+    color(0x151413), color(0x57524C), color(0x726C65),
+    color(0xC24E0A), color(0xFCECE0), color(0xFFFFFF),
+    color(0x1D6F42), color(0xE5F2EB), color(0x9A6000), color(0xFFF3D6),
+    color(0xB42318), color(0xFDECEA), color(0xDFDCD5), color(0x746E67),
+    color(0x151413), color(0x151413).copy(alpha = .48f), color(0x151413).copy(alpha = .12f),
+    color(0xC24E0A), color(0xFCECE0), onInk = color(0xFFFFFF), onDanger = color(0xFFFFFF),
     identity = identityLight,
 )
 private val defaultDark = CompanionPalette(
-    color(0x111110), color(0x1A1918), color(0x1A1918), color(0x232220),
-    color(0xEDEDEB), color(0xABA6A1), color(0x8F8984),
-    color(0xF59A52), color(0x3A2516), color(0x111110),
-    color(0xEDEDEB), color(0x232220), color(0xE5B454), color(0x3A2A0A),
-    color(0xF97066), color(0x3A1716), color(0x2E2C2A), color(0x8F8984),
-    color(0xEDEDEB), Color.Black.copy(alpha = .60f), color(0xEDEDEB).copy(alpha = .16f),
-    color(0xF59A52), color(0x3A2516), onInk = color(0x111110), onDanger = color(0x1F0A07),
+    color(0x0E0E0D), color(0x171615), color(0x201F1D), color(0x262422),
+    color(0xF0EFEA), color(0xAEA8A0), color(0x8B857E),
+    color(0xF59A52), color(0x3B2414), color(0x0E0E0D),
+    color(0x5CC88A), color(0x163324), color(0xE8B858), color(0x3A2A0A),
+    color(0xF97066), color(0x3A1716), color(0x2F2D2A), color(0x8E8780),
+    color(0xF0EFEA), Color.Black.copy(alpha = .60f), color(0xF0EFEA).copy(alpha = .16f),
+    color(0xF59A52), color(0x3B2414), onInk = color(0x0E0E0D), onDanger = color(0x1F0A07),
     identity = identityDark,
 )
 private val classicLight = defaultLight.copy(
@@ -191,11 +191,11 @@ object CompanionSpace {
     val Touch = 48.dp
     val Page = 20.dp
     fun pageInset(width: Dp): Dp = if (width >= 600.dp) 24.dp else Page
-    val RadiusChrome = 8.dp
-    val RadiusChip = 6.dp
-    val RadiusSmall = 8.dp
-    val RadiusCard = 10.dp
-    val RadiusBubble = 10.dp
+    val RadiusChrome = 6.dp
+    val RadiusChip = 4.dp
+    val RadiusSmall = 6.dp
+    val RadiusCard = 8.dp
+    val RadiusBubble = 8.dp
     val RadiusPill = 24.dp
 }
 

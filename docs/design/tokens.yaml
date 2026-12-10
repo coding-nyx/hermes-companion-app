@@ -1,41 +1,41 @@
-# Hermes Companion Studio r3 (release revamp). Mirrors core-design Tokens.kt, Type.kt and Controls.kt ActionKind.
-# Companion and Hands share these tokens; Hands has no theme of its own.
+# Hermes Deck design tokens. Mirrors core-design Tokens.kt, Type.kt and Controls.kt ActionKind.
+# Hermes Deck and Hands share these tokens; Hands has no theme of its own.
 # Classic dark decorative border retains the accepted 1.70:1 contrast debt.
 # Interactive outlines use border-strong or focus in both sets.
 meta:
-  name: hermes-companion
+  name: hermes-deck
   default-style: default
   default-mode: system
 
 sets:
   default:
     light:
-      background: '#FAFAF9'
+      background: '#F6F5F2'
       surface: '#FFFFFF'
-      surface-elevated: '#FFFFFF'
-      surface-muted: '#F2F2F0'
-      text-primary: '#161514'
-      text-secondary: '#57534E'
-      text-tertiary: '#6F6A65'
-      accent: '#B04A0B'
-      accent-container: '#FBEEE4'
+      surface-elevated: '#FCFBF9'
+      surface-muted: '#ECEAE5'
+      text-primary: '#151413'
+      text-secondary: '#57524C'
+      text-tertiary: '#726C65'
+      accent: '#C24E0A'
+      accent-container: '#FCECE0'
       on-accent: '#FFFFFF'
-      success: '#161514'
-      success-container: '#F2F2F0'
-      warning: '#8F5B00'
+      success: '#1D6F42'
+      success-container: '#E5F2EB'
+      warning: '#9A6000'
       warning-container: '#FFF3D6'
       danger: '#B42318'
       danger-container: '#FDECEA'
-      border: '#E5E3E0'
-      border-strong: '#6F6A65'
-      focus: '#161514'
-      scrim: {color: '#161514', alpha: 0.48}
-      ripple: {color: '#161514', alpha: 0.12}
-      signature-accent: '#B04A0B'
-      signature-container: '#FBEEE4'
-      ink: '#161514'
+      border: '#DFDCD5'
+      border-strong: '#746E67'
+      focus: '#151413'
+      scrim: {color: '#151413', alpha: 0.48}
+      ripple: {color: '#151413', alpha: 0.12}
+      signature-accent: '#C24E0A'
+      signature-container: '#FCECE0'
+      ink: '#151413'
       on-ink: '#FFFFFF'
-      action: '#161514'
+      action: '#151413'
       on-action: '#FFFFFF'
       on-danger: '#FFFFFF'
       elevated-shadow-dp: 0
@@ -49,33 +49,33 @@ sets:
         - {name: iris, container: '#E6E3F0', content: '#4F4878'}
         - {name: stone, container: '#E9E6E1', content: '#57534E'}
     dark:
-      background: '#111110'
-      surface: '#1A1918'
-      surface-elevated: '#1A1918'
-      surface-muted: '#232220'
-      text-primary: '#EDEDEB'
-      text-secondary: '#ABA6A1'
-      text-tertiary: '#8F8984'
+      background: '#0E0E0D'
+      surface: '#171615'
+      surface-elevated: '#201F1D'
+      surface-muted: '#262422'
+      text-primary: '#F0EFEA'
+      text-secondary: '#AEA8A0'
+      text-tertiary: '#8B857E'
       accent: '#F59A52'
-      accent-container: '#3A2516'
-      on-accent: '#111110'
-      success: '#EDEDEB'
-      success-container: '#232220'
-      warning: '#E5B454'
+      accent-container: '#3B2414'
+      on-accent: '#0E0E0D'
+      success: '#5CC88A'
+      success-container: '#163324'
+      warning: '#E8B858'
       warning-container: '#3A2A0A'
       danger: '#F97066'
       danger-container: '#3A1716'
-      border: '#2E2C2A'
-      border-strong: '#8F8984'
-      focus: '#EDEDEB'
+      border: '#2F2D2A'
+      border-strong: '#8E8780'
+      focus: '#F0EFEA'
       scrim: {color: '#000000', alpha: 0.60}
-      ripple: {color: '#EDEDEB', alpha: 0.16}
+      ripple: {color: '#F0EFEA', alpha: 0.16}
       signature-accent: '#F59A52'
-      signature-container: '#3A2516'
-      ink: '#EDEDEB'
-      on-ink: '#111110'
-      action: '#EDEDEB'
-      on-action: '#111110'
+      signature-container: '#3B2414'
+      ink: '#F0EFEA'
+      on-ink: '#0E0E0D'
+      action: '#F0EFEA'
+      on-action: '#0E0E0D'
       on-danger: '#1F0A07'
       elevated-shadow-dp: 0
       identity:
@@ -87,7 +87,7 @@ sets:
         - {name: rosewood, container: '#412825', content: '#DDAAA4'}
         - {name: iris, container: '#302B48', content: '#B5ADDC'}
         - {name: stone, container: '#33302D', content: '#C9C3BC'}
-    shapes: {family: rounded, extra-small-dp: 6, small-dp: 8, medium-dp: 10, large-dp: 14, extra-large-dp: 14, pill-dp: 999}
+    shapes: {family: rounded, extra-small-dp: 4, small-dp: 6, medium-dp: 8, large-dp: 10, extra-large-dp: 14, pill-dp: 999}
     loading-indicator: standard
     brand-signature: none
     decorative-motion: false
@@ -161,19 +161,19 @@ sets:
 typography:
   family: Geist
   font: res/font/geist.ttf
-  display: {size-sp: 30, line-sp: 36, weight: 600, tracking-sp: -0.9}
+  display: {size-sp: 28, line-sp: 34, weight: 600, tracking-sp: -0.7}
   voice-caption: {size-sp: 22, line-sp: 30, weight: 500}
   transcript: {size-sp: 16, line-sp: 24, weight: 400}
   code-display: {family: Geist Mono, size-sp: 30, line-sp: 36, weight: 500, tracking-sp: 4, features: [tnum]}
-  boot-wordmark: {size-sp: 28, line-sp: 34, weight: 600}
-  title: {size-sp: 22, line-sp: 28, weight: 600}
+  boot-wordmark: {size-sp: 26, line-sp: 32, weight: 600, tracking-sp: -0.4}
+  title: {size-sp: 21, line-sp: 26, weight: 600, tracking-sp: -0.3}
   title-small: {size-sp: 17, line-sp: 22, weight: 600}
   bar-title: {size-sp: 16, line-sp: 20, weight: 600}
   composer: {size-sp: 16, line-sp: 22, weight: 400}
   body: {size-sp: 15, line-sp: 22, weight: 400}
   body-emphasis: {size-sp: 15, line-sp: 20, weight: 600}
   button: {size-sp: 15, line-sp: 20, weight: 500}
-  label: {size-sp: 14, line-sp: 20, weight: 500}
+  label: {size-sp: 13, line-sp: 18, weight: 500}
   secondary: {size-sp: 14, line-sp: 20, weight: 400}
   meta: {size-sp: 13, line-sp: 18, weight: 400}
   caption: {size-sp: 12, line-sp: 16, weight: 400}

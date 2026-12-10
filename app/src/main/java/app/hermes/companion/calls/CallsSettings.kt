@@ -189,7 +189,7 @@ class AppCallsSettings(
     private fun testFailure(error: Throwable): String = when ((error as? DashboardException)?.message) {
         "consent_off" -> "Turn on incoming calls first."
         "calls_disabled" -> "Calls are switched off on this host."
-        "device_unreachable" -> "Your host can't reach this phone right now. Open Companion and try again."
+        "device_unreachable" -> "Your host can't reach this phone right now. Open Hermes Deck and try again."
         "rate_limited" -> "Wait a moment before another test call."
         "dnd" -> "Do Not Disturb is on, so the call was held back."
         "busy" -> "A call is already ringing."

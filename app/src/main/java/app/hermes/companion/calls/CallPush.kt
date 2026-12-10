@@ -53,11 +53,11 @@ class UnifiedPushCalls(
     override val state: StateFlow<CallPushState> = _state
 
     override fun statusText(): String = when (_state.value) {
-        CallPushState.OFF -> if (store.pushServer.isBlank()) "Optional. Use your own ntfy server to get calls while Companion is closed."
+        CallPushState.OFF -> if (store.pushServer.isBlank()) "Optional. Use your own ntfy server to get calls while Hermes Deck is closed."
             else "That server address isn't usable. Use https, or http on your own network."
         CallPushState.NEEDS_APP -> "Install a push app such as ntfy and choose it as your push service."
         CallPushState.CONNECTING -> "Connecting to your push app…"
-        CallPushState.READY -> "Ready. Calls can reach this phone while Companion is closed."
+        CallPushState.READY -> "Ready. Calls can reach this phone while Hermes Deck is closed."
         CallPushState.REFUSED -> "Your push app gave an address that isn't on your server, so it was not used."
     }
 

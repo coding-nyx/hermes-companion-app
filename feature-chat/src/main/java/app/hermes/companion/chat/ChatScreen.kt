@@ -684,12 +684,13 @@ private fun UserRow(
         else -> MessageDelivery.SENT
     }
     val shapes = LocalCompanionTokens.current.shapes
-    val bubble = if (shapes.family == CornerFamily.ROUNDED) RoundedCornerShape(14.dp, 14.dp, 6.dp, 14.dp) else shapes.shape(shapes.large)
+    val bubble = if (shapes.family == CornerFamily.ROUNDED) RoundedCornerShape(10.dp, 10.dp, 4.dp, 10.dp) else shapes.shape(shapes.large)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page)
         .testTag("chat.user").heightIn(min = 48.dp).semantics { contentDescription = "You" }) {
         val maxBubble = maxWidth * 0.8f
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
             Box(Modifier.widthIn(max = maxBubble).clip(bubble).background(CompanionColor.BubbleUser)
+                .border(CompanionSpace.Hairline, CompanionColor.CardBorder, bubble)
                 .padding(horizontal = 14.dp, vertical = 10.dp)) {
                 MessageBlocks(message, onFetchMedia, onOpenMedia, modifier = Modifier.heightIn(min = 24.dp)
                     .messageActions(message, onActions).testTag("chat.body.${message.id}"))
@@ -938,14 +939,14 @@ private fun RewindStrip(onCancel: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ApprovalStrip(prompt: ApprovalPrompt, onApproval: (String) -> Unit, busy: Boolean, speakerName: String?) {
-    val stripShape = LocalCompanionTokens.current.shapes.shape(10.dp)
+    val stripShape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.large)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Xs)
             .clip(stripShape)
-            .background(CompanionColor.VoidElevated)
-            .border(CompanionSpace.Hairline, CompanionColor.Line, stripShape)
+            .background(CompanionColor.SurfaceElevated)
+            .border(CompanionSpace.Hairline, CompanionColor.Signal.copy(alpha = 0.45f), stripShape)
 
             .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Md)
             .testTag("chat.approval"),
@@ -1005,8 +1006,8 @@ private fun ToolRow(
     var inputCopied by remember { mutableStateOf(false) }
     var outputCopied by remember { mutableStateOf(false) }
     val tokens = LocalCompanionTokens.current
-    val chipShape = tokens.shapes.shape(8.dp)
-    val codeShape = tokens.shapes.shape(6.dp)
+    val chipShape = tokens.shapes.shape(tokens.shapes.small)
+    val codeShape = tokens.shapes.shape(tokens.shapes.small)
 
     Column(
         modifier = Modifier
@@ -1017,7 +1018,9 @@ private fun ToolRow(
         Box(Modifier.heightIn(min = 48.dp).clip(chipShape).clickable(onClickLabel = if (expanded) "Hide details" else "Show details") { expanded = !expanded },
             contentAlignment = Alignment.CenterStart) {
             Row(
-                modifier = Modifier.clip(chipShape).background(CompanionColor.VoidSurface).padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.clip(chipShape).background(CompanionColor.VoidSurface)
+                    .border(CompanionSpace.Hairline, CompanionColor.CardBorder, chipShape)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {

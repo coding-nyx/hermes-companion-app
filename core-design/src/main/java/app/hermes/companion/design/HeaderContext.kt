@@ -69,7 +69,8 @@ private fun HeaderChip(icon: String, text: String, description: String, tag: Str
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics(mergeDescendants = true) { contentDescription = description },
         contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = 168.dp).clip(shape).background(CompanionColor.VoidSurface)
+        Row(Modifier.widthIn(max = 168.dp).clip(shape).background(CompanionColor.VoidElevated)
+            .border(CompanionSpace.Hairline, CompanionColor.CardBorder, shape)
             .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
             MaterialSymbol(icon, if (enabled) CompanionColor.Text else CompanionColor.TextMute, size = 18.dp)

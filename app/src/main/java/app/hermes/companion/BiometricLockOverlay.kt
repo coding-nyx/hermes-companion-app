@@ -45,12 +45,12 @@ fun BiometricLockOverlay(onUnlock: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
-                RobotMark(size = 32.dp)
-                Text("Companion", style = CompanionType.TitleSmall)
+                DeckMark(size = 32.dp)
+                Text("Hermes Deck", style = CompanionType.TitleSmall)
             }
             Spacer(Modifier.height(CompanionSpace.Lg))
             MaterialSymbol("lock", CompanionColor.Text)
-            Text(text = "Unlock Companion", style = CompanionType.Title, textAlign = TextAlign.Center,
+            Text(text = "Unlock Hermes Deck", style = CompanionType.Title, textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("lock.status").semantics { heading() })
             Text(
                 text = "Use your fingerprint, face or phone PIN to continue.",

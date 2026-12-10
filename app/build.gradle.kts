@@ -74,6 +74,12 @@ android {
         // Voice availability is checked against the selected host/profile at call startup.
     }
     signingConfigs {
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (hasReleaseKey) {
             create("release") {
                 val path = releaseStorePath!!
@@ -94,7 +100,7 @@ android {
                 signingConfigs.getByName("release")
             } else {
                 logger.warn("hermes-companion: no release keystore (HERMES_KEYSTORE_* or keystore.properties); release APK is debug-signed.")
-                signingConfigs.getByName("debug")
+                signingConfigs.getByName("debugConfig")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -103,6 +109,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debugConfig")
         }
     }
     compileOptions {

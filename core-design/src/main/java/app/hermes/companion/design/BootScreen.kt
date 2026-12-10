@@ -17,20 +17,20 @@ fun BootScreen(modifier: Modifier = Modifier) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 RobotMark(size = 56.dp, awake = false)
                 Spacer(Modifier.height(12.dp))
-                Text("HERMES", style = CompanionType.Display)
+                Text("HERMES DECK", style = CompanionType.Display)
                 Spacer(Modifier.height(12.dp))
-                SignalSignature(label = "COMPANION / ESTABLISHING LINK")
+                SignalSignature(label = "HERMES DECK / ESTABLISHING LINK")
             }
         } else {
             Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md)) {
-                RobotMark(size = 40.dp)
-                Text("Companion", style = CompanionType.BootWordmark)
+                DeckMark(size = 40.dp)
+                Text("Hermes Deck", style = CompanionType.BootWordmark)
             }
             Column(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(bottom = CompanionSpace.Xl),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = CompanionColor.Signal, trackColor = CompanionColor.Line)
-                Text("Connecting to your workspace…", style = CompanionType.Meta)
+                Text("Connecting to your deck…", style = CompanionType.Meta)
             }
         }
     }

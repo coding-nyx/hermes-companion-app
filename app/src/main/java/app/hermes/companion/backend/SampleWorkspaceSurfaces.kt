@@ -51,8 +51,8 @@ internal fun sampleVoiceState(muted: Boolean, route: Int): CompanionState {
         profiles = listOf(ProfileRef("coder", "Coder", "C")), openSessionId = session.id, openSessionRef = session,
         voiceSessionTitle = "Coder", voiceStreamState = if (muted) VoiceStreamState.MUTED else VoiceStreamState.LISTENING,
         voiceMicrophoneReady = true, voiceMicrophoneMuted = muted, voiceRoutes = sampleRoutes(route),
-        voiceTranscript = listOf(VoiceCaption("user", "Check the Companion prototype."),
-            VoiceCaption("assistant", "Ready to review: a compact bot roster, correct speaker names and explicit connection setup.")))
+        voiceTranscript = listOf(VoiceCaption("user", "Check the Hermes Deck layout."),
+            VoiceCaption("assistant", "Ready to review: a compact bot roster, clear speaker names, and unified deck navigation.")))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -60,7 +60,7 @@ internal fun sampleVoiceState(muted: Boolean, route: Int): CompanionState {
 internal fun SampleDeviceSurface(onExplain: (String) -> Unit, modifier: Modifier = Modifier) {
     var awake by rememberSaveable { mutableStateOf(true) }
     var biometric by rememberSaveable { mutableStateOf(false) }
-    val demoExplanation = "This is a sample workspace. Connect a host to use Hands or forward notifications. No phone permissions or controls are changed here."
+    val demoExplanation = "This is the sample deck. Connect a host to use Hands or forward notifications. No phone permissions or controls are changed here."
     val large = LocalDensity.current.fontScale >= 1.3f
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("sample.device")) {
         SampleDeviceRow("Device name", "Galaxy S22", "device.identity", trailing = {
@@ -68,11 +68,11 @@ internal fun SampleDeviceSurface(onExplain: (String) -> Unit, modifier: Modifier
                 .semantics { contentDescription = "Rename device" }) { MaterialSymbol("edit", CompanionColor.Text, size = 20.dp) }
         })
         SampleDeviceRow("Pairing", "Paired · default")
-        SampleDeviceRow("Connection to Hermes", "Ready", leadingValue = { MaterialSymbol("check_circle", CompanionColor.Text, size = 20.dp) })
+        SampleDeviceRow("Connection to Hermes", "Ready", leadingValue = { MaterialSymbol("check_circle", CompanionColor.Success, size = 20.dp) })
         SampleSectionHeading("Hands", "Phone control owner")
         SampleDeviceRow("Status", "Connected · control off")
         Column(Modifier.padding(horizontal = CompanionSpace.Page, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Hands decides what agents can do on this phone: permissions, messages, files, notifications and the screen. Companion only passes on requests you allowed.", style = CompanionType.Secondary)
+            Text("Hands decides what agents can do on this phone: permissions, messages, files, notifications and the screen. Hermes Deck only passes on requests you allowed.", style = CompanionType.Secondary)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SampleDeviceButton("Start control", "pan_tool", true, "device.arm") { onExplain(demoExplanation) }
                 SampleDeviceButton("Open Hands", "open_in_new", false, "device.hands.open") { onExplain(demoExplanation) }
@@ -89,7 +89,7 @@ internal fun SampleDeviceSurface(onExplain: (String) -> Unit, modifier: Modifier
             SampleDeviceButton("Start forwarding", null, false, "device.stream.start") { onExplain(demoExplanation) }
         }
         HorizontalDivider(color = CompanionColor.Line)
-        SampleSectionHeading("Companion preferences")
+        SampleSectionHeading("Deck preferences")
         SampleDeviceToggle("Keep awake during voice", awake, "device.awake") { awake = !awake }
         SampleDeviceToggle("Biometric app lock", biometric, "device.biometric") { biometric = !biometric }
         Spacer(Modifier.height(16.dp))
@@ -160,9 +160,9 @@ private fun SampleDeviceButton(label: String, icon: String?, primary: Boolean, t
 internal fun BackendUnavailableSurface(state: BackendWorkspaceState, connection: AgentConnection, onHermesTools: (String) -> Unit) {
     Column(Modifier.fillMaxSize().background(CompanionColor.Void).verticalScroll(rememberScrollState())) {
         if (connection.runtime == AgentRuntime.HERMES) {
-            EmptyState("pan_tool", "Phone control is set up in Hermes",
-                "Open the full Hermes controls to pair Hands and choose what your agents can do on this phone.",
-                "Open Hermes controls", { onHermesTools(connection.endpoint) })
+            EmptyState("pan_tool", "Phone control for Hermes",
+                "Open device controls to pair Hands and choose what your agents can do on this phone.",
+                "Open device controls", { onHermesTools(connection.endpoint) })
             Text("You can stop control at any time from Hands.", style = CompanionType.Meta, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp))
         } else EmptyState("pan_tool", if (state.section == "Voice") "Voice isn’t available" else "Phone control isn’t available",

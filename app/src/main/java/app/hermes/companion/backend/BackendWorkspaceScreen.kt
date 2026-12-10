@@ -25,8 +25,12 @@ import app.hermes.companion.design.*
 @Composable
 fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoordinator,onExit:()->Unit,
     onHermesTools:(String)->Unit,
-    /** Opens the classic shell on the host screen, where Hermes software and updates live. */
+    /** Opens the host screen, where Hermes software and updates live. */
     onHermesSoftware:(String)->Unit = {},
+    /** Opens any Hermes Deck destination directly without an intermediate fallback screen. */
+    onHermesDestination:(String, MainTab)->Unit = { origin, tab ->
+        if (tab == MainTab.GATEWAY) onHermesSoftware(origin) else onHermesTools(origin)
+    },
     companionState: CompanionState = workspaceNavigationState(),
     onStartOrOpenVoice: () -> Unit = {},
     onToggleVoiceMicrophone: () -> Unit = {},
@@ -122,7 +126,7 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                         if(!state.capabilities.createBot && !state.capabilities.nativeGroups && !canStartChat) DropdownMenuItem(text={Text("Create agents on this host, then refresh")},onClick={options=false})
                     }
                 }
-                if (state.thread == null && state.section == "Device") IconButton(onClick = { sampleInfo = if (state.sample) "Hands owns mobile permissions and phone control. The sample workspace never controls this phone." else "Hands owns mobile permissions and phone control. Open full Hermes controls to manage this connection." },
+                if (state.thread == null && state.section == "Device") IconButton(onClick = { sampleInfo = if (state.sample) "Hands owns mobile permissions and phone control. The sample deck never controls this phone." else "Hands owns mobile permissions and phone control on this device." },
                     modifier = Modifier.size(48.dp).semantics { contentDescription = "Device help" }) { MaterialSymbol("help", CompanionColor.Text) }
                 // In a chat the header keeps two icons: agent switch and More, which holds the rest.
                 if (state.thread != null) Box {
@@ -186,9 +190,9 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                         actions=if(state.capabilities.threadActions) ThreadRosterActions(coordinator::renameThread,coordinator::pinThread,coordinator::deleteThread) else null)
                     "Connections" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Text("Connected to ${connection.name}",style=CompanionType.Title)
-                        Text(if(state.sample) "Explore the shared bot, chat and group flows with local sample data." else connection.endpoint,style=CompanionType.Caption)
+                        Text(if(state.sample) "Explore Hermes Deck bot, chat, and group flows with local sample data." else connection.endpoint,style=CompanionType.Caption)
                         GroupSurface(padded=false) {
-                            Column(Modifier.padding(horizontal=12.dp,vertical=6.dp)) {
+                            Column(Modifier.padding(horizontal=12.dp,vertical=8.dp)) {
                                 CapabilityRow("Chat",state.capabilities.chat)
                                 CapabilityRow("Native groups",state.capabilities.nativeGroups)
                                 CapabilityRow("Approvals",state.capabilities.approvals)
@@ -196,15 +200,13 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                                 CapabilityRow("Phone tools",state.capabilities.device)
                             }
                         }
-                        if(hermesBehind) ActionButton("Hermes update available",{changeConversation { onHermesSoftware(connection.endpoint) }},modifier=Modifier.fillMaxWidth().testTag("backend.update"))
-                        if(connection.runtime==AgentRuntime.HERMES && !state.sample) ActionButton("Open full Hermes controls",{changeConversation { onHermesTools(connection.endpoint) }},modifier=Modifier.fillMaxWidth())
-                        ActionButton("Appearance",{ showAppearance = true },modifier=Modifier.fillMaxWidth().testTag("backend.appearance"))
-                        ActionButton("Add or switch connection",{ changeConversation { coordinator.disconnect() } },modifier=Modifier.fillMaxWidth().testTag("backend.add"))
+                        if(hermesBehind) ActionButton("Hermes update available",{changeConversation { onHermesSoftware(connection.endpoint) }},kind=ActionKind.PRIMARY,modifier=Modifier.fillMaxWidth().testTag("backend.update"))
+                        ActionButton("Add or switch connection",{ changeConversation { coordinator.disconnect() } },kind=if(hermesBehind) ActionKind.SECONDARY else ActionKind.PRIMARY,modifier=Modifier.fillMaxWidth().testTag("backend.add"))
+                        ActionButton("Appearance",{ showAppearance = true },kind=ActionKind.SECONDARY,modifier=Modifier.fillMaxWidth().testTag("backend.appearance"))
                         SavedConnectionRows(state,coordinator,::changeConversation)
-                        ActionButton("Return to previous workspace",{changeConversation(onExit)},modifier=Modifier.fillMaxWidth())
                         TextButton(onClick={notices=true},modifier=Modifier.heightIn(min=48.dp)) { Text("Open-source notices") }
                     }
-                    "Device" -> if (state.sample) SampleDeviceSurface(onExplain = { sampleInfo = it }) else BackendUnavailableSurface(state, connection, onHermesTools)
+                    "Device" -> if (state.sample) SampleDeviceSurface(onExplain = { sampleInfo = it }) else BackendUnavailableSurface(state, connection) { onHermesDestination(it, MainTab.DEVICE) }
                     "Voice" -> if (!state.sample) {
                         if (liveVoice) Column(Modifier.padding(CompanionSpace.Page), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("Voice stays with your Hermes conversation.", style = CompanionType.Body)
@@ -220,7 +222,13 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
             }
             if (voiceActive) VoiceDock(companionState, openVoice, onToggleVoiceMicrophone, onStopVoiceStream, routes = audioRoutes)
             AppNavigationBar(workspaceNavigationState(companionState, tab=when(state.section) {"Bots"->MainTab.BOTS;"Chats"->MainTab.THREADS;"Device"->MainTab.DEVICE;else->MainTab.GATEWAY}),false,
-                onTab={coordinator.section(when(it) {MainTab.BOTS->"Bots";MainTab.THREADS->"Chats";MainTab.DEVICE->"Device";else->"Connections"})},
+                onTab={ tab ->
+                    if (!state.sample && connection.runtime == AgentRuntime.HERMES && tab == MainTab.DEVICE) {
+                        changeConversation { onHermesDestination(connection.endpoint, MainTab.DEVICE) }
+                    } else {
+                        coordinator.section(when(tab) {MainTab.BOTS->"Bots";MainTab.THREADS->"Chats";MainTab.DEVICE->"Device";else->"Connections"})
+                    }
+                },
                 onMore={showMore=true},onVoice=openVoice)
         }
     }
@@ -255,11 +263,19 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
     if (showMore) {
         NavigationMoreSheet(workspaceNavigationState(companionState),
             onTab = { tab ->
-                // A Hermes host that is behind goes straight to where it can be updated; everything else keeps its section here.
-                if (tab == MainTab.GATEWAY && hermesBehind) onHermesSoftware(connection.endpoint)
-                else coordinator.section((moreDestinations + hostsDestination).find { it.tab == tab }?.label ?: "Connections")
+                if (!state.sample && connection.runtime == AgentRuntime.HERMES) {
+                    changeConversation { onHermesDestination(connection.endpoint, tab) }
+                } else {
+                    coordinator.section((moreDestinations + hostsDestination).find { it.tab == tab }?.label ?: "Connections")
+                }
             },
-            onSettings = { coordinator.section("Settings") }, onDismiss = { showMore = false },
+            onSettings = {
+                if (!state.sample && connection.runtime == AgentRuntime.HERMES) {
+                    changeConversation { onHermesDestination(connection.endpoint, MainTab.GATEWAY) }
+                } else {
+                    coordinator.section("Settings")
+                }
+            }, onDismiss = { showMore = false },
             onAppearance = { showAppearance = true }, onConnections = { coordinator.section("Connections") },
             modifier = Modifier.testTag("backend.more"), connectionsModifier = Modifier.testTag("backend.more.connections"))
     }

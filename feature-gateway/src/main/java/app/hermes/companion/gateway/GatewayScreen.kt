@@ -228,7 +228,7 @@ fun GatewayScreen(
                     GroupedSection("Connection") { PreferenceToggle("Stay connected", stayConnected, onToggleStay,
                         summary = "Stay connected to Hermes while the app is in the background", modifier = Modifier.testTag("gateway.stay")) }
                     GroupedSection("Push alerts via ntfy", padded = true) {
-                        Text("Chat alerts only arrive while Companion is connected, so Android closing the app can stop them. ntfy is a free push service: paste the ntfy address your Hermes posts agent room alerts to, and they arrive even when the app is closed.", style = CompanionType.Caption)
+                        Text("Chat alerts only arrive while Hermes Deck is connected, so Android closing the app can stop them. ntfy is a free push service: paste the ntfy address your Hermes posts agent room alerts to, and they arrive even when the app is closed.", style = CompanionType.Caption)
                         if (!notifyGranted) ActionButton("Allow Android notifications", onEnableNotify, modifier = Modifier.testTag("gateway.notifications.permission"))
                         HairlineField(ntfyTopic, onNtfyTopicChange, placeholder = "ntfy address, like https://ntfy.sh/my-alerts", onDone = onSaveNtfy, modifier = Modifier.testTag("gateway.ntfy"))
                         Text("Saved for this host only. If you set this up before an update, save it once more.", style = CompanionType.Caption)

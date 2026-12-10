@@ -86,6 +86,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="hermes-companion" android:host="open" />
                 <data android:scheme="hermes-companion" android:host="pair" />
+                <data android:scheme="hermes-deck" android:host="open" />
+                <data android:scheme="hermes-deck" android:host="pair" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
