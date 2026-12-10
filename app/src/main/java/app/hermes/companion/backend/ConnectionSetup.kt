@@ -115,12 +115,13 @@ private fun RuntimeCapabilityStrip(runtime: AgentRuntime) {
     }
     GroupSurface(padded = false) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Md, vertical = CompanionSpace.Sm),
+            Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
         ) {
             RuntimeMark(runtime, Modifier.size(18.dp))
-            Text(summary, style = CompanionType.Caption, color = CompanionColor.TextDim)
+            Text(summary, style = CompanionType.Caption, color = CompanionColor.TextDim, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }
@@ -148,11 +149,13 @@ fun SavedConnectionRows(state: BackendWorkspaceState,coordinator: BackendCoordin
     var forget by remember { mutableStateOf<AgentConnection?>(null) }
     state.connections.forEach { connection ->
         GroupSurface(padded=false) {
-            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable { onChangeConnection { coordinator.openConnection(connection) } }.padding(start=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(CompanionSpace.Sm)) {
+            Row(Modifier.fillMaxWidth().heightIn(min=64.dp).clickable { onChangeConnection { coordinator.openConnection(connection) } }
+                .padding(start=CompanionSpace.Lg,end=CompanionSpace.Xs,top=CompanionSpace.Sm,bottom=CompanionSpace.Sm),
+                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(CompanionSpace.Md)) {
                 RuntimeMark(connection.runtime,Modifier.size(24.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(connection.name,style=CompanionType.RowTitle)
-                    Text("${connection.runtime.label} · ${connection.endpoint.substringAfter("://")}",style=CompanionType.Caption,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                    Text(connection.name,style=CompanionType.RowTitle,maxLines=1,softWrap=false,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("${connection.runtime.label} · ${connection.endpoint.substringAfter("://")}",style=CompanionType.Caption,maxLines=1,softWrap=false,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 IconButton(onClick={forget=connection},modifier=Modifier.size(48.dp).semantics { contentDescription="Forget ${connection.name}" }) { ControlIcon(ControlGlyph.CLOSE) }
             }

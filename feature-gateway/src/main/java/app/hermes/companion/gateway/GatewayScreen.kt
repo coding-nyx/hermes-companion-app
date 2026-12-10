@@ -101,8 +101,9 @@ fun GatewayScreen(
     val software: @Composable () -> Unit = {
         HermesSoftwareSection(ui = currentUpdate, hostName = current?.name ?: "this host", busyReason = updateBusyReason, actions = updateActions, origin = current?.origin.orEmpty())
     }
-    Column(modifier.fillMaxSize().background(CompanionColor.Void).verticalScroll(rememberScrollState()).padding(16.dp).testTag("gateway.surface"),
-        verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    Column(modifier.fillMaxSize().background(CompanionColor.Void).verticalScroll(rememberScrollState())
+        .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Lg).testTag("gateway.surface"),
+        verticalArrangement = Arrangement.spacedBy(CompanionSpace.Tight)) {
         if (updateNeedsAttention) software()
         ConnectionModePreference(relayHealth?.mode.orEmpty(), relayHealth?.connectionSettings == true, paired,
             connectionModeBusy, connectionModeError, onConnectionMode, checking = relayHealthChecking)
@@ -157,10 +158,9 @@ fun GatewayScreen(
         }
     }
     if (detail != null) app.hermes.companion.design.CompanionSheet(onDismissRequest = { detail = null },
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(remember(detail) { androidx.compose.foundation.ScrollState(0) })
-            .padding(horizontal = CompanionSpace.Page).padding(bottom = 24.dp).testTag("gateway.details"), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            .padding(horizontal = CompanionSpace.Page).padding(bottom = CompanionSpace.Xl).testTag("gateway.details"), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Tight)) {
             SheetHeading(detail!!, { detail = null })
             when (detail) {
                 "Add host" -> GroupedSection("Connection", padded = true) {

@@ -80,7 +80,7 @@ fun SegmentedControl(
         style = CompanionType.Label.copy(color = if (on) palette.textPrimary else palette.textSecondary,
             fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium),
         textAlign = if (stacked) TextAlign.Start else TextAlign.Center,
-        maxLines = if (stacked) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
+        maxLines = if (stacked) 2 else 1, softWrap = stacked, overflow = TextOverflow.Ellipsis)
 
     fun Modifier.option(index: Int, on: Boolean) = this
         .heightIn(min = 48.dp)
@@ -96,7 +96,7 @@ fun SegmentedControl(
         Column(base, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             options.forEachIndexed { index, text ->
                 val on = index == selected
-                Row(Modifier.fillMaxWidth().option(index, on).padding(horizontal = 12.dp, vertical = 10.dp),
+                Row(Modifier.fillMaxWidth().option(index, on).padding(horizontal = CompanionSpace.Md, vertical = CompanionSpace.Sm),
                     verticalAlignment = Alignment.CenterVertically) {
                     Label(text, on, Modifier.weight(1f))
                     if (on) MaterialSymbol("check", palette.textPrimary, size = 20.dp)

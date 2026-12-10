@@ -142,10 +142,9 @@ fun BackendThreadRoster(state: BackendWorkspaceState,onOpen:(AgentThread)->Unit,
 private fun RenameThreadSheet(thread:AgentThread,onRename:(String)->Unit,onDismiss:()->Unit) {
     var title by remember(thread.id) { mutableStateOf(thread.title) }
     val ready=title.isNotBlank() && title.trim()!=thread.title
-    CompanionSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
-        containerColor=CompanionColor.Void,contentColor=CompanionColor.Text) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal=CompanionSpace.Page).padding(bottom=16.dp)
-            .testTag("backend.rename.dialog"),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+    CompanionSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal=CompanionSpace.Page).padding(bottom=CompanionSpace.Lg)
+            .testTag("backend.rename.dialog"),verticalArrangement=Arrangement.spacedBy(CompanionSpace.Md)) {
             SheetHeading("Rename chat",onDismiss)
             HairlineField(title,{ title=it },label="Chat name",keyboardType=androidx.compose.ui.text.input.KeyboardType.Text,
                 onDone={ if(ready) onRename(title) },modifier=Modifier.testTag("backend.rename.field"))
@@ -194,7 +193,7 @@ internal fun RosterRow(id:String,title:String,preview:String,group:Boolean,stamp
             Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 Text(title,style=CompanionType.RowTitle.copy(fontWeight=if(unread) FontWeight.Bold else FontWeight.SemiBold),
                     maxLines=if(largeText) 2 else 1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
-                if(!largeText && stamp.isNotBlank()) Text(stamp,style=CompanionType.Meta,color=CompanionColor.TextDim,maxLines=1)
+                if(!largeText && stamp.isNotBlank()) Text(stamp,style=CompanionType.Meta,color=CompanionColor.TextDim,maxLines=1,softWrap=false)
             }
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 val text=buildAnnotatedString {

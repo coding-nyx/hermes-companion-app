@@ -397,6 +397,7 @@ fun ChatScreen(
                 }
             }
         }
+        }
         // The header never carries scroll state: the list marks its own top edge once it has scrolled.
         TopScrollEdge(listState.canScrollBackward, Modifier.align(Alignment.TopCenter))
         ChatScrollTrack(
@@ -634,10 +635,10 @@ fun ChatScreen(
         )
     }
     if (expandedDraft) app.hermes.companion.design.CompanionSheet(onDismissRequest = { expandedDraft = false },
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).testTag("chat.expanded"),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page)
+            .padding(bottom = CompanionSpace.Xl).testTag("chat.expanded"),
+            verticalArrangement = Arrangement.spacedBy(CompanionSpace.Lg)) {
             app.hermes.companion.design.SheetHeading("Edit draft", { expandedDraft = false },
                 closeModifier = Modifier.testTag("chat.expanded.close"))
             MarkdownComposer(draft, onDraftChange, expanded = true, tagPrefix = "chat.expanded", placeholder = "Message $assistantName…")
@@ -784,7 +785,8 @@ private fun SpeakerLine(
 
 @Composable
 private fun SpeakerCaption(text: String, color: Color = CompanionColor.TextMute, modifier: Modifier = Modifier) {
-    Text(text, style = CompanionType.Meta.copy(color = color), maxLines = 1, modifier = modifier)
+    Text(text, style = CompanionType.Meta.copy(color = color), maxLines = 1, softWrap = false,
+        overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
 @Composable
@@ -1020,9 +1022,9 @@ private fun ToolRow(
             Row(
                 modifier = Modifier.clip(chipShape).background(CompanionColor.VoidSurface)
                     .border(CompanionSpace.Hairline, CompanionColor.CardBorder, chipShape)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = CompanionSpace.Sm, vertical = CompanionSpace.Xs),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Xs),
             ) {
                 if (running) CircularProgressIndicator(Modifier.size(12.dp), color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
                 else StudioSymbol(if (name == "terminal") "terminal" else "check", CompanionColor.TextDim, size = 16.dp)
@@ -1034,6 +1036,7 @@ private fun ToolRow(
                     },
                     style = CompanionType.Meta,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
@@ -1233,43 +1236,53 @@ private fun RoomBar(
         room.participants.firstOrNull { it.id == id || it.profile == id }?.let { participantName(it, room.participants, profiles) }
             ?: Rooms.displayName(id, room.participants, profiles).substringBefore(" · ")
     }
+    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = CompanionSpace.Lg, end = CompanionSpace.Xs)
+            .padding(start = CompanionSpace.Page, end = CompanionSpace.Xs)
             .testTag("room.bar"),
     ) {
-        Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            val shown = room.participants.take(4)
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(LocalCompanionTokens.current.shapes.shape(8.dp))
-                    .clickable(onClickLabel = "Show room members") { members = !members }
-                    .padding(end = 4.dp)
-                    .testTag("room.members")
-                    .semantics { contentDescription = "Room members: ${room.participants.joinToString { p -> name(p.id) }}" },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy((-8).dp),
-            ) {
-                shown.forEach { p -> IdentityAvatar(p.id, participantName(p, room.participants, profiles), size = 24.dp, ringed = true) }
-                val more = room.participants.size - shown.size
-                if (more > 0) Text("+$more", style = CompanionType.Meta, modifier = Modifier.padding(start = 12.dp))
-            }
-            Row(Modifier.weight(1f).padding(horizontal = 8.dp).testTag("room.pill"),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (live) LiveDot(size = 6.dp)
-                Text(roomStatusLabel(room, live, name), style = CompanionType.Meta.copy(
-                    color = if (room.state == "paused" && !live) CompanionColor.Warn else CompanionColor.TextDim),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (live) ActionButton("Pause", onPause, kind = ActionKind.TERTIARY, modifier = Modifier.testTag("room.pause"))
-            else ActionButton("Continue", { onContinue(6) }, kind = ActionKind.TERTIARY, modifier = Modifier.testTag("room.continue"))
-            Box {
-                IconButton(onClick = { overflow = true }, modifier = Modifier.size(48.dp).testTag("room.more")
-                    .semantics { contentDescription = "More room actions" }) {
-                    StudioSymbol("more_horiz", CompanionColor.TextDim)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compactControls = !large && maxWidth < 400.dp
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                val shown = room.participants.take(if (compactControls) 3 else 4)
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(LocalCompanionTokens.current.shapes.shape(8.dp))
+                        .clickable(onClickLabel = "Show room members") { members = !members }
+                        .padding(end = CompanionSpace.Xs)
+                        .testTag("room.members")
+                        .semantics { contentDescription = "Room members: ${room.participants.joinToString { p -> name(p.id) }}" },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy((-8).dp),
+                ) {
+                    shown.forEach { p -> IdentityAvatar(p.id, participantName(p, room.participants, profiles), size = 24.dp, ringed = true) }
+                    val more = room.participants.size - shown.size
+                    if (more > 0) Text("+$more", style = CompanionType.Meta, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = CompanionSpace.Md))
                 }
+                Row(Modifier.weight(1f).padding(horizontal = CompanionSpace.Sm).testTag("room.pill"),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Xs)) {
+                    if (live) LiveDot(size = 6.dp)
+                    Text(roomStatusLabel(room, live, name), style = CompanionType.Meta.copy(
+                        color = if (room.state == "paused" && !live) CompanionColor.Warn else CompanionColor.TextDim),
+                        maxLines = if (large) 2 else 1, softWrap = large, overflow = TextOverflow.Ellipsis)
+                }
+                if (compactControls) {
+                    if (live) IconButton(onClick = onPause, modifier = Modifier.size(48.dp).testTag("room.pause")
+                        .semantics { contentDescription = "Pause" }) { StudioSymbol("stop", CompanionColor.Text) }
+                    else IconButton(onClick = { onContinue(6) }, modifier = Modifier.size(48.dp).testTag("room.continue")
+                        .semantics { contentDescription = "Continue" }) { StudioSymbol("turn_right", CompanionColor.Text) }
+                } else {
+                    if (live) ActionButton("Pause", onPause, kind = ActionKind.TERTIARY, modifier = Modifier.testTag("room.pause"))
+                    else ActionButton("Continue", { onContinue(6) }, kind = ActionKind.TERTIARY, modifier = Modifier.testTag("room.continue"))
+                }
+                Box {
+                    IconButton(onClick = { overflow = true }, modifier = Modifier.size(48.dp).testTag("room.more")
+                        .semantics { contentDescription = "More room actions" }) {
+                        StudioSymbol("more_horiz", CompanionColor.TextDim)
+                    }
                 androidx.compose.material3.DropdownMenu(overflow, { overflow = false }, containerColor = CompanionColor.VoidElevated) {
                     if (candidates.isNotEmpty()) androidx.compose.material3.DropdownMenuItem(text = { Text("Add a bot") },
                         modifier = Modifier.testTag("room.add"), onClick = { overflow = false; adding = true })
@@ -1288,6 +1301,7 @@ private fun RoomBar(
                         })
                 }
             }
+        }
         }
         if (members) {
             Column(Modifier.fillMaxWidth().padding(end = CompanionSpace.Md, bottom = CompanionSpace.Xs).testTag("room.member.list")) {

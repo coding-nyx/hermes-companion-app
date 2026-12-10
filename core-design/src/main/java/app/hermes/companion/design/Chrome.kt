@@ -72,9 +72,10 @@ fun HudDot(label: String, on: Boolean, degraded: Boolean = false, modifier: Modi
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (on || degraded) {
             MaterialSymbol(if (degraded) "warning" else "check_circle", color = color, size = 16.dp)
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(CompanionSpace.Xs))
         }
-        Text(text = label, style = CompanionType.Caption.copy(color = color))
+        Text(text = label, style = CompanionType.Caption.copy(color = color), maxLines = 1, softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
@@ -83,17 +84,23 @@ fun MachineChip(label: String, modifier: Modifier = Modifier) {
     Text(
         text = label,
         style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
+        maxLines = 1,
+        softWrap = false,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         modifier = modifier
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = CompanionSpace.Xs, vertical = 2.dp),
     )
 }
 
 @Composable
 fun SignalRow(label: String, value: String, modifier: Modifier = Modifier) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(text = label, style = CompanionType.Caption)
+        Text(text = label, style = CompanionType.Caption, maxLines = 1, softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         Spacer(Modifier.width(CompanionSpace.Sm))
-        Text(text = value, style = CompanionType.Caption.copy(color = CompanionColor.Text))
+        Text(text = value, style = CompanionType.Caption.copy(color = CompanionColor.Text), maxLines = 1,
+            softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
     }
 }
 
@@ -168,7 +175,8 @@ fun StatusChip(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
     ) {
         Box(Modifier.size(8.dp).background(dot, CircleShape)
             .then(if (tone == StatusTone.IDLE) Modifier.border(1.dp, palette.textTertiary, CircleShape) else Modifier))
-        Text(text, style = CompanionType.Caption.copy(color = palette.textPrimary, fontWeight = FontWeight.Medium), maxLines = 1)
+        Text(text, style = CompanionType.Caption.copy(color = palette.textPrimary, fontWeight = FontWeight.Medium),
+            maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

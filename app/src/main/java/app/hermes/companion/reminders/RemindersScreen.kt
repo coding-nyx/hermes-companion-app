@@ -62,9 +62,9 @@ fun RemindersScreen(
         }
     }
     if (selected != null) CompanionSheet(onDismissRequest = { selectedId = null },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).padding(bottom = 24.dp)
-            .testTag("reminders.detail"), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).padding(bottom = CompanionSpace.Xl)
+            .testTag("reminders.detail"), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Tight)) {
             SheetHeading(selected.name.ifBlank { "Schedule" }, { selectedId = null })
             GroupedSection("Schedule") {
                 PreferenceRow("Repeat", selected.scheduleDisplay.ifBlank { "Not reported" })

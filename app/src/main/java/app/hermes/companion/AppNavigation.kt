@@ -128,7 +128,7 @@ private fun NavigationIconSlot(active: Boolean, dot: Boolean = false, dotColor: 
             content()
         }
         // A 10dp badge with a background-coloured ring stays distinct from the icon in every theme.
-        if (dot) Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 10.dp).size(10.dp)
+        if (dot) Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = CompanionSpace.Sm).size(10.dp)
             .background(CompanionColor.VoidElevated, CircleShape).padding(2.dp).background(dotColor, CircleShape)
             .testTag("nav.badge"))
     }
@@ -140,7 +140,10 @@ private fun NavigationLabel(label: String, color: Color, visible: Boolean, activ
         fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp,
         fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium), color = color,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+        maxLines = 1,
+        softWrap = false,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 2.dp, bottom = CompanionSpace.Xs, start = 2.dp, end = 2.dp))
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -211,16 +214,19 @@ private fun NavigationIcon(destination: NavigationDestination, color: Color) {
 /** Wide phone/tablet layouts keep the same destinations in a labelled rail. */
 @Composable
 internal fun AppNavigationRail(state: CompanionState, onTab: (MainTab) -> Unit, onMore: () -> Unit, onVoice: () -> Unit) {
-    Column(Modifier.width(104.dp).fillMaxHeight().background(CompanionColor.Void).selectableGroup()
-        .testTag("navigation.rail"), horizontalAlignment = Alignment.CenterHorizontally) {
-        NavigationDestination.entries.take(2).forEach { RailDestination(state, it, onTab, onMore) }
-        Column(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClick = onVoice)
-            .testTag("nav.voice").semantics { contentDescription = "Open voice controls" }
-            .padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            VoiceNavigationGlyph(state.isVoiceStreamActive)
-            NavigationLabel("Voice", CompanionColor.TextDim, true)
+    Row(Modifier.fillMaxHeight().background(CompanionColor.VoidElevated)) {
+        Column(Modifier.width(104.dp).fillMaxHeight().selectableGroup()
+            .testTag("navigation.rail"), horizontalAlignment = Alignment.CenterHorizontally) {
+            NavigationDestination.entries.take(2).forEach { RailDestination(state, it, onTab, onMore) }
+            Column(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(role = Role.Button, onClick = onVoice)
+                .testTag("nav.voice").semantics { contentDescription = "Open voice controls" }
+                .padding(CompanionSpace.Sm), horizontalAlignment = Alignment.CenterHorizontally) {
+                VoiceNavigationGlyph(state.isVoiceStreamActive)
+                NavigationLabel("Voice", CompanionColor.TextDim, true)
+            }
+            NavigationDestination.entries.drop(2).forEach { RailDestination(state, it, onTab, onMore) }
         }
-        NavigationDestination.entries.drop(2).forEach { RailDestination(state, it, onTab, onMore) }
+        VerticalDivider(color = CompanionColor.CardBorder)
     }
 }
 
@@ -294,6 +300,7 @@ private fun MoreGroup(title: String) {
 
 @Composable
 private fun MoreRow(label: String, description: String, tag: String, selected: Boolean, trailing: String = "", onClick: () -> Unit) {
+    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     val icon = when (tag) {
         "nav.appearance" -> "palette"
         "nav.gateway" -> "computer"
@@ -304,16 +311,31 @@ private fun MoreRow(label: String, description: String, tag: String, selected: B
         else -> "settings"
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag)
-        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = CompanionSpace.Page, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md)) {
         MaterialSymbol(icon, CompanionColor.TextDim)
-        Column(Modifier.weight(1f)) {
-            Text(label, style = CompanionType.Button)
-            Text(description, style = CompanionType.Meta)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = CompanionType.Button, maxLines = if (large) 2 else 1, softWrap = large,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(description, style = CompanionType.Meta, maxLines = if (large) 3 else 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        if (tag == "nav.appearance") Text(app.hermes.companion.settings.LocalAppearancePreferences.current.mode.wireValue.replaceFirstChar { it.titlecase() },
-            style = CompanionType.Meta)
-        else if (trailing.isNotBlank()) Text(trailing, style = CompanionType.Meta, color = CompanionColor.Text, modifier = Modifier.testTag("$tag.trailing"))
+        if (tag == "nav.appearance") Text(
+            app.hermes.companion.settings.LocalAppearancePreferences.current.mode.wireValue.replaceFirstChar { it.titlecase() },
+            style = CompanionType.Meta,
+            maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+        else if (trailing.isNotBlank()) Text(
+            trailing,
+            style = CompanionType.Meta,
+            color = CompanionColor.Text,
+            maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 128.dp).testTag("$tag.trailing"),
+        )
         else if (selected) MaterialSymbol("check", CompanionColor.Text)
     }
 }

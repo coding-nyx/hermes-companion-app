@@ -149,8 +149,7 @@ private fun HistoryRow(row: CallHistoryRow) {
 @Composable
 private fun QuietTimeSheet(title: String, initialMinute: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
     var minute by remember { mutableStateOf(initialMinute) }
-    CompanionSheet(onDismissRequest = onDismiss, containerColor = CompanionColor.Void, contentColor = CompanionColor.Text,
-        modifier = Modifier.testTag("calls.time.sheet")) {
+    CompanionSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("calls.time.sheet")) {
         Column(Modifier.padding(horizontal = CompanionSpace.Page).padding(bottom = CompanionSpace.Xl), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Lg)) {
             SheetHeading(title, onDismiss)
             Text(QuietHours.hhmm(minute), style = CompanionType.Display, textAlign = TextAlign.Center,

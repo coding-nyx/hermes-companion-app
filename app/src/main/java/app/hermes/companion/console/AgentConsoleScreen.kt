@@ -166,10 +166,10 @@ fun AgentConsoleScreen(
         }
         if (newOpen) {
             app.hermes.companion.design.CompanionSheet(onDismissRequest = { onToggleNew(false) },
-                sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = CompanionSpace.Page).padding(bottom = CompanionSpace.Xl),
+                    verticalArrangement = Arrangement.spacedBy(CompanionSpace.Xl)) {
                     SheetHeading("New agent session", { onToggleNew(false) })
                     NewSessionPanel(tools, tmux, defaultCwd, toolsLoading, starting, onStart, dirs, dirsLoading, dirsError, onBrowse)
                 }

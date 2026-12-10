@@ -74,11 +74,13 @@ fun FilterChip(
     ) {
         Row(
             Modifier.heightIn(min = 32.dp).clip(tokens.shapes.shape(tokens.shapes.pill)).background(fill)
-                .padding(start = 14.dp, end = if (trailingSymbol != null) 8.dp else 14.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = CompanionSpace.Md, end = if (trailingSymbol != null) CompanionSpace.Sm else CompanionSpace.Md,
+                    top = CompanionSpace.Xs, bottom = CompanionSpace.Xs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Xs),
         ) {
-            Text(label, style = CompanionType.Label.copy(color = content), maxLines = 1)
+            Text(label, style = CompanionType.Label.copy(color = content), maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (trailingSymbol != null) MaterialSymbol(trailingSymbol, content, size = 18.dp)
         }
     }

@@ -45,8 +45,8 @@ fun GroupSurface(modifier: Modifier = Modifier, padded: Boolean = false, content
     val chrome = Modifier.clip(shape).background(CompanionColor.VoidElevated).border(1.dp, CompanionColor.CardBorder, shape)
     androidx.compose.runtime.CompositionLocalProvider(LocalGroupRowInset provides CompanionSpace.Lg) {
         Column(modifier.fillMaxWidth().then(chrome)
-            .then(if (padded) Modifier.padding(vertical = 12.dp) else Modifier),
-            verticalArrangement = if (padded) Arrangement.spacedBy(12.dp) else Arrangement.Top,
+            .then(if (padded) Modifier.padding(CompanionSpace.Lg) else Modifier),
+            verticalArrangement = if (padded) Arrangement.spacedBy(CompanionSpace.Md) else Arrangement.Top,
             content = content)
     }
 }
@@ -69,21 +69,25 @@ fun PreferenceRow(
     Column(Modifier.fillMaxWidth()) {
         Row(modifier.fillMaxWidth().heightIn(min = 64.dp)
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = LocalGroupRowInset.current, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            .padding(horizontal = LocalGroupRowInset.current, vertical = CompanionSpace.Md),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md)) {
             leading?.invoke()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = CompanionType.RowTitle, color = if (enabled) CompanionColor.Text else CompanionColor.TextMute)
-                if (!summary.isNullOrBlank()) Text(summary, style = CompanionType.Caption)
+                Text(title, style = CompanionType.RowTitle, color = if (enabled) CompanionColor.Text else CompanionColor.TextMute,
+                    maxLines = if (large) 3 else 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (!summary.isNullOrBlank()) Text(summary, style = CompanionType.Caption,
+                    maxLines = if (large) 4 else 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 if (large && !value.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                     if (valueBusy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
-                    Text(value, style = CompanionType.Secondary)
+                    Text(value, style = CompanionType.Secondary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
             // Values stay on one line; a long one ends in an ellipsis instead of wrapping beside the title.
-            if (!large && !value.isNullOrBlank()) Row(Modifier.widthIn(max = 160.dp), verticalAlignment = Alignment.CenterVertically,
+            if (!large && !value.isNullOrBlank()) Row(Modifier.widthIn(max = 132.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                 if (valueBusy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(12.dp), color = CompanionColor.TextDim, strokeWidth = 1.5.dp)
-                Text(value, style = CompanionType.Secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(value, style = CompanionType.Secondary, maxLines = 1, softWrap = false,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             if (onClick != null) ControlIcon(if (selected) ControlGlyph.CHECK else ControlGlyph.CHEVRON)
         }
@@ -103,9 +107,11 @@ fun PreferenceToggle(title: String, on: Boolean, onToggle: () -> Unit, modifier:
 /** Sheet headings always reserve a real target for close/back, including large text. */
 @Composable
 fun SheetHeading(title: String, onClose: () -> Unit, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, closeModifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val large = LocalDensity.current.fontScale >= 1.3f
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
         if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = "Back" }) { ControlIcon(ControlGlyph.BACK) }
-        Text(title, style = CompanionType.TitleSmall, modifier = Modifier.weight(1f))
+        Text(title, style = CompanionType.TitleSmall, maxLines = if (large) 2 else 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         IconButton(onClick = onClose, modifier = closeModifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = "Close" }) {
             androidx.compose.foundation.layout.Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                 ControlIcon(ControlGlyph.CLOSE)

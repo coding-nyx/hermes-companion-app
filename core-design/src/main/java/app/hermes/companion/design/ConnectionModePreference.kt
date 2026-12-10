@@ -29,10 +29,9 @@ fun ConnectionModePreference(mode: String, configurable: Boolean, paired: Boolea
             modifier = Modifier.testTag("connection.mode.open"))
     }
     if (open) CompanionSheet(onDismissRequest = { if (!busy) open = false },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).testTag("connection.mode.sheet"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).padding(bottom = CompanionSpace.Xl).testTag("connection.mode.sheet"),
+            verticalArrangement = Arrangement.spacedBy(CompanionSpace.Md)) {
             SheetHeading("Connection type", { if (!busy) open = false })
             Text("This changes your Hermes for every phone and device connected to it. Phone permissions and Hands are not affected.", style = CompanionType.Caption)
             GroupSurface {

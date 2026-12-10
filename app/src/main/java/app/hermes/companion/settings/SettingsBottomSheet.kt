@@ -66,10 +66,9 @@ fun SettingsBottomSheet(
         if (page == "Background connection") backgroundPolicy = BatteryBackgroundPolicy.status(context)
     }
     CompanionSheet(onDismissRequest = { if (page == "Settings") onDismiss() else page = "Settings" }, sheetState = sheetState,
-        containerColor = CompanionColor.Void, contentColor = CompanionColor.Text,
         modifier = Modifier.testTag("settings.sheet")) {
         val scroll = remember(page) { androidx.compose.foundation.ScrollState(0) }
-        Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = CompanionSpace.Page).padding(bottom = 24.dp),
+        Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = CompanionSpace.Page).padding(bottom = CompanionSpace.Xl),
             verticalArrangement = Arrangement.spacedBy(20.dp)) {
             SheetHeading(page, onDismiss, onBack = if (page != "Settings") ({ page = "Settings" }) else null,
                 closeModifier = Modifier.testTag("settings.sheet.close"))

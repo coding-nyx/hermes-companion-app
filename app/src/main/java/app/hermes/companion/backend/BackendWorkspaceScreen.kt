@@ -188,11 +188,11 @@ fun BackendWorkspaceScreen(state: BackendWorkspaceState,coordinator: BackendCoor
                     "Chats" -> BackendThreadRoster(state,{ thread -> changeConversation { coordinator.openThread(thread) } },searchVisible=searchVisible,
                         onNewChat=if(newMenuAvailable) ({ options=true }) else null,
                         actions=if(state.capabilities.threadActions) ThreadRosterActions(coordinator::renameThread,coordinator::pinThread,coordinator::deleteThread) else null)
-                    "Connections" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Text("Connected to ${connection.name}",style=CompanionType.Title)
-                        Text(if(state.sample) "Explore Hermes Deck bot, chat, and group flows with local sample data." else connection.endpoint,style=CompanionType.Caption)
+                    "Connections" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=CompanionSpace.Page,vertical=CompanionSpace.Lg),verticalArrangement=Arrangement.spacedBy(CompanionSpace.Md)) {
+                        Text("Connected to ${connection.name}",style=CompanionType.Title,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(if(state.sample) "Explore Hermes Deck bot, chat, and group flows with local sample data." else connection.endpoint,style=CompanionType.Caption,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         GroupSurface(padded=false) {
-                            Column(Modifier.padding(horizontal=12.dp,vertical=8.dp)) {
+                            Column(Modifier.padding(horizontal=CompanionSpace.Lg,vertical=CompanionSpace.Sm)) {
                                 CapabilityRow("Chat",state.capabilities.chat)
                                 CapabilityRow("Native groups",state.capabilities.nativeGroups)
                                 CapabilityRow("Approvals",state.capabilities.approvals)

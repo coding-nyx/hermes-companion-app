@@ -133,9 +133,9 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
     // At large text a notice needs the dock's whole width: beside three controls on a 360 dp screen it breaks words,
     // so the controls drop to their own row under it.
     val stacked = notice != null && LocalDensity.current.fontScale >= 1.5f
-    val frame = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (compact) 0.dp else 6.dp)
+    val frame = Modifier.fillMaxWidth().padding(horizontal = CompanionSpace.Page, vertical = if (compact) 0.dp else CompanionSpace.Xs)
         .clip(shape).background(CompanionColor.SurfaceElevated).border(CompanionSpace.Hairline, CompanionColor.Signal.copy(alpha = 0.4f), shape)
-        .padding(start = 12.dp, end = 4.dp).testTag("voice.stage")
+        .padding(start = CompanionSpace.Md, end = CompanionSpace.Xs).testTag("voice.stage")
     val openArea: @Composable (Modifier) -> Unit = { width ->
         Row(width.heightIn(min = if (compact) 48.dp else 64.dp)
             .clickable(role = Role.Button, onClick = onOpen).testTag("voice.stage.open")
@@ -143,15 +143,17 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
                 contentDescription = "Open voice controls for ${state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "this conversation" }}, ${voiceStageLabel(state)}" +
                     (routeNote?.let { ". $it" } ?: "") + (notice?.let { ". $it" } ?: "")
                 liveRegion = LiveRegionMode.Polite
-            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md)) {
             VoiceOrb(voiceOrbStage(state), 28.dp)
-            Column(Modifier.weight(1f).padding(vertical = if (compact && notice == null) 0.dp else if (notice != null) CompanionSpace.Sm else 6.dp)) {
+            Column(Modifier.weight(1f).padding(vertical = if (compact && notice == null) 0.dp else CompanionSpace.Sm)) {
                 if (!compact) Text(state.voiceSessionTitle.ifBlank { state.openSession?.title ?: "Voice conversation" },
-                    style = CompanionType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    style = CompanionType.Label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 Text(notice ?: routeNote ?: voiceStageLabel(state).replace("Preparing microphone…", "Preparing mic…")
                     .replace("Microphone muted", "Mic muted"), color = stageColor, style = CompanionType.Meta,
-                    // A notice is the one line that must be read whole, so it wraps instead of being cut off.
-                    maxLines = if (notice != null) Int.MAX_VALUE else if (compact && routeNote == null) 1 else 3, overflow = TextOverflow.Ellipsis)
+                    // Notices wrap so errors are readable; steady-state stages stay crisp on one line.
+                    maxLines = if (notice != null) Int.MAX_VALUE else if (routeNote != null && !compact) 2 else 1,
+                    softWrap = notice != null || (routeNote != null && !compact),
+                    overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -164,8 +166,21 @@ internal fun VoiceDock(state: CompanionState, onOpen: () -> Unit, onMute: () -> 
             .semantics { contentDescription = routeControlDescription(state.voiceRoutes) }) {
             MaterialSymbol(routeSymbol(state.voiceRoutes.active?.kind), CompanionColor.Text)
         }
-        ActionButton("End", onStop, kind = ActionKind.DANGER, modifier = Modifier.padding(start = 4.dp, end = 4.dp)
-            .testTag("voice.stage.stop").semantics { contentDescription = "End voice conversation" })
+        // Compact 48dp icon action preserves horizontal room for the voice title and status on narrow screens.
+        IconButton(
+            onClick = onStop,
+            modifier = Modifier.size(48.dp).testTag("voice.stage.stop")
+                .semantics { contentDescription = "End voice conversation" },
+        ) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape)
+                    .background(CompanionColor.Danger.copy(alpha = 0.14f))
+                    .border(CompanionSpace.Hairline, CompanionColor.Danger.copy(alpha = 0.45f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                VoiceControlIcon(VoiceControlGlyph.END, CompanionColor.Danger, Modifier.size(20.dp))
+            }
+        }
     }
     if (stacked) Column(frame) {
         openArea(Modifier.fillMaxWidth())
@@ -277,12 +292,12 @@ internal fun CallControl(symbol: String, label: String, active: Boolean, onClick
     Column(modifier.widthIn(min = 72.dp).clip(LocalCompanionTokens.current.shapes.shape(12.dp))
         .clickable(role = if (state == null) Role.Button else Role.Switch, onClick = onClick)
         .semantics(mergeDescendants = true) { contentDescription = description; if (state != null) stateDescription = state }
-        .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        .padding(vertical = CompanionSpace.Xs), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
         Box(Modifier.size(64.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
             MaterialSymbol(symbol, content, filled = danger, size = 28.dp)
         }
         Text(label, style = CompanionType.Meta, color = CompanionColor.TextDim, maxLines = 1, softWrap = false,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -336,7 +351,7 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
                     Text(if (muted) "Mic muted" else voiceStageLabel(state), style = CompanionType.Label,
                         color = CompanionColor.TextDim, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
-                    Column(Modifier.fillMaxWidth().padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(top = CompanionSpace.Xxl), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Md)) {
                         val user = state.voiceTranscript.lastOrNull { it.role == "user" }
                         val reply = state.voiceTranscript.lastOrNull { it.role != "user" }
                         if (user == null && reply == null) Text(voiceEmptyTranscriptPrompt(state), style = CompanionType.VoiceCaption,
@@ -386,7 +401,7 @@ internal fun VoiceControlsSheet(state: CompanionState, onDismiss: () -> Unit, on
 
 @Composable
 private fun VoiceIdentity(state: CompanionState) {
-    GroupSurface(padded = true) {
+    GroupSurface(padded = false) {
         PreferenceRow("Host", state.hostName.ifBlank { state.origin.orEmpty().ifBlank { "Not selected" } })
         PreferenceRow("Agent", state.activeProfile?.displayName ?: state.activeProfileId ?: "Not selected")
     }
@@ -406,10 +421,10 @@ internal fun VoiceStartSheet(state: CompanionState, onDismiss: () -> Unit, onSta
     val model = state.speechModel
     val needsModel = state.needsSpeechModel
     val unsupported = state.speechUnsupported
-    CompanionSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.SurfaceElevated, contentColor = CompanionColor.Text) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp).testTag("voice.start"),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    CompanionSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = CompanionSpace.Page).padding(bottom = CompanionSpace.Xl).testTag("voice.start"),
+            verticalArrangement = Arrangement.spacedBy(CompanionSpace.Lg)) {
             SheetHeading("Talk to Hermes", onDismiss)
             VoiceIdentity(state)
             PreferenceRow("Conversation", state.openSession?.title?.ifBlank { "Untitled conversation" } ?: "New conversation")

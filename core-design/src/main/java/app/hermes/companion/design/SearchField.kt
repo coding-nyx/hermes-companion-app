@@ -42,12 +42,12 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).onFocusChanged { focused = it.isFocused }.clip(shape)
             .background(CompanionColor.VoidElevated).border(if (focused) 2.dp else CompanionSpace.Hairline, if (focused) LocalCompanionTokens.current.colors.focus else CompanionColor.CardBorder, shape).semantics { contentDescription = placeholder },
         decorationBox = { input ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 10.dp, end = if (value.isEmpty()) 10.dp else 0.dp),
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = CompanionSpace.Md, end = if (value.isEmpty()) CompanionSpace.Md else 0.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {
                 MaterialSymbol("search", searchIconColor, size = 20.dp)
-                Box(Modifier.weight(1f).padding(vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(placeholder, style = CompanionType.Label.copy(color = CompanionColor.TextMute, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal), maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Box(Modifier.weight(1f).padding(vertical = CompanionSpace.Xs), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(placeholder, style = CompanionType.Label.copy(color = CompanionColor.TextMute, fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
+                        maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     input()
                 }
                 if (value.isNotEmpty()) IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(48.dp).semantics { contentDescription = "Clear search" }) {

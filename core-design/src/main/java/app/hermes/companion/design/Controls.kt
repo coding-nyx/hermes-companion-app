@@ -94,6 +94,7 @@ fun ActionButton(
 ) {
     val tokens = LocalCompanionTokens.current
     val palette = tokens.colors
+    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     val active = enabled && !busy
     var focused by remember { mutableStateOf(false) }
     val style = actionStyle(kind, enabled, palette)
@@ -112,7 +113,7 @@ fun ActionButton(
             .onFocusChanged { focused = it.isFocused }
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(enabled = active, role = Role.Button, onClick = onClick)
-            .padding(horizontal = if (kind == ActionKind.TERTIARY) 8.dp else 16.dp, vertical = 12.dp),
+            .padding(horizontal = if (kind == ActionKind.TERTIARY) CompanionSpace.Sm else CompanionSpace.Lg, vertical = CompanionSpace.Md),
     ) {
         if (busy) {
             // Drawn in the label colour: a signal block would vanish on an accent-filled button.
@@ -123,8 +124,9 @@ fun ActionButton(
             text = if (busy) busyLabel ?: label else label,
             style = CompanionType.Button.copy(color = style.content),
             textAlign = TextAlign.Center,
-            maxLines = Int.MAX_VALUE,
-            softWrap = true,
+            maxLines = if (large) 2 else 1,
+            softWrap = large,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -154,16 +156,19 @@ fun SectionHeader(
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = CompanionSpace.Xs),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm),
     ) {
         Text(
             text = title,
             style = CompanionType.Meta,
-            maxLines = 2,
+            maxLines = if (large) 2 else 1,
+            softWrap = large,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
@@ -243,12 +248,17 @@ fun StatusStrip(
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(CompanionSpace.RadiusSmall)
+    val tokens = LocalCompanionTokens.current
+    val shape = tokens.shapes.shape(tokens.shapes.medium)
+    val container = Modifier
+        .clip(shape)
+        .background(CompanionColor.SurfaceElevated)
+        .border(CompanionSpace.Hairline, tone.copy(alpha = 0.4f), shape)
     // Two actions get their own line so long notices and large text can reflow.
     if (secondaryActionLabel != null && onSecondaryAction != null) {
-        Column(modifier.fillMaxWidth().clip(shape)
-            .drawBehind { drawLine(tone, Offset(0f, 0f), Offset(0f, size.height), 2.dp.toPx()) }
-            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm)) {
+        Column(modifier.fillMaxWidth().then(container)
+            .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Md),
+            verticalArrangement = Arrangement.spacedBy(CompanionSpace.Xs)) {
             Text(text, style = CompanionType.Caption.copy(color = tone))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md)) {
                 if (actionLabel != null && onAction != null) {
@@ -262,8 +272,7 @@ fun StatusStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .drawBehind { drawLine(tone, Offset(0f, 0f), Offset(0f, size.height), 2.dp.toPx()) }
+            .then(container)
             .padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Md),
@@ -281,10 +290,21 @@ fun StatusStrip(
 
 @Composable
 private fun StatusStripAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Text(label, style = CompanionType.Caption.copy(color = CompanionColor.TextDim),
-        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+    Box(
+        modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 4.dp))
+            .padding(horizontal = CompanionSpace.Sm),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = CompanionType.Label.copy(color = CompanionColor.Text),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**

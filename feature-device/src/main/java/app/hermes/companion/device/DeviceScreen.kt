@@ -326,9 +326,9 @@ fun DeviceScreen(
         error?.takeIf { it.isNotBlank() }?.let { StatusStrip(it, modifier = Modifier.testTag("device.error")) }
     }
     if (detail != null && phase == PairingPhase.PAIRED) app.hermes.companion.design.CompanionSheet(
-        onDismissRequest = { detail = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        onDismissRequest = { detail = null }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = CompanionSpace.Page).padding(bottom = CompanionSpace.Xl), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Tight)) {
             SheetHeading(checkNotNull(detail), { detail = null }, closeModifier = Modifier.testTag("device.details.close"))
             if (detail == "This phone") {
                 GroupedSection("Identity", padded = true) {

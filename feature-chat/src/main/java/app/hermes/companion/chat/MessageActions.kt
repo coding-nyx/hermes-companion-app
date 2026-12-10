@@ -76,8 +76,6 @@ internal fun MessageActionsSheet(
     CompanionSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.Void,
-        contentColor = CompanionColor.Text,
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = CompanionSpace.Md).testTag("chat.actions")) {
             SheetHeading(if (message.role == MessageRole.USER) "Your message" else "Answer", onDismiss,
@@ -111,11 +109,14 @@ private fun MessageActionRow(label: String, tag: String, onClick: () -> Unit) {
         label,
         style = CompanionType.Body,
         color = CompanionColor.Text,
+        maxLines = 1,
+        softWrap = false,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = CompanionSpace.Page, vertical = 16.dp)
+            .padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Lg)
             .testTag(tag),
     )
     HorizontalDivider(color = CompanionColor.Line, modifier = Modifier.padding(horizontal = CompanionSpace.Page))
@@ -128,8 +129,6 @@ internal fun SelectTextSheet(text: String, onDismiss: () -> Unit) {
     CompanionSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.Void,
-        contentColor = CompanionColor.Text,
     ) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = CompanionSpace.Page)

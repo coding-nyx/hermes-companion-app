@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.TextButton
@@ -271,11 +273,12 @@ private fun ComposerSettingsChip(label: String, onClick: () -> Unit, enabled: Bo
     val shape = LocalCompanionTokens.current.shapes.shape(LocalCompanionTokens.current.shapes.pill)
     Box(modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-        Row(Modifier.clip(shape).background(CompanionColor.VoidSurface).heightIn(min = 32.dp)
-            .padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.widthIn(max = 148.dp).clip(shape).background(CompanionColor.VoidSurface).heightIn(min = 32.dp)
+            .padding(start = CompanionSpace.Md, end = CompanionSpace.Xs), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, style = CompanionType.Meta.copy(fontWeight = FontWeight.Medium),
-                color = if (enabled) CompanionColor.Text else CompanionColor.TextMute, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                color = if (enabled) CompanionColor.Text else CompanionColor.TextMute, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             app.hermes.companion.design.StudioSymbol("expand_more", if (enabled) CompanionColor.TextDim else CompanionColor.TextMute,
                 size = 16.dp)
         }

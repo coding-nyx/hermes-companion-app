@@ -16,10 +16,9 @@ import app.hermes.companion.model.SavedGateway
 @Composable
 internal fun HostSwitchSheet(state: CompanionState, onSelect: (SavedGateway) -> Unit,
     onManage: () -> Unit, onDismiss: () -> Unit) {
-    CompanionSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = CompanionColor.Void, contentColor = CompanionColor.Text) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)
-            .testTag("context.host.sheet"), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    CompanionSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = CompanionSpace.Page).padding(bottom = CompanionSpace.Xl)
+            .testTag("context.host.sheet"), verticalArrangement = Arrangement.spacedBy(CompanionSpace.Tight)) {
             SheetHeading("Switch host", onDismiss)
             Text("Conversations and drafts stay with their host and agent profile.", style = CompanionType.Caption)
             GroupSurface {

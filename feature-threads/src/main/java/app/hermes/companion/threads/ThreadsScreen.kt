@@ -445,10 +445,11 @@ private fun SortRow(
 private fun MenuChip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val tokens = LocalCompanionTokens.current
     Box(modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
-        Row(Modifier.heightIn(min = 32.dp).clip(tokens.shapes.shape(tokens.shapes.pill)).background(tokens.colors.surfaceMuted)
-            .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, style = CompanionType.Label.copy(color = tokens.colors.textPrimary), maxLines = 1)
+        Row(Modifier.widthIn(max = 220.dp).heightIn(min = 32.dp).clip(tokens.shapes.shape(tokens.shapes.pill)).background(tokens.colors.surfaceMuted)
+            .padding(start = CompanionSpace.Md, end = CompanionSpace.Sm, top = CompanionSpace.Xs, bottom = CompanionSpace.Xs),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Xs)) {
+            Text(label, style = CompanionType.Label.copy(color = tokens.colors.textPrimary), maxLines = 1, softWrap = false,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             MaterialSymbol("expand_more", tokens.colors.textPrimary, size = 18.dp)
         }
     }
@@ -537,7 +538,8 @@ private fun ThreadRow(
             }
         }
         if (!largeText) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta, modifier = Modifier.testTag("threads.time.${session.id}"))
+            if (stamp.isNotBlank()) Text(stamp, style = CompanionType.Meta, maxLines = 1, softWrap = false,
+                modifier = Modifier.testTag("threads.time.${session.id}"))
             if (unread) UnreadCount(Modifier.testTag("threads.unread.${session.id}"), count)
         }
         DropdownMenu(optionsOpen, { optionsOpen = false }, containerColor = CompanionColor.VoidElevated) {
@@ -654,7 +656,7 @@ private fun DeleteStrip(
     title: String, question: String, confirmLabel: String,
     onConfirm: () -> Unit, onCancel: () -> Unit, tagSuffix: String = "",
 ) {
-    GroupSurface(Modifier.padding(horizontal = CompanionSpace.Lg, vertical = CompanionSpace.Sm).testTag("threads.delete$tagSuffix"), padded = true) {
+    GroupSurface(Modifier.padding(horizontal = CompanionSpace.Page, vertical = CompanionSpace.Sm).testTag("threads.delete$tagSuffix"), padded = true) {
         Text(question, style = CompanionType.RowTitle, color = CompanionColor.Warn)
         Text(title, style = CompanionType.Body, color = CompanionColor.Text)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(CompanionSpace.Sm)) {

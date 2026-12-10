@@ -22,10 +22,10 @@ fun BackendEditor(group: Boolean,state: BackendWorkspaceState,coordinator: Backe
     var agent by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
     val members=state.bots.filter { it.id in selected && !it.group }
-    CompanionSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=CompanionColor.Void,contentColor=CompanionColor.Text) {
+    CompanionSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
         Column(Modifier.fillMaxWidth().heightIn(max=620.dp).navigationBarsPadding().imePadding().testTag("backend.editor")) {
             SheetHeading(if(group) "New group" else "New bot",onDismiss,modifier=Modifier.padding(horizontal=CompanionSpace.Page))
-            LazyColumn(Modifier.weight(1f,fill=false),contentPadding=PaddingValues(CompanionSpace.Page),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f,fill=false),contentPadding=PaddingValues(CompanionSpace.Page),verticalArrangement=Arrangement.spacedBy(CompanionSpace.Sm)) {
                 item { HairlineField(name,{name=it},label=if(group) "Group name (optional)" else "Bot name",modifier=Modifier.testTag("backend.editor.name")) }
                 if(group) {
                     item { Text(if(members.isEmpty()) "Choose 2–6 bots. The name can be generated for you." else "${members.size} selected · ${name.ifBlank { members.joinToString { it.name } }}",style=CompanionType.Caption) }
@@ -34,7 +34,10 @@ fun BackendEditor(group: Boolean,state: BackendWorkspaceState,coordinator: Backe
                             selected=if(bot.id in selected) selected-bot.id else selected+bot.id
                         }.semantics { this.selected=bot.id in selected }.testTag("backend.pick.${bot.id}"),verticalAlignment=Alignment.CenterVertically) {
                             Checkbox(bot.id in selected,null)
-                            Column(Modifier.weight(1f)) { Text(bot.name,style=CompanionType.Body);Text(bot.description,style=CompanionType.Caption) }
+                            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                                Text(bot.name,style=CompanionType.Body,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(bot.description,style=CompanionType.Caption,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 } else {
